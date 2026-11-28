@@ -27,6 +27,8 @@ import {
   equationReference,
   formatProfileFor,
 } from "../src/lib/assembly/format-profile";
+import { HOUSE_HEADINGS } from "../src/lib/law/nalt";
+
 import { DOUBLE, FONT_NAME, FOOTNOTE_SIZE, FYP_STYLE_DEFAULTS, PAGE, SINGLE, SIZE, TEXT_WIDTH } from "../src/lib/assembly/styles";
 import { intakeBasePrice } from "../src/lib/chapter-pricing";
 import {
@@ -119,7 +121,13 @@ check("every id has a profile and every profile has its own id", FORMAT_PROFILE_
 check("the standard profile IS the shipped constants, not a copy of their values", FYP_PROFILE.size === SIZE && FYP_PROFILE.font === FONT_NAME && FYP_PROFILE.spacing === DOUBLE && FYP_PROFILE.page === PAGE && FYP_PROFILE.textWidth === TEXT_WIDTH && FYP_PROFILE.footnoteSize === FOOTNOTE_SIZE);
 check("12pt double spaced on A4 with 1 inch margins, as every report has been", FYP_PROFILE.size === 24 && FYP_PROFILE.spacing.line === 480 && FYP_PROFILE.page.size.width === 11906 && FYP_PROFILE.page.margin.left === 1440);
 check("one column, preliminary pages, no three-line tables", FYP_PROFILE.columns === null && FYP_PROFILE.prelims && !FYP_PROFILE.threeLineTables);
-check("centred capitals, Title Case, sentence case: the house heading rules", JSON.stringify(FYP_PROFILE.headings) === JSON.stringify({ h1: "UPPER", h2: "TITLE", h3: "SENTENCE" }));
+// Not a transcription of the house rules but the house rules themselves: `HOUSE_HEADINGS` is what
+// the gate reads for every non-NALT report, so a report's format cannot disagree with its gate.
+check("the house heading rules themselves, not a copy of them", FYP_PROFILE.headings === HOUSE_HEADINGS);
+check("centred capitals, Title Case, sentence case", JSON.stringify(FYP_PROFILE.headings) === JSON.stringify({ h1: "upper", h2: "title", h3: "sentence" }));
+// A paper's major headings are capitals (I. INTRODUCTION) and its lettered subheads Title Case
+// (A. Theoretical basis) — which is NALT's shape, arrived at independently, so assert the values.
+check("a paper: capitals for the major headings, Title Case for the lettered subheads", JSON.stringify(PUBLICATION_PROFILE.headings) === JSON.stringify({ h1: "upper", h2: "upper", h3: "title" }));
 check("the engineering profile differs from the standard in exactly one thing", (() => {
   const differing = (Object.keys(FYP_PROFILE) as (keyof typeof FYP_PROFILE)[]).filter((k) => JSON.stringify(FYP_PROFILE[k]) !== JSON.stringify(ENGINEERING_PROFILE[k]));
   return differing.length === 2 && differing.includes("id") && differing.includes("threeLineTables");

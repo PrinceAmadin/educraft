@@ -12,6 +12,7 @@
 
 import JSZip from "jszip";
 import type { AssemblyInput, AssemblyProfile, AssemblyReport } from "@/lib/assembly/assemble";
+import { FORMAT_PROFILES, allowedSizes } from "@/lib/assembly/format-profile";
 import { parseChapter } from "@/lib/assembly/parse-chapter";
 import { defaultParagraphStyle } from "@/lib/assembly/finalize-docx";
 import { citationsIn, citedReferences, nameKey, properNounsFrom, referencesForCitation, sentenceCase, titleCase } from "@/lib/assembly/text-rules";
@@ -96,12 +97,34 @@ export interface Doc {
   heading1: string[];
 }
 
+/**
+ * Is this section break a new PAGE, rather than a continuous one in the middle of a page?
+ *
+ * Word omits `w:type` for `nextPage`, because that is OOXML's default — the fixture report's cover
+ * section writes no type at all — so an absent type is a page break, not an unknown one.
+ *
+ * It matters because the preliminary pages are separated from the body by a page break, while a
+ * journal paper's sections are all CONTINUOUS: it breaks the column run to put a wide figure across
+ * both columns and then resumes, several times on one page. Splitting at the last break of ANY kind
+ * would put the body's start near the end of such a paper, so almost every paragraph would read as
+ * "not body" and AL1, P2, P3, EQ1, EQ3, F2, AL3 and H2 would all pass over an empty set — the gate
+ * reporting vacuous passes on a broken document, which is the worst thing a gate can do.
+ */
+function isPageBreakSection(sectPr: string): boolean {
+  // Tolerant of how a real Word save writes it (attribute spacing, not self-closed).
+  const type = /<w:type\b[^>]*\sw:val="([a-zA-Z]+)"/.exec(sectPr)?.[1];
+  return type === undefined || type === "nextPage";
+}
+
 export function readDoc(parts: DocxParts): Doc {
   const doc = parts.document;
   const sectPrs = doc.match(/<w:sectPr[\s\S]*?<\/w:sectPr>/g) ?? [];
-  // The body section starts after the last section break inside a paragraph.
-  const lastBreak = doc.lastIndexOf("</w:sectPr></w:pPr>");
-  const bodyStart = lastBreak === -1 ? 0 : lastBreak;
+  // The body starts after the last PAGE break inside a paragraph. For a report that is the break
+  // before Chapter One, exactly as before (both of its in-paragraph breaks are page breaks).
+  let bodyStart = 0;
+  for (const m of doc.matchAll(/<w:sectPr[\s\S]*?<\/w:sectPr>(?=<\/w:pPr>)/g)) {
+    if (isPageBreakSection(m[0])) bodyStart = m.index ?? 0;
+  }
   const outside: Para[] = [];
   const tbls: Doc["tables"] = [];
   let chapter: number | null = null;
@@ -292,7 +315,16 @@ export function runFormattingChecks(parts: DocxParts, ctx: FormattingContext): C
   const doc = readDoc(parts);
   const { styles, document: xml } = parts;
   const withPrelims = ctx.input.includePrelims;
-  const engineering = ctx.profile === "ENGINEERING";
+  // The format this document was built to. Every number below that differs between a report and a
+  // journal paper - type size, line spacing, margins, equation numbering, whether tables are
+  // three-line - is read from here rather than written in, so one rule set judges both.
+  const fmt = FORMAT_PROFILES[ctx.profile];
+  const SZ = String(fmt.size);
+  const bodyPt = `${fmt.size / 2}pt`;
+  const LINE = fmt.spacing.line;
+  const spacingName = LINE === 480 ? "Double (2.0)" : "single";
+  const publication = fmt.id === "PUBLICATION";
+  const threeLineTables = fmt.threeLineTables;
   const rule = (id: string) => {
     const def = FORMATTING_RULES.find((r) => r.id === id);
     if (!def) throw new Error(`Unknown formatting rule ${id}`);
@@ -350,29 +382,32 @@ export function runFormattingChecks(parts: DocxParts, ctx: FormattingContext): C
     const bodySize = attrs(docDefaults, "w:sz", "w:val")[0];
     const normal = styleBlock(styles, "Normal");
     const normalSize = attrs(normal, "w:sz", "w:val")[0];
-    const proseSizes = bodyProse.flatMap((p) => attrs(p.xml, "w:sz", "w:val")).filter((s) => s !== "24");
+    const proseSizes = bodyProse.flatMap((p) => attrs(p.xml, "w:sz", "w:val")).filter((s) => s !== SZ);
     push(
       "F2",
       [
-        ...(bodySize !== "24" ? [fail("F2", `The document's default size is ${bodySize ? Number(bodySize) / 2 : "unset"}pt.`)] : []),
-        ...(normalSize && normalSize !== "24" ? [fail("F2", `The Normal style is ${Number(normalSize) / 2}pt.`)] : []),
+        ...(bodySize !== SZ ? [fail("F2", `The document's default size is ${bodySize ? Number(bodySize) / 2 : "unset"}pt.`)] : []),
+        ...(normalSize && normalSize !== SZ ? [fail("F2", `The Normal style is ${Number(normalSize) / 2}pt.`)] : []),
         ...[...new Set(proseSizes)].map((s) => fail("F2", `Body text at ${Number(s) / 2}pt.`)),
       ],
-      "Body text is 12pt.",
+      `Body text is ${bodyPt}.`,
     );
     const headingSizes = HEADING_STYLES.map((id) => attrs(styleBlock(styles, id), "w:sz", "w:val")[0]);
     // NALT: "The footnote automatically converts into font size 10." A report that sets its
     // citations at the foot of the page carries 10pt there and nowhere else; every other report
     // still has to be 12pt throughout. 20 half-points = 10pt.
-    const footnoteSize = ctx.input.citationPlacement === "MODE_C" ? String(FOOTNOTE_SIZE) : null;
-    const other = [...new Set(sizes.filter((s) => s !== "24" && s !== footnoteSize))];
+    const footnotes = ctx.input.citationPlacement === "MODE_C";
+    // A journal paper legally carries its title at 14pt and its captions and affiliation at 9pt, so
+    // the allow-set is the format's own sizes rather than "the body size and nothing else".
+    const allowed = new Set(allowedSizes(fmt, { footnotes }).map(String));
+    const other = [...new Set(sizes.filter((s) => !allowed.has(s)))];
     push(
       "F3",
       [
-        ...HEADING_STYLES.filter((_, i) => headingSizes[i] !== "24").map((id, i) => fail("F3", `${id.replace("Heading", "Heading ")} is ${headingSizes[i] ? Number(headingSizes[i]) / 2 : "not set to 12"}pt.`)),
+        ...HEADING_STYLES.filter((_, i) => headingSizes[i] !== SZ).map((id, i) => fail("F3", `${id.replace("Heading", "Heading ")} is ${headingSizes[i] ? Number(headingSizes[i]) / 2 : `not set to ${fmt.size / 2}`}pt.`)),
         ...other.map((s) => fail("F3", `Text at ${Number(s) / 2}pt appears in the document.`)),
       ],
-      "Headings are 12pt and nothing in the document is any other size.",
+      `Headings are ${bodyPt} and nothing in the document is a size this format does not use.`,
     );
   }
   push(
@@ -400,43 +435,43 @@ export function runFormattingChecks(parts: DocxParts, ctx: FormattingContext): C
   {
     const dd = spacingOf(docDefaults);
     const issues: QualityIssue[] = [];
-    if (num(dd, "line") !== 480 || !/w:lineRule="auto"/.test(dd)) issues.push(fail("S1", "The document's default line spacing is not Double (2.0)."));
+    if (num(dd, "line") !== LINE || !/w:lineRule="auto"/.test(dd)) issues.push(fail("S1", `The document's default line spacing is not ${spacingName}.`));
     // Unstyled body text follows the default paragraph style. Without one, WPS Office shows it single spaced
     // whatever the document defaults say (30 Sept 2026), so the style must exist and must not override the 2.0.
     const normal = defaultParagraphStyle(styles);
     if (!normal) issues.push(fail("S1", "The document has no default paragraph style (Normal), so some word processors show the body single spaced."));
     else {
       const ns = spacingOf(normal);
-      if (ns && /w:line=/.test(ns) && (num(ns, "line") !== 480 || !/w:lineRule="auto"/.test(ns))) issues.push(fail("S1", "The default paragraph style (Normal) is not double spaced."));
+      if (ns && /w:line=/.test(ns) && (num(ns, "line") !== LINE || !/w:lineRule="auto"/.test(ns))) issues.push(fail("S1", `The default paragraph style (Normal) is not ${spacingName === "Double (2.0)" ? "double" : "single"} spaced.`));
     }
     for (const id of usedStyles) {
       const s = spacingOf(styleBlock(styles, id));
-      if (s && /w:line=/.test(s) && num(s, "line") !== 480) issues.push(fail("S1", `The ${id} style is not double spaced.`));
+      if (s && /w:line=/.test(s) && num(s, "line") !== LINE) issues.push(fail("S1", `The ${id} style does not carry the document's line spacing.`));
     }
     for (const p of doc.outside) {
       const s = spacingOf(pPrOf(p.xml));
-      if (s && /w:line=/.test(s) && num(s, "line") !== 480) issues.push(fail("S1", "A paragraph is not double spaced.", locate(p)));
+      if (s && /w:line=/.test(s) && num(s, "line") !== LINE) issues.push(fail("S1", `A paragraph does not carry the document's line spacing (${spacingName}).`, locate(p)));
     }
-    push("S1", issues, "Double (2.0) spacing throughout; only table cells are tighter, which the rules allow.");
+    push("S1", issues, `${spacingName} spacing throughout; only table cells are tighter, which the rules allow.`);
   }
   const headingSpacing = (attr: "before" | "after" | "line", id: string): QualityIssue[] => {
     const issues: QualityIssue[] = [];
     for (const style of HEADING_STYLES) {
       const s = spacingOf(styleBlock(styles, style));
       const v = num(s, attr);
-      const bad = attr === "line" ? !(v === 480 || (Number.isNaN(v) && num(spacingOf(docDefaults), "line") === 480)) : v > 0;
-      if (bad) issues.push(fail(id, `The ${style.replace("Heading", "Heading ")} style has ${attr === "line" ? "line spacing other than Double" : `space ${attr} it`}.`));
+      const bad = attr === "line" ? !(v === LINE || (Number.isNaN(v) && num(spacingOf(docDefaults), "line") === LINE)) : v > 0;
+      if (bad) issues.push(fail(id, `The ${style.replace("Heading", "Heading ")} style has ${attr === "line" ? `line spacing other than ${spacingName}` : `space ${attr} it`}.`));
     }
     for (const p of headingParas) {
       const s = spacingOf(pPrOf(p.xml));
       const v = num(s, attr);
-      if (attr === "line" ? s && /w:line=/.test(s) && v !== 480 : v > 0) issues.push(fail(id, `A heading has ${attr === "line" ? "its own line spacing" : `space ${attr} it`}.`, locate(p)));
+      if (attr === "line" ? s && /w:line=/.test(s) && v !== LINE : v > 0) issues.push(fail(id, `A heading has ${attr === "line" ? "its own line spacing" : `space ${attr} it`}.`, locate(p)));
     }
     return issues;
   };
   push("S2", headingSpacing("before", "S2"), "No space before any heading.");
   push("S3", headingSpacing("after", "S3"), "No space after any heading.");
-  push("S4", headingSpacing("line", "S4"), "Headings are double spaced like the body.");
+  push("S4", headingSpacing("line", "S4"), "Headings carry the same line spacing as the body.");
   {
     const issues: QualityIssue[] = [];
     const dd = spacingOf(docDefaults);
@@ -454,12 +489,16 @@ export function runFormattingChecks(parts: DocxParts, ctx: FormattingContext): C
 
   // ── MG1–MG4 margins ──────────────────────────────────────────────────────
   for (const [id, side] of [["MG1", "top"], ["MG2", "bottom"], ["MG3", "left"], ["MG4", "right"]] as const) {
+    const want = fmt.page.margin[side] ?? 1440;
+    const inches = (v: number) => (v / 1440).toFixed(2);
     const values = attrs(xml, "w:pgMar", `w:${side}`).map(Number);
-    const bad = values.filter((v) => Math.abs(v - 1440) > 72);
+    // Read across the WHOLE document on purpose: page settings do not inherit between Word
+    // sections, so a section that leaves them out silently comes out A4 with 1 inch margins.
+    const bad = values.filter((v) => Math.abs(v - want) > 72);
     push(
       id,
-      [...(values.length === 0 ? [fail(id, `No ${side} margin is set.`)] : []), ...[...new Set(bad)].map((v) => fail(id, `The ${side} margin is ${(v / 1440).toFixed(2)} inch.`))],
-      `The ${side} margin is 1.0 inch in every section.`,
+      [...(values.length === 0 ? [fail(id, `No ${side} margin is set.`)] : []), ...[...new Set(bad)].map((v) => fail(id, `The ${side} margin is ${inches(v)} inch.`))],
+      `The ${side} margin is ${inches(want)} inch in every section.`,
     );
   }
 
@@ -493,7 +532,9 @@ export function runFormattingChecks(parts: DocxParts, ctx: FormattingContext): C
   // AL3/AL4 and H2/H3: the house profile is Title Case then sentence case. A NALT report (law, or any
   // department whose supervisor asked for NALT) keeps its numbered section headings in UPPER CASE and
   // its sub-headings in Title Case, so the same check judges them against their own profile.
-  const headings = headingProfileFor(ctx.input);
+  // A report's cases are the house's or NALT's; a journal paper's are its format's (major headings
+  // in capitals, lettered subheads in Title Case), which no department profile can express.
+  const headings = publication ? fmt.headings : headingProfileFor(ctx.input);
   const wantedCase = (text: string, want: HeadingCase): string => (want === "upper" ? text.toUpperCase() : want === "title" ? titleCase(text) : sentenceCase(text, properNouns));
   const caseName: Record<HeadingCase, string> = { upper: "capitals", title: "Title Case", sentence: "sentence case" };
   push(
@@ -522,7 +563,7 @@ export function runFormattingChecks(parts: DocxParts, ctx: FormattingContext): C
     const block = styleBlock(styles, style);
     const issues: QualityIssue[] = [];
     if (!block) return [fail(id, `The ${style} style is missing.`)];
-    if (attrs(block, "w:sz", "w:val")[0] !== "24") issues.push(fail(id, `${style} is not 12pt.`));
+    if (attrs(block, "w:sz", "w:val")[0] !== SZ) issues.push(fail(id, `${style} is not ${bodyPt}.`));
     if (!isOn(block, "w:b")) issues.push(fail(id, `${style} is not bold.`));
     if (attrs(block, "w:rFonts", "w:ascii")[0] !== "Times New Roman") issues.push(fail(id, `${style} is not Times New Roman.`));
     const jc = styleJc(style);
@@ -606,17 +647,21 @@ export function runFormattingChecks(parts: DocxParts, ctx: FormattingContext): C
     { pass: "Preliminary pages are numbered i, ii, iii.", na: "A chapter-based order has no preliminary pages." },
     { na: !withPrelims },
   );
-  push("PN2", fmtOf(bodySect) === "decimal" ? [] : [fail("PN2", "The main body is not numbered in Arabic numerals.")], "The body is numbered 1, 2, 3.");
+  // A journal paper is not paginated by us: the journal sets the page numbers when it typesets the
+  // issue, so PN2-PN4 do not apply to it (the manuscript's own continuous sections carry none).
+  const noPagination = publication;
+  const paginationNa = "A journal paper carries no page numbering of its own; the journal sets it.";
+  push("PN2", fmtOf(bodySect) === "decimal" ? [] : [fail("PN2", "The main body is not numbered in Arabic numerals.")], { pass: "The body is numbered 1, 2, 3.", na: paginationNa }, { na: noPagination });
   {
     const issues: QualityIssue[] = [];
-    if (startOf(bodySect) !== "1") issues.push(fail("PN3", "The body's numbering does not restart at 1."));
+    if (!noPagination && startOf(bodySect) !== "1") issues.push(fail("PN3", "The body's numbering does not restart at 1."));
     if (withPrelims) {
       if (prelimSects.length === 0) issues.push(fail("PN3", "There is no section break before Chapter One."));
       if (!/<w:footerReference [^>]*w:type="default"/.test(bodySect)) issues.push(fail("PN3", "The body has no footer of its own (it is linked to the previous section)."));
       const firstBody = doc.outside.find((p) => p.body && p.text.trim());
       if (firstBody && !/^CHAPTER ONE/.test(firstBody.text)) issues.push(fail("PN3", "The body section does not begin at Chapter One.", locate(firstBody)));
     }
-    push("PN3", issues, "Numbering restarts at 1 at Chapter One, after a section break, with its own footer.");
+    push("PN3", issues, { pass: "Numbering restarts at 1 at Chapter One, after a section break, with its own footer.", na: paginationNa }, { na: noPagination });
   }
   {
     const issues: QualityIssue[] = [];
@@ -635,7 +680,7 @@ export function runFormattingChecks(parts: DocxParts, ctx: FormattingContext): C
     for (const f of footerXml.filter((f) => /PAGE/.test(f))) {
       for (const p of paragraphs(f)) if (/PAGE/.test(p) && jcOf(p) !== "center") issues.push(fail("PN4", "A page number is not centred."));
     }
-    push("PN4", issues, "Page numbers sit centred in the footer.");
+    push("PN4", issues, { pass: "Page numbers sit centred in the footer.", na: paginationNa }, { na: noPagination });
   }
 
   // ── T1–T8 tables ─────────────────────────────────────────────────────────
@@ -666,7 +711,7 @@ export function runFormattingChecks(parts: DocxParts, ctx: FormattingContext): C
       const headerRow = (t.xml.match(/<w:tr>[\s\S]*?<\/w:tr>/) ?? [""])[0];
       if (!/<w:tcBorders>[\s\S]*?<w:bottom w:val="single"/.test(headerRow)) issues.push(fail("T2", "There is no rule under the header row.", where));
     }
-    push("T2", issues, { pass: "Three-line tables: top rule, a rule under the header row, bottom rule (0.5pt).", na: engineering ? "The report has no tables." : "Three-line tables apply to Engineering only." }, { na: !engineering || noTables });
+    push("T2", issues, { pass: "Three-line tables: top rule, a rule under the header row, bottom rule (0.5pt).", na: threeLineTables ? "The document has no tables." : "Three-line tables apply to Engineering reports and journal papers only." }, { na: !threeLineTables || noTables });
   }
   {
     const issues: QualityIssue[] = [];
@@ -676,7 +721,7 @@ export function runFormattingChecks(parts: DocxParts, ctx: FormattingContext): C
       const cellVertical = /<w:tcBorders>[\s\S]*?<w:(?:left|right) w:val="(?!none|nil)/.test(t.xml);
       if (vertical || cellVertical) issues.push(fail("T3", "The table has vertical borders.", { chapter: t.chapter, quote: t.before?.text ?? "" }));
     }
-    push("T3", issues, { pass: "No vertical borders.", na: engineering ? "The report has no tables." : "The no-vertical-borders rule is the Engineering standard." }, { na: !engineering || noTables });
+    push("T3", issues, { pass: "No vertical borders.", na: threeLineTables ? "The document has no tables." : "The no-vertical-borders rule belongs to the three-line table formats." }, { na: !threeLineTables || noTables });
   }
   push(
     "T4",
@@ -833,22 +878,55 @@ export function runFormattingChecks(parts: DocxParts, ctx: FormattingContext): C
   }
   {
     const issues: QualityIssue[] = [];
+    // A report numbers 3.1 and never writes "Equation (3.1)". A journal paper is the documented
+    // exception: it numbers (1), (2) with parentheses and refers to them as Eq. (1).
+    const wantNumber = fmt.equationNumbers.parenthesised ? /^\(\d+\)$/ : /^\d+\.\d+$/;
     for (const { r, chapter } of eqRows) {
       const n = textOf(r.split("</w:tc>")[1] ?? "").trim();
-      if (!/^\d+\.\d+$/.test(n)) issues.push(fail("EQ3", `An equation is numbered "${n || "(none)"}".`, { chapter }));
+      if (!wantNumber.test(n)) issues.push(fail("EQ3", `An equation is numbered "${n || "(none)"}".`, { chapter }));
     }
-    for (const p of bodyProse) if (/\b(?:Equation|Eq\.?|equation)\s*\(\d+\.\d+\)/.test(p.text)) issues.push(fail("EQ3", "An equation is referred to with parentheses, e.g. Equation (3.1).", locate(p)));
-    push("EQ3", issues, { pass: "Equations are numbered 3.1, 3.2 without parentheses.", na: "The report has no equations." }, { na: noEquations });
+    if (fmt.equationNumbers.parenthesised) {
+      for (const p of bodyProse) {
+        if (/\b(?:Equation|Eq\.?|equation)\s+\d+(?!\s*\))/.test(p.text)) issues.push(fail("EQ3", "An equation is referred to without parentheses; a paper writes Eq. (1).", locate(p)));
+      }
+    } else {
+      for (const p of bodyProse) if (/\b(?:Equation|Eq\.?|equation)\s*\(\d+\.\d+\)/.test(p.text)) issues.push(fail("EQ3", "An equation is referred to with parentheses, e.g. Equation (3.1).", locate(p)));
+    }
+    push(
+      "EQ3",
+      issues,
+      {
+        pass: fmt.equationNumbers.parenthesised ? "Equations are numbered (1), (2) with parentheses, as a journal paper does." : "Equations are numbered 3.1, 3.2 without parentheses.",
+        na: "The document has no equations.",
+      },
+      { na: noEquations },
+    );
   }
   {
     const issues: QualityIssue[] = [];
-    const byChapter = new Map<number, string[]>();
-    for (const { r, chapter } of eqRows) byChapter.set(chapter ?? 0, [...(byChapter.get(chapter ?? 0) ?? []), textOf(r.split("</w:tc>")[1] ?? "").trim()]);
-    for (const [chapter, numbers] of byChapter) {
-      const want = numbers.map((_, i) => `${chapter}.${i + 1}`);
-      if (numbers.join() !== want.join()) issues.push(fail("EQ4", `Chapter ${chapter}'s equations are numbered ${numbers.join(", ")}.`, { chapter }));
+    const numberOf = (r: string) => textOf(r.split("</w:tc>")[1] ?? "").trim();
+    if (fmt.equationNumbers.perChapter) {
+      const byChapter = new Map<number, string[]>();
+      for (const { r, chapter } of eqRows) byChapter.set(chapter ?? 0, [...(byChapter.get(chapter ?? 0) ?? []), numberOf(r)]);
+      for (const [chapter, numbers] of byChapter) {
+        const want = numbers.map((_, i) => `${chapter}.${i + 1}`);
+        if (numbers.join() !== want.join()) issues.push(fail("EQ4", `Chapter ${chapter}'s equations are numbered ${numbers.join(", ")}.`, { chapter }));
+      }
+    } else {
+      // A paper has no chapters: one sequence (1), (2), (3) runs the whole document.
+      const numbers = eqRows.map(({ r }) => numberOf(r));
+      const want = numbers.map((_, i) => `(${i + 1})`);
+      if (numbers.join() !== want.join()) issues.push(fail("EQ4", `The paper's equations are numbered ${numbers.join(", ")}.`));
     }
-    push("EQ4", issues, { pass: "Equation numbers run 1, 2, 3 in each chapter and restart per chapter.", na: "The report has no equations." }, { na: noEquations });
+    push(
+      "EQ4",
+      issues,
+      {
+        pass: fmt.equationNumbers.perChapter ? "Equation numbers run 1, 2, 3 in each chapter and restart per chapter." : "Equation numbers run (1), (2), (3) once through the whole paper.",
+        na: "The document has no equations.",
+      },
+      { na: noEquations },
+    );
   }
   {
     const issues: QualityIssue[] = [];

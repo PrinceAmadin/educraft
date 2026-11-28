@@ -23,14 +23,20 @@
  * reflows when the client edits it, and author-date citations rather than IEEE numbering.
  */
 
+import { HOUSE_HEADINGS, type HeadingCase, type HeadingProfile } from "@/lib/law/nalt";
+
 import { DOUBLE, FONT_NAME, FOOTNOTE_SIZE, PAGE, SINGLE, SIZE, TEXT_WIDTH } from "./styles";
 
 /** Which format a document is built to. The first two are the formats that shipped. */
 export const FORMAT_PROFILE_IDS = ["FYP_STANDARD", "ENGINEERING", "PUBLICATION"] as const;
 export type FormatProfileId = (typeof FORMAT_PROFILE_IDS)[number];
 
-/** How a heading level is cased. The gate reads each report against its own profile's choice. */
-export type HeadingCase = "UPPER" | "TITLE" | "SENTENCE";
+/**
+ * How a heading level is cased. The same type the law rules use (`src/lib/law/nalt.ts`), so a
+ * format's heading cases and NALT's are one vocabulary that the gate can compare — two spellings of
+ * "upper case" in one codebase is the sort of thing that silently stops matching.
+ */
+export type { HeadingCase, HeadingProfile };
 
 export interface FormatProfile {
   id: FormatProfileId;
@@ -49,7 +55,7 @@ export interface FormatProfile {
   columns: { count: 2; space: number } | null;
   /** Top, header-rule and bottom borders only (the engineering and journal table style). */
   threeLineTables: boolean;
-  headings: { h1: HeadingCase; h2: HeadingCase; h3: HeadingCase };
+  headings: HeadingProfile;
   /** "none" = 1.1, 1.1.1 numbering; "roman-letter" = I. INTRODUCTION with A. lettered subheads. */
   headingNumbering: "none" | "roman-letter";
   equationNumbers: {
@@ -81,7 +87,10 @@ export const FYP_PROFILE: FormatProfile = {
   textWidth: TEXT_WIDTH,
   columns: null,
   threeLineTables: false,
-  headings: { h1: "UPPER", h2: "TITLE", h3: "SENTENCE" },
+  // The house rules themselves (`formatting_rules.md` AL2-AL4), which the gate also reads, so a
+  // report's format and the rule it is judged by cannot drift apart. A NALT report overrides them
+  // through `headingProfileFor`, as it always has; a journal paper has its own below.
+  headings: HOUSE_HEADINGS,
   headingNumbering: "none",
   equationNumbers: { parenthesised: false, perChapter: true, reference: "Equation" },
   prelims: true,
@@ -128,7 +137,10 @@ export const PUBLICATION_PROFILE: FormatProfile = {
   columns: { count: 2, space: COLUMN_GAP },
   threeLineTables: true,
   // "I. INTRODUCTION" is centred, bold and upper case; "A. Theoretical basis" is left, bold italic.
-  headings: { h1: "UPPER", h2: "UPPER", h3: "TITLE" },
+  // Capitals for the major headings (I. INTRODUCTION), Title Case for the lettered subheads
+  // (A. Theoretical basis). The same shape NALT arrived at, for entirely separate reasons, so it is
+  // written out here rather than borrowed from the law rules.
+  headings: { h1: "upper", h2: "upper", h3: "title" },
   headingNumbering: "roman-letter",
   equationNumbers: { parenthesised: true, perChapter: false, reference: "Eq." },
   prelims: false,
