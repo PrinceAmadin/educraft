@@ -128,6 +128,19 @@ export interface AssemblyInput {
    * derived from the section. Absent means a report, so every existing caller is unchanged.
    */
   documentFormat?: "REPORT" | "PUBLICATION" | null;
+  /**
+   * A journal paper's front matter, which no report has: the authors as the paper lists them (a
+   * paper is rarely one person), the institution under them, the corresponding author's address,
+   * the abstract and the keywords. Required when `documentFormat` is PUBLICATION and ignored
+   * otherwise, so every existing caller is unchanged.
+   */
+  paper?: {
+    authors: string[];
+    affiliation: string;
+    correspondingEmail?: string | null;
+    abstract: string;
+    keywords: string[];
+  } | null;
   /** The approved style key (ReferencingStyleKey), e.g. "APA_7TH", "NALT". */
   referencingStyle: string;
   citationPlacement: string | null;
@@ -387,7 +400,7 @@ export async function loadAssemblyInput(
 
 // ─── Small builders ──────────────────────────────────────────────────────────
 
-interface Ctx {
+export interface Ctx {
   profile: AssemblyProfile;
   /** The figures that format is built to: page, margins, sizes, spacing, columns, equation numbers. */
   format: FormatProfile;
@@ -410,7 +423,7 @@ interface Ctx {
 }
 
 /** The heading as its level wants it: NALT keeps a numbered section heading in upper case. */
-function casedHeading(text: string, level: 2 | 3, ctx: Ctx): string {
+export function casedHeading(text: string, level: 2 | 3, ctx: Ctx): string {
   const want = level === 2 ? ctx.headings.h2 : ctx.headings.h3;
   if (want === "upper") return upperH1(text);
   if (want === "title") return titleCase(text);
@@ -437,7 +450,7 @@ function segRun(seg: Seg, ctx: Ctx, extra: { bold?: boolean } = {}): ParagraphCh
 }
 
 /** Runs for a piece of generated text: *italics*, et al. italic, P2 dashes (prose only). */
-function runsFor(text: string, ctx: Ctx, opts: { inTable?: boolean; prose?: boolean; bold?: boolean } = {}): ParagraphChild[] {
+export function runsFor(text: string, ctx: Ctx, opts: { inTable?: boolean; prose?: boolean; bold?: boolean } = {}): ParagraphChild[] {
   let t = text;
   if (opts.prose) {
     const fixed = fixSentenceDashes(t);
@@ -449,15 +462,15 @@ function runsFor(text: string, ctx: Ctx, opts: { inTable?: boolean; prose?: bool
   return segs.map((s) => segRun(s, ctx, opts.bold ? { bold: true } : {}));
 }
 
-function plain(text: string, extra: { bold?: boolean; italics?: boolean; allCaps?: boolean } = {}): TextRun {
+export function plain(text: string, extra: { bold?: boolean; italics?: boolean; allCaps?: boolean } = {}): TextRun {
   return new TextRun({ text, ...extra });
 }
 
-function centred(children: ParagraphChild[], extra: { pageBreakBefore?: boolean } = {}): Paragraph {
+export function centred(children: ParagraphChild[], extra: { pageBreakBefore?: boolean } = {}): Paragraph {
   return new Paragraph({ style: STYLE.prelimText.id, alignment: AlignmentType.CENTER, children, ...extra });
 }
 
-const blank = () => new Paragraph({ children: [] });
+export const blank = () => new Paragraph({ children: [] });
 
 function pageNumberFooter(): Footer {
   return new Footer({
@@ -531,7 +544,7 @@ function mathNodes(nodes: MathNode[], p: FormatProfile): ImportedXmlComponent[] 
  * number (3.1, never (3.1)) right. Equations that follow one another share one
  * table, a row each: Word joins tables that touch, so this is what it would show anyway.
  */
-function equationTable(equations: { text: string; number: string }[], ctx: Ctx): Table {
+export function equationTable(equations: { text: string; number: string }[], ctx: Ctx): Table {
   const eqLeft = equationCellWidth(ctx.format);
   const eqRight = equationNumberCellWidth(ctx.format);
   const row = ({ text, number }: { text: string; number: string }) => {
@@ -568,12 +581,12 @@ function equationTable(equations: { text: string; number: string }[], ctx: Ctx):
 // ─── Tables (T1-T8) ──────────────────────────────────────────────────────────
 
 /** "Table 4.1: Title" with a colon, whatever separator the model used; numbered here when it had none. */
-function tableCaptionText(caption: string | null, chapter: number, index: number, kind: "Table" | "Figure"): { text: string; generated: boolean } {
+function tableCaptionText(caption: string | null, label: string, kind: "Table" | "Figure"): { text: string; generated: boolean } {
   const re = new RegExp(`^\\**\\s*${kind === "Table" ? "Table" : "Fig(?:ure|\\.)?"}\\s+(\\d+(?:\\.\\d+)?)\\s*[:.\\-–—]?\\s*(.*?)\\s*\\**$`, "i");
   const m = caption ? re.exec(caption.trim()) : null;
   if (m) return { text: `${kind} ${m[1]}: ${m[2]}`.trim().replace(/:\s*$/, ""), generated: false };
   const title = (caption ?? "").replace(/^\**|\**$/g, "").trim();
-  return { text: `${kind} ${chapter}.${index}${title ? `: ${title}` : ""}`, generated: true };
+  return { text: `${kind} ${label}${title ? `: ${title}` : ""}`, generated: true };
 }
 
 const isNumeric = (s: string) => /^[\s(]*[-−+]?[\d.,]+%?\**[)\s]*$/.test(s) || /^[\d.,]+\s*\([\d.,]+%?\)$/.test(s);
@@ -600,9 +613,9 @@ function columnWidths(rows: string[][], columns: number, within: number): number
   return widths;
 }
 
-function dataTable(block: Extract<Block, { kind: "table" }>, chapter: number, index: number, ctx: Ctx, chapterReport: ChapterReport): (Paragraph | Table)[] {
-  const caption = tableCaptionText(block.caption, chapter, index, "Table");
-  if (caption.generated) chapterReport.warnings.push(`Table ${chapter}.${index} had no caption; one was added.`);
+export function dataTable(block: Extract<Block, { kind: "table" }>, label: string, ctx: Ctx, chapterReport: ChapterReport): (Paragraph | Table)[] {
+  const caption = tableCaptionText(block.caption, label, "Table");
+  if (caption.generated) chapterReport.warnings.push(`Table ${label} had no caption; one was added.`);
   const threeLine = ctx.format.threeLineTables;
   const width = Math.max(1, block.header.length, ...block.rows.map((r) => r.length));
   const within = ctx.format.columns ? PUBLICATION_COLUMN_WIDTH : ctx.format.textWidth;
@@ -654,13 +667,13 @@ function dataTable(block: Extract<Block, { kind: "table" }>, chapter: number, in
 
 // ─── Figures (FG1-FG6) ───────────────────────────────────────────────────────
 
-function figureBlock(block: Extract<Block, { kind: "figure" }>, chapter: number, index: number, ctx: Ctx, chapterReport: ChapterReport): Paragraph[] {
+export function figureBlock(block: Extract<Block, { kind: "figure" }>, label: string, ctx: Ctx, chapterReport: ChapterReport): Paragraph[] {
   const description = /\[FIGURE PLACEHOLDER:\s*([^\]]*)\]/i.exec(block.placeholder)?.[1]?.trim() ?? "";
-  const caption = tableCaptionText(block.caption ?? (description ? `Figure ${chapter}.${index}: ${description}` : null), chapter, index, "Figure");
-  if (!block.caption) chapterReport.warnings.push(`Figure ${chapter}.${index} had no caption; ${block.image ? "a number was given to it" : "one was made from the placeholder"}.`);
+  const caption = tableCaptionText(block.caption ?? (description ? `Figure ${label}: ${description}` : null), label, "Figure");
+  if (!block.caption) chapterReport.warnings.push(`Figure ${label} had no caption; ${block.image ? "a number was given to it" : "one was made from the placeholder"}.`);
   // Chapter review: a picture from the approved upload, at the size the specialist gave it (capped to the page).
   const picture = block.image ? ctx.media?.get(block.image.key) : undefined;
-  if (block.image && !picture) chapterReport.warnings.push(`Figure ${chapter}.${index}: the picture could not be loaded, so a placeholder stands in its place.`);
+  if (block.image && !picture) chapterReport.warnings.push(`Figure ${label}: the picture could not be loaded, so a placeholder stands in its place.`);
   const figure = picture
     ? new Paragraph({
         alignment: AlignmentType.CENTER,
@@ -756,12 +769,12 @@ function chapterContent(chapter: { number: number; text: string }, first: boolea
       case "table":
         tableNo++;
         chapterReport.tables++;
-        push(...dataTable(block, chapter.number, tableNo, ctx, chapterReport));
+        push(...dataTable(block, `${chapter.number}.${tableNo}`, ctx, chapterReport));
         break;
       case "figure":
         figureNo++;
         chapterReport.figures++;
-        push(...figureBlock(block, chapter.number, figureNo, ctx, chapterReport));
+        push(...figureBlock(block, `${chapter.number}.${figureNo}`, ctx, chapterReport));
         break;
       case "endnotes":
         if (ctx.placement === "MODE_A") {
@@ -835,11 +848,11 @@ function listStyleFor(key: string): { style: ListStyle; note: string | null } {
   }
 }
 
-function referencesPages(
+export function referencesPages(
   input: AssemblyInput,
   ctx: Ctx,
   citedInNotes: ReadonlySet<DocReference> = new Set(),
-  opts: { omitWhenEmpty?: boolean } = {},
+  opts: { omitWhenEmpty?: boolean; pageBreak?: boolean } = {},
 ): Paragraph[] {
   const { style, note } = listStyleFor(input.referencingStyle);
   if (note) ctx.report.notes.push(note);
@@ -871,7 +884,7 @@ function referencesPages(
   // A single chapter that cites nothing gets no empty References page (R1 would fail it for having no entries).
   if (opts.omitWhenEmpty && entries.length === 0) return [];
   return [
-    new Paragraph({ heading: HeadingLevel.HEADING_1, pageBreakBefore: true, children: [plain(PAGE_TITLES.references, { bold: true })] }),
+    new Paragraph({ heading: HeadingLevel.HEADING_1, pageBreakBefore: opts.pageBreak !== false, children: [plain(PAGE_TITLES.references, { bold: true })] }),
     ...referenceParagraphs,
   ];
 }
