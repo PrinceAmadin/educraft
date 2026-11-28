@@ -9,6 +9,8 @@
 
 import { AlignmentType, LineRuleType, type IStylesOptions } from "docx";
 
+import type { FormatProfile } from "./format-profile";
+
 export const FONT_NAME = "Times New Roman";
 export const FONT = { ascii: FONT_NAME, hAnsi: FONT_NAME, cs: FONT_NAME, eastAsia: FONT_NAME };
 /** 12pt, in half-points. */
@@ -52,12 +54,22 @@ export const STYLE = {
 
 const run = { font: FONT, size: SIZE, sizeComplexScript: SIZE, color: BLACK } as const;
 
-function heading(level: 1 | 2 | 3) {
+/**
+ * The body run of a given format. For `FYP_PROFILE` this is the `run` above, value for value,
+ * which is what `check:assembly`'s golden hashes prove; a journal paper's is 10pt.
+ */
+type StyleFields = Pick<FormatProfile, "font" | "size" | "captionSize" | "footnoteSize" | "spacing" | "textWidth">;
+
+function runOf(p: StyleFields) {
+  return { font: { ascii: p.font, hAnsi: p.font, cs: p.font, eastAsia: p.font }, size: p.size, sizeComplexScript: p.size, color: BLACK } as const;
+}
+
+function heading(level: 1 | 2 | 3, p: StyleFields) {
   return {
-    run: { ...run, bold: true, italics: false },
+    run: { ...runOf(p), bold: true, italics: false },
     paragraph: {
       alignment: level === 1 ? AlignmentType.CENTER : AlignmentType.LEFT,
-      spacing: DOUBLE,
+      spacing: p.spacing,
       indent: { left: 0, firstLine: 0 },
       keepNext: true,
       keepLines: true,
@@ -66,25 +78,49 @@ function heading(level: 1 | 2 | 3) {
   };
 }
 
-/** The same 12pt, 2.0 look for a built-in style the report never uses, so none is left at another size. */
-const plainBuiltIn = { run: { ...run }, paragraph: { spacing: DOUBLE } };
+/** The same body look for a built-in style the document never uses, so none is left at another size. */
+function plainBuiltInOf(p: StyleFields) {
+  return { run: { ...runOf(p) }, paragraph: { spacing: p.spacing } };
+}
 
 /**
  * `footnotes: true` (MODE_C, a NALT or doctrinal Law report) sets the footnote
  * styles to NALT's 10pt, single spaced. Every other report leaves them at 12pt,
  * where they are never rendered, so F3's "nothing is any other size" still holds.
  */
-export function reportStyles(opts: { footnotes?: boolean } = {}): IStylesOptions {
-  const footnoteRun = opts.footnotes ? { ...run, size: FOOTNOTE_SIZE, sizeComplexScript: FOOTNOTE_SIZE } : { ...run };
+/**
+ * The fields of the FYP format that the styles need, from this module's own constants. It is the
+ * same format `FYP_PROFILE` describes — both are built from the constants above, so they cannot
+ * drift, and `check:publication` asserts field by field that they agree. It is declared here rather
+ * than imported so the dependency stays one way: `format-profile.ts` reads `styles.ts`, never the
+ * reverse.
+ */
+export const FYP_STYLE_DEFAULTS = {
+  font: FONT_NAME,
+  size: SIZE,
+  captionSize: SIZE,
+  footnoteSize: FOOTNOTE_SIZE,
+  spacing: DOUBLE,
+  textWidth: TEXT_WIDTH,
+} as const;
+
+export function reportStyles(opts: { footnotes?: boolean; profile?: FormatProfile } = {}): IStylesOptions {
+  const p = opts.profile ?? FYP_STYLE_DEFAULTS;
+  const run = runOf(p);
+  const DOUBLE = p.spacing;
+  const TEXT_WIDTH = p.textWidth;
+  const plainBuiltIn = plainBuiltInOf(p);
+  const captionRun = { ...run, size: p.captionSize, sizeComplexScript: p.captionSize };
+  const footnoteRun = opts.footnotes ? { ...run, size: p.footnoteSize, sizeComplexScript: p.footnoteSize } : { ...run };
   return {
     default: {
       document: {
         run: { ...run },
         paragraph: { spacing: DOUBLE, alignment: AlignmentType.JUSTIFIED, indent: { left: 0, firstLine: 0 } },
       },
-      heading1: heading(1),
-      heading2: heading(2),
-      heading3: heading(3),
+      heading1: heading(1, p),
+      heading2: heading(2, p),
+      heading3: heading(3, p),
       heading4: { ...plainBuiltIn, run: { ...run, bold: true } },
       heading5: { ...plainBuiltIn, run: { ...run, bold: true } },
       heading6: { ...plainBuiltIn, run: { ...run, bold: true } },
@@ -136,7 +172,7 @@ export function reportStyles(opts: { footnotes?: boolean } = {}): IStylesOptions
         basedOn: "Normal",
         next: "Normal",
         quickFormat: true,
-        run: { ...run, bold: true },
+        run: { ...captionRun, bold: true },
         paragraph: { alignment: AlignmentType.CENTER, spacing: DOUBLE, keepNext: true, keepLines: true },
       },
       // FG2/FG3: caption BELOW the figure, centred.
@@ -146,7 +182,7 @@ export function reportStyles(opts: { footnotes?: boolean } = {}): IStylesOptions
         basedOn: "Normal",
         next: "Normal",
         quickFormat: true,
-        run: { ...run, bold: true },
+        run: { ...captionRun, bold: true },
         paragraph: { alignment: AlignmentType.CENTER, spacing: DOUBLE, keepLines: true },
       },
       {

@@ -12,13 +12,29 @@
 
 import JSZip from "jszip";
 
+import { FYP_PROFILE, type FormatProfile } from "./format-profile";
+
+/**
+ * The default paragraph style for a format: the font, size, spacing and justification its body text
+ * takes when a word processor supplies its own Normal. A report is Times New Roman 12pt Double
+ * (480, auto); a journal paper is 10pt Single (240).
+ *
+ * The concatenation order is load-bearing. `check:assembly` reads `w:sz w:val="24"` and the font
+ * name straight out of this string, and `check:assembly`'s golden styles.xml hash covers it, so
+ * this builds the string the same way rather than through a serialiser.
+ */
+export function defaultParagraphStyleXml(p: FormatProfile = FYP_PROFILE): string {
+  return (
+    '<w:style w:type="paragraph" w:default="1" w:styleId="Normal">' +
+    '<w:name w:val="Normal"/><w:qFormat/>' +
+    `<w:pPr><w:spacing w:before="0" w:after="0" w:line="${p.spacing.line}" w:lineRule="auto"/><w:ind w:left="0" w:firstLine="0"/><w:jc w:val="both"/></w:pPr>` +
+    `<w:rPr><w:rFonts w:ascii="${p.font}" w:hAnsi="${p.font}" w:eastAsia="${p.font}" w:cs="${p.font}"/><w:color w:val="000000"/><w:sz w:val="${p.size}"/><w:szCs w:val="${p.size}"/></w:rPr>` +
+    "</w:style>"
+  );
+}
+
 /** Times New Roman 12pt black, Double (480, auto), nothing before or after, no indent, justified. */
-export const DEFAULT_PARAGRAPH_STYLE =
-  '<w:style w:type="paragraph" w:default="1" w:styleId="Normal">' +
-  '<w:name w:val="Normal"/><w:qFormat/>' +
-  '<w:pPr><w:spacing w:before="0" w:after="0" w:line="480" w:lineRule="auto"/><w:ind w:left="0" w:firstLine="0"/><w:jc w:val="both"/></w:pPr>' +
-  '<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Times New Roman" w:cs="Times New Roman"/><w:color w:val="000000"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr>' +
-  "</w:style>";
+export const DEFAULT_PARAGRAPH_STYLE = defaultParagraphStyleXml(FYP_PROFILE);
 
 const STYLE_OPEN = /<w:style\s[^>]*>/g;
 
@@ -40,7 +56,7 @@ export function defaultParagraphStyle(styles: string): string | null {
  * style already called Normal (no default flag) is made the default; otherwise
  * the style is added after the document defaults and latent styles.
  */
-export function withDefaultParagraphStyle(styles: string): string {
+export function withDefaultParagraphStyle(styles: string, p: FormatProfile = FYP_PROFILE): string {
   if (!styles || defaultParagraphStyle(styles)) return styles;
   const named = /<w:style\s[^>]*w:styleId="Normal"[^>]*>/.exec(styles);
   if (named && /w:type="paragraph"/.test(named[0])) {
@@ -48,21 +64,21 @@ export function withDefaultParagraphStyle(styles: string): string {
   }
   for (const anchor of ["</w:latentStyles>", "</w:docDefaults>"]) {
     const at = styles.indexOf(anchor);
-    if (at !== -1) return styles.slice(0, at + anchor.length) + DEFAULT_PARAGRAPH_STYLE + styles.slice(at + anchor.length);
+    if (at !== -1) return styles.slice(0, at + anchor.length) + defaultParagraphStyleXml(p) + styles.slice(at + anchor.length);
   }
   const open = /<w:styles(?:\s[^>]*)?>/.exec(styles);
   if (!open) return styles;
   const at = (open.index ?? 0) + open[0].length;
-  return styles.slice(0, at) + DEFAULT_PARAGRAPH_STYLE + styles.slice(at);
+  return styles.slice(0, at) + defaultParagraphStyleXml(p) + styles.slice(at);
 }
 
 /** Packed .docx bytes with the default paragraph style in place. */
-export async function finalizeDocx(buffer: Buffer | Uint8Array): Promise<Buffer> {
+export async function finalizeDocx(buffer: Buffer | Uint8Array, p: FormatProfile = FYP_PROFILE): Promise<Buffer> {
   const zip = await JSZip.loadAsync(buffer);
   const file = zip.file("word/styles.xml");
   if (!file) return Buffer.from(buffer);
   const styles = await file.async("string");
-  const fixed = withDefaultParagraphStyle(styles);
+  const fixed = withDefaultParagraphStyle(styles, p);
   if (fixed === styles) return Buffer.from(buffer);
   zip.file("word/styles.xml", fixed);
   return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });

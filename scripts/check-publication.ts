@@ -27,7 +27,7 @@ import {
   equationReference,
   formatProfileFor,
 } from "../src/lib/assembly/format-profile";
-import { DOUBLE, FONT_NAME, FOOTNOTE_SIZE, PAGE, SINGLE, SIZE, TEXT_WIDTH } from "../src/lib/assembly/styles";
+import { DOUBLE, FONT_NAME, FOOTNOTE_SIZE, FYP_STYLE_DEFAULTS, PAGE, SINGLE, SIZE, TEXT_WIDTH } from "../src/lib/assembly/styles";
 import { intakeBasePrice } from "../src/lib/chapter-pricing";
 import {
   MAX_PAPERS,
@@ -242,6 +242,18 @@ check("no client-facing sentence here mentions AI or Claude", (() => {
   const banned = /\bAI\b|\b(claude|anthropic)\b/i;
   return Object.values(PUBLICATION_PRICING_TEXT).every((s) => !banned.test(s));
 })());
+
+// `styles.ts` declares the FYP figures its styles need separately, so the dependency stays one way
+// (format-profile reads styles, never the reverse). Both are built from the same constants, and
+// these assertions are what stops them drifting if one is ever edited alone.
+for (const field of ["font", "size", "captionSize", "footnoteSize", "textWidth"] as const) {
+  check(
+    `styles.ts's own FYP default for ${field} is the same as FYP_PROFILE's`,
+    FYP_STYLE_DEFAULTS[field] === FYP_PROFILE[field],
+    `${String(FYP_STYLE_DEFAULTS[field])} vs ${String(FYP_PROFILE[field])}`,
+  );
+}
+check("styles.ts's own FYP line spacing is the same as FYP_PROFILE's", FYP_STYLE_DEFAULTS.spacing.line === FYP_PROFILE.spacing.line);
 
 if (failures.length) {
   console.error(`check:publication — ${failures.length} failed, ${passed} passed:`);

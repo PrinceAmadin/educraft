@@ -82,10 +82,24 @@ import {
   type Seg,
 } from "./text-rules";
 import { BLACK, FONT, PAGE, SINGLE, SIZE, STYLE, TEXT_WIDTH, reportStyles } from "./styles";
+import {
+  FYP_PROFILE,
+  PUBLICATION_COLUMN_WIDTH,
+  equationCellWidth,
+  equationNumberCellWidth,
+  formatProfileFor,
+  type FormatProfile,
+  type FormatProfileId,
+} from "./format-profile";
 
 // ─── Input and report ────────────────────────────────────────────────────────
 
-export type AssemblyProfile = "FYP_STANDARD" | "ENGINEERING";
+/**
+ * Which format a document is built to. The id of a `FormatProfile`, so the three are declared in
+ * one place (`format-profile.ts`) and a report's `profile` field keeps the two values it has
+ * always carried.
+ */
+export type AssemblyProfile = FormatProfileId;
 
 export interface AssemblyInput {
   projectCode: string;
@@ -108,6 +122,12 @@ export interface AssemblyInput {
   acknowledgementNote: string | null;
   mode: number | null;
   section: SectionKey | null;
+  /**
+   * A report or a journal paper. The section decides between the two REPORT formats, as it always
+   * has; this is a second axis, because a publication exists in every department and so cannot be
+   * derived from the section. Absent means a report, so every existing caller is unchanged.
+   */
+  documentFormat?: "REPORT" | "PUBLICATION" | null;
   /** The approved style key (ReferencingStyleKey), e.g. "APA_7TH", "NALT". */
   referencingStyle: string;
   citationPlacement: string | null;
@@ -369,6 +389,8 @@ export async function loadAssemblyInput(
 
 interface Ctx {
   profile: AssemblyProfile;
+  /** The figures that format is built to: page, margins, sizes, spacing, columns, equation numbers. */
+  format: FormatProfile;
   report: AssemblyReport;
   properNouns: Set<string>;
   mode: number | null;
@@ -443,7 +465,7 @@ function pageNumberFooter(): Footer {
       new Paragraph({
         style: STYLE.pageNumber.id,
         alignment: AlignmentType.CENTER,
-        children: [new TextRun({ children: [PageNumber.CURRENT], font: FONT, size: SIZE, color: BLACK })],
+        children: [new TextRun({ children: [PageNumber.CURRENT], font: FONT, size: SIZE, color: BLACK })], // a report only: a paper carries no page numbers
       }),
     ],
   });
@@ -462,8 +484,9 @@ function pageTitle(text: string, pageBreakBefore = true): Paragraph {
 
 // ─── Equations (EQ1-EQ5) ─────────────────────────────────────────────────────
 
-const EQ_LEFT = Math.round(TEXT_WIDTH * 0.85);
-const EQ_RIGHT = TEXT_WIDTH - EQ_LEFT;
+// The equation table's two columns were module constants computed from TEXT_WIDTH at load, which
+// is why they could not vary by format. `equationCellWidth` returns the identical integers for the
+// FYP format, and for a journal paper measures the COLUMN the equation sits in, not the page.
 
 /** One OMML element; `attrs` become its XML attributes. */
 function el(name: string, children: (ImportedXmlComponent | string)[] = [], attrs?: Record<string, string>): ImportedXmlComponent {
@@ -472,33 +495,33 @@ function el(name: string, children: (ImportedXmlComponent | string)[] = [], attr
   return c;
 }
 
-/** A math run as normal text in Times New Roman 12pt (founder's call), letters italic. */
-function mathRun(text: string, italic: boolean): ImportedXmlComponent {
+/** A math run as normal text in the document's own font and size (founder's call), letters italic. */
+function mathRun(text: string, italic: boolean, p: FormatProfile): ImportedXmlComponent {
   const rPr = el("w:rPr", [
-    el("w:rFonts", [], { "w:ascii": "Times New Roman", "w:hAnsi": "Times New Roman", "w:cs": "Times New Roman", "w:eastAsia": "Times New Roman" }),
+    el("w:rFonts", [], { "w:ascii": p.font, "w:hAnsi": p.font, "w:cs": p.font, "w:eastAsia": p.font }),
     ...(italic ? [el("w:i"), el("w:iCs")] : []),
     el("w:color", [], { "w:val": BLACK }),
-    el("w:sz", [], { "w:val": String(SIZE) }),
-    el("w:szCs", [], { "w:val": String(SIZE) }),
+    el("w:sz", [], { "w:val": String(p.size) }),
+    el("w:szCs", [], { "w:val": String(p.size) }),
   ]);
   return el("m:r", [el("m:rPr", [el("m:nor")]), rPr, el("m:t", [text], { "xml:space": "preserve" })]);
 }
 
-function mathNodes(nodes: MathNode[]): ImportedXmlComponent[] {
+function mathNodes(nodes: MathNode[], p: FormatProfile): ImportedXmlComponent[] {
   return nodes.map((n): ImportedXmlComponent => {
     switch (n.t) {
       case "run":
-        return mathRun(n.text, n.italic);
+        return mathRun(n.text, n.italic, p);
       case "frac":
-        return el("m:f", [el("m:num", mathNodes(n.num)), el("m:den", mathNodes(n.den))]);
+        return el("m:f", [el("m:num", mathNodes(n.num, p)), el("m:den", mathNodes(n.den, p))]);
       case "sub":
-        return el("m:sSub", [el("m:e", mathNodes(n.base)), el("m:sub", mathNodes(n.sub))]);
+        return el("m:sSub", [el("m:e", mathNodes(n.base, p)), el("m:sub", mathNodes(n.sub, p))]);
       case "sup":
-        return el("m:sSup", [el("m:e", mathNodes(n.base)), el("m:sup", mathNodes(n.sup))]);
+        return el("m:sSup", [el("m:e", mathNodes(n.base, p)), el("m:sup", mathNodes(n.sup, p))]);
       case "subsup":
-        return el("m:sSubSup", [el("m:e", mathNodes(n.base)), el("m:sub", mathNodes(n.sub)), el("m:sup", mathNodes(n.sup))]);
+        return el("m:sSubSup", [el("m:e", mathNodes(n.base, p)), el("m:sub", mathNodes(n.sub, p)), el("m:sup", mathNodes(n.sup, p))]);
       case "rad":
-        return el("m:rad", [el("m:radPr", [el("m:degHide", [], { "m:val": "1" })]), el("m:deg"), el("m:e", mathNodes(n.body))]);
+        return el("m:rad", [el("m:radPr", [el("m:degHide", [], { "m:val": "1" })]), el("m:deg"), el("m:e", mathNodes(n.body, p))]);
     }
   });
 }
@@ -509,21 +532,23 @@ function mathNodes(nodes: MathNode[]): ImportedXmlComponent[] {
  * table, a row each: Word joins tables that touch, so this is what it would show anyway.
  */
 function equationTable(equations: { text: string; number: string }[], ctx: Ctx): Table {
+  const eqLeft = equationCellWidth(ctx.format);
+  const eqRight = equationNumberCellWidth(ctx.format);
   const row = ({ text, number }: { text: string; number: string }) => {
     const { nodes, structured } = parseEquation(text);
     if (!structured) ctx.report.equationsAsText++;
-    const math = el("m:oMath", mathNodes(nodes));
+    const math = el("m:oMath", mathNodes(nodes, ctx.format));
     return new TableRow({
       cantSplit: true,
       children: [
         new TableCell({
-          width: { size: EQ_LEFT, type: WidthType.DXA },
+          width: { size: eqLeft, type: WidthType.DXA },
           borders: NO_CELL_BORDERS,
           verticalAlign: VerticalAlignTable.CENTER,
           children: [new Paragraph({ style: STYLE.equation.id, alignment: AlignmentType.CENTER, children: [math as unknown as ParagraphChild] })],
         }),
         new TableCell({
-          width: { size: EQ_RIGHT, type: WidthType.DXA },
+          width: { size: eqRight, type: WidthType.DXA },
           borders: NO_CELL_BORDERS,
           verticalAlign: VerticalAlignTable.CENTER,
           children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [plain(number)] })],
@@ -532,8 +557,8 @@ function equationTable(equations: { text: string; number: string }[], ctx: Ctx):
     });
   };
   return new Table({
-    width: { size: TEXT_WIDTH, type: WidthType.DXA },
-    columnWidths: [EQ_LEFT, EQ_RIGHT],
+    width: { size: eqLeft + eqRight, type: WidthType.DXA },
+    columnWidths: [eqLeft, eqRight],
     layout: TableLayoutType.FIXED,
     borders: TableBorders.NONE,
     rows: equations.map(row),
@@ -558,7 +583,7 @@ const isNumeric = (s: string) => /^[\s(]*[-−+]?[\d.,]+%?\**[)\s]*$/.test(s) ||
  * narrow and a long "Specification" column gets the room (each between 1 and
  * 4.5 times its share of the longest words).
  */
-function columnWidths(rows: string[][], columns: number): number[] {
+function columnWidths(rows: string[][], columns: number, within: number): number[] {
   const weight = Array.from({ length: columns }, (_, c) => {
     const cells = rows.map((r) => (r[c] ?? "").trim());
     const longest = Math.max(4, ...cells.map((t) => t.length));
@@ -566,8 +591,8 @@ function columnWidths(rows: string[][], columns: number): number[] {
     return Math.min(Math.max(longest, longestWord * 1.5), 45);
   });
   const total = weight.reduce((a, w) => a + w, 0);
-  const widths = weight.map((w) => Math.max(700, Math.floor((w / total) * TEXT_WIDTH)));
-  const over = widths.reduce((a, w) => a + w, 0) - TEXT_WIDTH;
+  const widths = weight.map((w) => Math.max(700, Math.floor((w / total) * within)));
+  const over = widths.reduce((a, w) => a + w, 0) - within;
   if (over > 0) {
     const widest = widths.indexOf(Math.max(...widths));
     widths[widest] -= over;
@@ -578,9 +603,10 @@ function columnWidths(rows: string[][], columns: number): number[] {
 function dataTable(block: Extract<Block, { kind: "table" }>, chapter: number, index: number, ctx: Ctx, chapterReport: ChapterReport): (Paragraph | Table)[] {
   const caption = tableCaptionText(block.caption, chapter, index, "Table");
   if (caption.generated) chapterReport.warnings.push(`Table ${chapter}.${index} had no caption; one was added.`);
-  const threeLine = ctx.profile === "ENGINEERING";
+  const threeLine = ctx.format.threeLineTables;
   const width = Math.max(1, block.header.length, ...block.rows.map((r) => r.length));
-  const colWidths = columnWidths([block.header, ...block.rows], width);
+  const within = ctx.format.columns ? PUBLICATION_COLUMN_WIDTH : ctx.format.textWidth;
+  const colWidths = columnWidths([block.header, ...block.rows], width, within);
   const keepTogether = block.rows.length <= 40;
 
   const cell = (text: string, col: number, header: boolean, lastRow: boolean) =>
@@ -980,14 +1006,17 @@ function titlePage(input: AssemblyInput, degree: string, matric: string, supervi
 
 /** The right-hand line (the date line): 28 underscores ending at the right margin. */
 const DATE_LINE_WIDTH = 3360;
-const SIGNATURE_TAB = TEXT_WIDTH - DATE_LINE_WIDTH;
+const signatureTab = (p: FormatProfile) => p.textWidth - DATE_LINE_WIDTH;
 /** "Date" sits centred under the date line (founder, 27 Sept). */
-const DATE_CENTRE_TAB = TEXT_WIDTH - DATE_LINE_WIDTH / 2;
+const dateCentreTab = (p: FormatProfile) => p.textWidth - DATE_LINE_WIDTH / 2;
 
 /** One row of a signature block: the left text, and the right text on the date line (starting there, or centred under it). */
-function signatureRow(left: string, right: string, opts: { leftBold?: boolean; centreRight?: boolean } = {}): Paragraph {
+function signatureRow(left: string, right: string, opts: { leftBold?: boolean; centreRight?: boolean; format?: FormatProfile } = {}): Paragraph {
+  // Certification is a preliminary page, which only a report has, so the format defaults to the
+  // report's; a journal paper never reaches here (`prelims: false`).
+  const p = opts.format ?? FYP_PROFILE;
   return new Paragraph({
-    tabStops: [opts.centreRight ? { type: TabStopType.CENTER, position: DATE_CENTRE_TAB } : { type: TabStopType.LEFT, position: SIGNATURE_TAB }],
+    tabStops: [opts.centreRight ? { type: TabStopType.CENTER, position: dateCentreTab(p) } : { type: TabStopType.LEFT, position: signatureTab(p) }],
     keepNext: true,
     keepLines: true,
     children: [plain(left, opts.leftBold ? { bold: true } : {}), new TextRun({ children: [new Tab(), right] })],
@@ -1151,8 +1180,13 @@ function abbreviationsTable(rows: { token: string; expansion: string }[]): Table
 
 // ─── The document ────────────────────────────────────────────────────────────
 
-export function profileFor(input: Pick<AssemblyInput, "section">): AssemblyProfile {
-  return input.section === "ENGINEERING" ? "ENGINEERING" : "FYP_STANDARD";
+export function profileFor(input: Pick<AssemblyInput, "section" | "documentFormat">): AssemblyProfile {
+  return formatProfileFor(input).id;
+}
+
+/** The figures that format is built to: page, margins, sizes, spacing, columns, equation numbers. */
+export function formatFor(input: Pick<AssemblyInput, "section" | "documentFormat">): FormatProfile {
+  return formatProfileFor(input);
 }
 
 /** The whole report from loaded input; no database. */
@@ -1170,6 +1204,7 @@ export function buildReportDocument(input: AssemblyInput): { doc: Document; repo
   };
   const ctx: Ctx = {
     profile: report.profile,
+    format: formatFor(input),
     report,
     properNouns: properNounsFrom(input.chapters.map((c) => c.text)),
     mode: input.mode,
@@ -1218,8 +1253,8 @@ export function buildReportDocument(input: AssemblyInput): { doc: Document; repo
   const counts = { tables: report.chapters.reduce((n, c) => n + c.tables, 0), figures: report.chapters.reduce((n, c) => n + c.figures, 0) };
 
   const page = (format: (typeof NumberFormat)[keyof typeof NumberFormat], start?: number) => ({
-    size: PAGE.size,
-    margin: PAGE.margin,
+    size: ctx.format.page.size,
+    margin: ctx.format.page.margin,
     pageNumbers: { ...(start ? { start } : {}), formatType: format },
   });
 
@@ -1249,7 +1284,7 @@ export function buildReportDocument(input: AssemblyInput): { doc: Document; repo
     title: input.title,
     description: `${input.projectCode} report`,
     features: { updateFields: true },
-    styles: reportStyles({ footnotes: Boolean(footnotes) }),
+    styles: reportStyles({ footnotes: Boolean(footnotes), profile: ctx.format }),
     ...(footnotes ? { footnotes: footnoteParts(footnotes, ctx) } : {}),
     sections,
   });
@@ -1295,6 +1330,7 @@ export function buildChapterDocument(input: AssemblyInput, chapterNumber: number
   }
   const ctx: Ctx = {
     profile: report.profile,
+    format: formatFor(input),
     report,
     properNouns: properNounsFrom(input.chapters.map((c) => c.text)),
     mode: input.mode,
@@ -1320,11 +1356,11 @@ export function buildChapterDocument(input: AssemblyInput, chapterNumber: number
       { name: CHAPTER_STAMP.chapter, value: String(chapterNumber) },
       { name: CHAPTER_STAMP.source, value: stamp.sourceHash },
     ],
-    styles: reportStyles({ footnotes: Boolean(chapterFootnotes) }),
+    styles: reportStyles({ footnotes: Boolean(chapterFootnotes), profile: ctx.format }),
     ...(chapterFootnotes ? { footnotes: footnoteParts(chapterFootnotes, ctx) } : {}),
     sections: [
       {
-        properties: { page: { size: PAGE.size, margin: PAGE.margin, pageNumbers: { start: 1, formatType: NumberFormat.DECIMAL } } },
+        properties: { page: { size: ctx.format.page.size, margin: ctx.format.page.margin, pageNumbers: { start: 1, formatType: NumberFormat.DECIMAL } } },
         footers: { default: pageNumberFooter() },
         children: body,
       },
@@ -1335,7 +1371,7 @@ export function buildChapterDocument(input: AssemblyInput, chapterNumber: number
 
 export async function packChapter(input: AssemblyInput, chapterNumber: number, stamp: { sourceHash: string }): Promise<{ buffer: Buffer; report: AssemblyReport }> {
   const { doc, report } = buildChapterDocument(input, chapterNumber, stamp);
-  return { buffer: await finalizeDocx(await Packer.toBuffer(doc)), report };
+  return { buffer: await finalizeDocx(await Packer.toBuffer(doc), formatFor(input)), report };
 }
 
 /** "<project title> Chapter 2.docx". */
@@ -1355,7 +1391,7 @@ export async function assembleReport(
 ): Promise<{ buffer: Buffer; fileName: string; report: AssemblyReport; source: AssemblyInput["source"] }> {
   const input = await loadAssemblyInput(projectDbId, opts);
   const { doc, report } = buildReportDocument(input);
-  const buffer = await finalizeDocx(await Packer.toBuffer(doc));
+  const buffer = await finalizeDocx(await Packer.toBuffer(doc), formatFor(input));
   const workingCopy = input.source === "working-copy";
   return { buffer, fileName: workingCopy ? downloadName([input.title?.trim() || input.projectCode, "(working copy)"], "docx") : reportFileName(input.title, input.projectCode), report, source: input.source };
 }
@@ -1363,5 +1399,5 @@ export async function assembleReport(
 /** For the check script: the same document as a buffer, from fixture input. */
 export async function packReport(input: AssemblyInput): Promise<{ buffer: Buffer; report: AssemblyReport }> {
   const { doc, report } = buildReportDocument(input);
-  return { buffer: await finalizeDocx(await Packer.toBuffer(doc)), report };
+  return { buffer: await finalizeDocx(await Packer.toBuffer(doc), formatFor(input)), report };
 }
