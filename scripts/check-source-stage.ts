@@ -383,6 +383,7 @@ const row = (over: Partial<BriefCardRow>): BriefCardRow => ({
   objectives: ["To examine x in Nigeria", "To assess y in Nigeria", "To compare z in Nigeria", "To propose w for Nigeria"],
   objectivesFromClient: false,
   objectivesModeNumber: 2,
+  draftedThematicTitles: null,
   aim: "The aim of this study is to examine how x shapes y and z in Nigeria and propose w for Nigeria.",
   draftedAim: null,
   objectivesCheck: null,

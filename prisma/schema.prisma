@@ -680,6 +680,8 @@ model Project {
   chapterChecks         ChapterCheck[]
   researchMode          ResearchMode?
   brief                 ProjectBrief?
+  /// What the client uploaded at intake, read and confirmed before anything is drafted.
+  dossier               ProjectDossier?
   sources               ProjectSource[]
   pauses                PipelinePause[]
   preliminaryPages      PreliminaryPages?
@@ -1849,6 +1851,9 @@ model ProjectBrief {
   objectivesCheck            Json?
   /// Held while a check runs, so two never run at once.
   objectivesCheckLockedUntil DateTime?
+  /// Mode 1: the Chapter 3 and 4 titles HQ proposed ({ chapter3, chapter4, from }), so the COO
+  /// never has to invent them. "from" is "client" (the client's chapter plan) or "drafted".
+  draftedThematicTitles      Json?
   /// [{ index, text, attempts, outcome, queries }]
   points                     Json?
   /// Web searches and archive queries spent; never more than 16 (source-policy.ts).
@@ -3431,4 +3436,47 @@ enum CouponStatus {
   PENDING_APPROVAL
   ACTIVE
   REVOKED
+}
+
+/// The client's own material (intake uploads), read and understood before anything
+/// is drafted: what each file is, whether it fits this project, and what it already
+/// settles (aim, objectives, research questions, the chapter plan, the works cited,
+/// the guide's rules). Nothing in it is used until the founder or the COO confirms it.
+model ProjectDossier {
+  id                String               @id @default(cuid())
+  projectId         String               @unique
+  project           Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status            ClientMaterialStatus @default(NOT_READ)
+  /// One entry per file read: { fileId, fileName, kind, chapters, fits, mismatch, summary, use, ... }.
+  files             Json?
+  /// The facts drawn from the files the COO keeps (rebuilt on every read and confirm).
+  aim               String?
+  objectives        String[]             @default([])
+  researchQuestions String[]             @default([])
+  /// { "1": "INTRODUCTION", "3": "…" }: the chapter plan as the client's material states it.
+  chapterTitles     Json?
+  /// Works cited in the client's existing chapters, verbatim: [{ text, fileId, chapter }].
+  citations         Json?
+  /// The guide's rules: [{ topic, rule, fileId }].
+  guideRules        Json?
+  /// Chapters the client has already written (from the files kept).
+  existingChapters  Int[]                @default([])
+  /// Plain-language notes for the card (a file that does not fit, text that was not verbatim…).
+  notes             String[]             @default([])
+  lockedUntil       DateTime?
+  lastError         String?
+  readAt            DateTime?
+  readById          String?
+  confirmedAt       DateTime?
+  confirmedById     String?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+}
+
+enum ClientMaterialStatus {
+  NOT_READ
+  READING
+  READ
+  FAILED
+  CONFIRMED
 }

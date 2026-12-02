@@ -30,6 +30,7 @@
     "check:generation": "tsx scripts/check-generation.ts",
     "check:modes": "tsx scripts/check-mode-classifier.ts",
     "check:sources": "tsx scripts/check-source-stage.ts",
+    "check:client-material": "tsx scripts/check-client-material.ts",
     "check:dataform": "tsx scripts/check-data-form.ts",
     "check:dataupload": "tsx scripts/check-data-upload.ts",
     "check:secondary": "tsx scripts/check-secondary-data.ts",

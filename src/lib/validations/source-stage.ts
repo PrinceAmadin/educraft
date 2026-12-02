@@ -29,3 +29,10 @@ export const manualSourceSchema = z.object({
   url: optionalText(1000).refine((v) => !v || /^https:\/\/[^\s]+$/i.test(v), "The link must start with https://"),
 });
 export type ManualSourceBody = z.infer<typeof manualSourceSchema>;
+
+/** The client's material on the mode card (POST /api/admin/projects/[id]/mode/client-material). */
+export const clientMaterialActionSchema = z.object({
+  action: z.enum(["read", "confirm"]),
+  /** confirm only: file id → keep (true) or set aside (false). */
+  use: z.record(z.string().max(40), z.boolean()).optional(),
+});

@@ -300,3 +300,69 @@ export function extractClientStatedAim(inputs: {
   }
   return null;
 }
+
+// ─── Mode 1: the Chapter 3 and 4 titles (2 Dec 2026) ──────────────────────
+//
+// A thematic report is written to two chapter titles. HQ proposes them (the
+// founder, 2 Dec 2026: "that ought to be the work of the HQ, not forcing the
+// admin to write the chapter titles"): from the client's own chapter plan when
+// their confirmed material gives one (no call), else this short call, made
+// with the objectives. The COO may still change them on the card.
+
+export const THEMATIC_TITLES_TEXT = {
+  system:
+    "You are a Nigerian university examiner. A final year report is desk-based and thematic: Chapters Three and Four are its two analysis chapters, each developing a body of argument from published sources (for Law, statutes, cases and commentary). Your job is to title those two chapters.\n\n" +
+    "Rules:\n" +
+    "- Each title names the specific matter the chapter analyses, drawn from the project title and the objectives, so that Chapter Three and Chapter Four together carry the objectives that are not met by the introduction and the review of literature.\n" +
+    "- Chapter Three comes first in the logic (the framework, the law as it stands, the problem as it is), Chapter Four builds on it (the analysis, the comparison, the way forward), unless the objectives call for another order.\n" +
+    "- Specific to this project; never generic (not \"Data Analysis\", not \"Discussion\").\n" +
+    "- Title Case, at most 120 characters each, no \"Chapter Three:\" prefix, no full stop.\n\n" +
+    "Call record_thematic_titles once. No preamble.",
+  tool: "Record the Chapter Three and Chapter Four titles.",
+} as const;
+
+const THEMATIC_SCHEMA = {
+  type: "object",
+  properties: {
+    chapter3: { type: "string", description: "The Chapter Three title." },
+    chapter4: { type: "string", description: "The Chapter Four title." },
+  },
+  required: ["chapter3", "chapter4"],
+} as const;
+
+/** A title the card can take: one line, no "Chapter Three:" prefix, no closing stop, at most 200 characters. */
+export function tidyChapterTitle(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const t = raw
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^chapter\s+[a-z0-9]+\s*[:.\-–—]?\s*/i, "")
+    .replace(/[.]+$/, "")
+    .trim();
+  return t.length >= 4 && t.length <= 200 ? t : null;
+}
+
+/** Proposes the Mode 1 Chapter 3 and 4 titles for an aim and its objectives; one retry. */
+export async function draftThematicTitles(
+  ctx: ObjectivesContext,
+  aim: string | null,
+  objectives: string[],
+  usage: AiUsageContext,
+): Promise<{ chapter3: string; chapter4: string }> {
+  const user = [objectivesUserPrompt(ctx), "", aim ? `AIM: ${aim}` : null, "OBJECTIVES:", ...objectives.map((o, i) => `${i + 1}. ${o}`)].filter((l) => l !== null).join("\n");
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const reply = await callClaudeForJson<{ chapter3?: unknown; chapter4?: unknown }>({
+      system: systemFor(ctx, THEMATIC_TITLES_TEXT.system),
+      user,
+      toolName: "record_thematic_titles",
+      toolDescription: THEMATIC_TITLES_TEXT.tool,
+      inputSchema: THEMATIC_SCHEMA as unknown as Record<string, unknown>,
+      ...OPUS_CALL,
+      usage: { ...usage, step: attempt === 1 ? usage.step : `${usage.step}_retry` },
+    });
+    const chapter3 = tidyChapterTitle(reply.chapter3);
+    const chapter4 = tidyChapterTitle(reply.chapter4);
+    if (chapter3 && chapter4 && chapter3.toLowerCase() !== chapter4.toLowerCase()) return { chapter3, chapter4 };
+  }
+  throw new ObjectivesDraftError("The chapter titles could not be drafted this time.");
+}

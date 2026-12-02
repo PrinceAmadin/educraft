@@ -4,7 +4,7 @@ import { LuLoaderCircle, LuPlus, LuRefreshCw, LuSparkles, LuTriangleAlert, LuX }
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { FormSection } from "@/components/forms/FormSection";
-import { MAX_AIM_CHARS, MAX_OBJECTIVE_CHARS, MAX_OBJECTIVES, MIN_OBJECTIVES } from "@/lib/generation/objectives-rules";
+import { CLIENT_MAX_AIM_CHARS, CLIENT_MAX_OBJECTIVE_CHARS, CLIENT_MAX_OBJECTIVES, MAX_AIM_CHARS, MAX_OBJECTIVE_CHARS, MAX_OBJECTIVES, MIN_OBJECTIVES } from "@/lib/generation/objectives-rules";
 import { objectivesModeMismatch, type BriefView } from "@/lib/research/source-stage-view";
 import { ObjectivesCheckPanel } from "./ObjectivesCheckPanel";
 
@@ -35,6 +35,8 @@ export function ObjectivesSection({
   onAction,
   problems,
   checkKey,
+  waitingForMaterial = false,
+  clientGivesObjectives = false,
 }: {
   brief: BriefView;
   /** The mode chosen on the card now (0: none yet). The draft follows it. */
@@ -52,6 +54,10 @@ export function ObjectivesSection({
   problems: string[];
   /** The key of the aim and objectives on the card now, to tell a stale check. */
   checkKey: string;
+  /** The client sent files that are not read and confirmed yet: drafting waits for them. */
+  waitingForMaterial?: boolean;
+  /** The client's confirmed material states the aim and objectives: the button takes them word for word. */
+  clientGivesObjectives?: boolean;
 }) {
   const searchWord = brief.sourceKind === "CASE" ? "cases" : brief.sourceKind === "ARCHIVE" ? "archival sources" : null;
   const edited =
@@ -78,16 +84,20 @@ export function ObjectivesSection({
       {brief.notStarted ? (
         <div className="space-y-3 rounded-2xl bg-zone p-4">
           <p className="text-sm text-foreground">
-            No aim or objectives yet. Nothing is drafted until you press the button: they are drafted for the mode chosen above,
-            from the topic and the department{searchWord ? `, together with a search for ${searchWord} (at most ${brief.searchLimit} searches)` : ""}.
+            {clientGivesObjectives
+              ? `No aim or objectives on the card yet. The client's confirmed material states them: the button takes them word for word${searchWord ? `, together with a search for ${searchWord} (at most ${brief.searchLimit} searches)` : ""}.`
+              : `No aim or objectives yet. Nothing is drafted until you press the button: they are drafted for the mode chosen above, from the topic and the department${searchWord ? `, together with a search for ${searchWord} (at most ${brief.searchLimit} searches)` : ""}.`}
           </p>
-          {brief.canStart ? (
+          {waitingForMaterial ? <p className="text-sm text-muted-foreground">Read and confirm the client&apos;s files above first.</p> : null}
+          {brief.canStart && !waitingForMaterial ? (
             <div className="space-y-2">
               <Button type="button" disabled={busy !== null || !modeNumber} onClick={() => onAction("start")}>
                 <LuSparkles aria-hidden />
                 {busy === "start"
                   ? "Starting…"
-                  : `Draft aim and objectives${modeNumber ? ` for Mode ${modeNumber}` : ""}${searchWord ? ` and find ${searchWord}` : ""}`}
+                  : clientGivesObjectives
+                    ? `Use the client's aim and objectives${searchWord ? ` and find ${searchWord}` : ""}`
+                    : `Draft aim and objectives${modeNumber ? ` for Mode ${modeNumber}` : ""}${searchWord ? ` and find ${searchWord}` : ""}`}
               </Button>
               {!modeNumber ? <p className="text-xs text-muted-foreground">Pick a mode first.</p> : null}
             </div>
@@ -204,7 +214,7 @@ export function ObjectivesSection({
                 rows={rowsFor(lockedAim)}
                 className="resize-none [field-sizing:content]"
                 value={lockedAim}
-                maxLength={MAX_AIM_CHARS + 40}
+                maxLength={(brief.objectivesFromClient ? CLIENT_MAX_AIM_CHARS : MAX_AIM_CHARS) + 40}
                 onChange={(e) => onLockedAimChange(e.target.value)}
               />
               <div className="flex flex-wrap gap-2">
@@ -239,7 +249,7 @@ export function ObjectivesSection({
                 className="resize-none [field-sizing:content]"
                 value={aim}
                 placeholder="The aim of this study is to …"
-                maxLength={MAX_AIM_CHARS + 40}
+                maxLength={(brief.objectivesFromClient ? CLIENT_MAX_AIM_CHARS : MAX_AIM_CHARS) + 40}
                 disabled={!editable}
                 onChange={(e) => onAimChange(e.target.value)}
               />
@@ -265,7 +275,7 @@ export function ObjectivesSection({
                       rows={rowsFor(o)}
                       className="resize-none [field-sizing:content]"
                       value={o}
-                      maxLength={MAX_OBJECTIVE_CHARS}
+                      maxLength={brief.objectivesFromClient ? CLIENT_MAX_OBJECTIVE_CHARS : MAX_OBJECTIVE_CHARS}
                       disabled={!editable}
                       onChange={(e) => onChange(objectives.map((x, j) => (j === i ? e.target.value : x)))}
                     />
@@ -286,15 +296,15 @@ export function ObjectivesSection({
               ))}
             </ol>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              {editable && objectives.length < MAX_OBJECTIVES ? (
+              {editable && objectives.length < (brief.objectivesFromClient ? CLIENT_MAX_OBJECTIVES : MAX_OBJECTIVES) ? (
                 <Button type="button" variant="ghost" size="sm" onClick={() => onChange([...objectives, "To "])}>
                   <LuPlus aria-hidden />
                   Add an objective
                 </Button>
               ) : null}
               <p className="text-xs text-muted-foreground">
-                {brief.objectivesFromClient ? "Taken from the client's own brief. " : ""}
-                {edited ? "Edited from the draft." : `${MIN_OBJECTIVES} to ${MAX_OBJECTIVES} objectives, each starting "To".`}
+                {brief.objectivesFromClient ? "Taken word for word from the client's own material; keep their wording. " : ""}
+                {edited ? "Edited from the draft." : brief.objectivesFromClient ? "" : `${MIN_OBJECTIVES} to ${MAX_OBJECTIVES} objectives, each starting "To".`}
               </p>
             </div>
           </div>

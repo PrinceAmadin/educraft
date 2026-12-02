@@ -571,7 +571,7 @@ export function validateModeDecision(d: ModeDecision): ValidDecision | { ok: fal
   if (d.modeNumber === 1) {
     const t3 = d.thematicTitles?.chapter3?.trim();
     const t4 = d.thematicTitles?.chapter4?.trim();
-    if (!t3 || !t4) problems.push("Enter the Chapter 3 and Chapter 4 titles for a Mode 1 (thematic) report.");
+    if (!t3 || !t4) problems.push("A Mode 1 (thematic) report needs its Chapter 3 and Chapter 4 titles: HQ proposes them with the aim and objectives (or from the client's chapter plan), or type your own.");
   }
   for (const [label, value] of [
     ["Chapter 3 title", d.thematicTitles?.chapter3],

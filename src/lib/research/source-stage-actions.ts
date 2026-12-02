@@ -27,6 +27,8 @@ import { placeholderFor, sourceKindForDepartment } from "./source-policy";
 import { ACTIVE_STAGE_STATUSES, SOURCE_STAGE_SUBSYSTEM, resumeStatusFor } from "./source-stage";
 import { MAX_STAGE_FAILURES, scheduleSourceStage } from "./source-stage-runner";
 import { CheckRunningError, requestObjectivesCheck, takeCheckLease } from "./objectives-check";
+import { DOSSIER_BLOCK_LINE } from "@/lib/client-material/rules";
+import { clientMaterialSettled } from "@/lib/services/client-material";
 import { BRIEF_CARD_SELECT, buildBriefView, isQuietRun, modeMismatchLine, objectivesModeMismatch, type BriefView } from "./source-stage-view";
 
 type Tx = Prisma.TransactionClient;
@@ -102,6 +104,8 @@ export async function startSourceStage(idOrCode: string, actor: Actor): Promise<
     await lockProjectRow(tx, project.id);
     const { department: modeDepartment, modeNumber } = await assertBriefEditable(tx, project.id);
     if (!modeNumber) throw new ModeDecisionError(["Pick a research mode first — the objectives depend on it."]);
+    // Understand the client's material before drafting anything (2 Dec 2026).
+    if (!(await clientMaterialSettled(tx, project.id))) throw new ModeDecisionError([DOSSIER_BLOCK_LINE]);
     const department = modeDepartment ?? project.client.department ?? null;
     const kind = sourceKindForDepartment(department);
     const b = await tx.projectBrief.findUnique({
@@ -196,6 +200,7 @@ export async function redraftObjectives(idOrCode: string, actor: Actor): Promise
     await assertBriefEditable(tx, project.id);
     const b = await tx.projectBrief.findUnique({ where: { projectId: project.id }, select: { id: true, status: true } });
     if (!b || b.status !== "READY") throw new ModeStateError("The objectives can be drafted again once the current run has finished.");
+    if (!(await clientMaterialSettled(tx, project.id))) throw new ModeDecisionError([DOSSIER_BLOCK_LINE]);
     await tx.projectBrief.update({ where: { id: b.id }, data: { status: "DRAFTING_OBJECTIVES", redraftOnly: true, failedSteps: 0, lastError: null, lockedUntil: null } });
     await writeProjectNote(tx, project.id, { kind: "MODE", actor, content: "Objectives sent back to be drafted again." });
     return b.id;
@@ -221,12 +226,13 @@ async function aimContextFor(projectDbId: string) {
       status: true,
       aim: true,
       objectives: true,
+      objectivesFromClient: true,
       department: true,
       project: { select: { projectTitle: true, client: { select: { department: true } }, researchMode: { select: { department: true, modeNumber: true } } } },
     },
   });
   const mode = b?.project.researchMode?.modeNumber;
-  if (!b || b.status !== "READY" || !validateObjectives(b.objectives).ok) {
+  if (!b || b.status !== "READY" || !validateObjectives(b.objectives, { fromClient: b.objectivesFromClient }).ok) {
     throw new ModeStateError("The aim is drafted from the objectives: draft the objectives first.");
   }
   if (!isModeNumber(mode)) throw new ModeDecisionError(["Pick a research mode first — the aim depends on it."]);
@@ -294,7 +300,8 @@ export async function suggestAimForLockedBrief(idOrCode: string, actor: Actor): 
  */
 export async function addAimToLockedBrief(idOrCode: string, rawAim: string, actor: Actor): Promise<void> {
   const project = await projectFor(idOrCode);
-  const check = validateAim(rawAim);
+  const flag = await db.projectBrief.findUnique({ where: { projectId: project.id }, select: { objectivesFromClient: true } });
+  const check = validateAim(rawAim, { fromClient: Boolean(flag?.objectivesFromClient) });
   if (!check.ok) throw new ModeDecisionError(check.problems);
   const briefId = await db.$transaction(async (tx) => {
     await lockProjectRow(tx, project.id);
@@ -423,6 +430,7 @@ export async function saveBriefChoices(
       aim: true,
       objectives: true,
       objectivesModeNumber: true,
+      objectivesFromClient: true,
       points: true,
       sources: { select: { id: true, pointIndex: true } },
     },
@@ -451,24 +459,26 @@ export async function saveBriefChoices(
     ]);
   }
 
+  // The client's own wording (taken from their upload, confirmed by the COO) keeps the client's form.
+  const rules = { fromClient: b.objectivesFromClient };
   let objectives = b.objectives;
   if (choices.objectives) {
-    const check = validateObjectives(choices.objectives);
+    const check = validateObjectives(choices.objectives, rules);
     if (!check.ok) throw new ModeDecisionError(check.problems);
     objectives = check.objectives;
   } else if (opts.approving) {
-    const check = validateObjectives(objectives);
+    const check = validateObjectives(objectives, rules);
     if (!check.ok) throw new ModeDecisionError(check.problems);
   }
   // Every report states one aim (founder, 30 Sept 2026): an empty aim on a draft save keeps the stored one; approval needs a valid one.
   let aim = b.aim;
   if (typeof choices.aim === "string" && choices.aim.trim()) {
-    const check = validateAim(choices.aim);
+    const check = validateAim(choices.aim, rules);
     if (!check.ok) throw new ModeDecisionError(check.problems);
     aim = check.aim;
   }
   if (opts.approving) {
-    const check = validateAim(aim);
+    const check = validateAim(aim, rules);
     if (!check.ok) throw new ModeDecisionError(aim ? check.problems : ["Write the aim, or press Draft the aim: every report states one aim before its objectives."]);
   }
   await tx.projectBrief.update({ where: { id: b.id }, data: { objectives, aim } });
@@ -547,6 +557,7 @@ export async function getApprovedBrief(client: Tx | typeof db, projectDbId: stri
       sourceKind: true,
       aim: true,
       objectives: true,
+      objectivesFromClient: true,
       points: true,
       sources: {
         where: { selected: true },
@@ -556,14 +567,15 @@ export async function getApprovedBrief(client: Tx | typeof db, projectDbId: stri
     },
   });
   if (!b || b.status !== "READY") throw new ModeNotApprovedError("The objectives have not been drafted and approved yet.");
-  const check = validateObjectives(b.objectives);
+  const rules = { fromClient: b.objectivesFromClient };
+  const check = validateObjectives(b.objectives, rules);
   if (!check.ok) throw new ModeNotApprovedError("The approved objectives are not valid; reopen the mode card and fix them.");
   const points = readPoints(b.points);
   const text = new Map(points.map((p) => [p.index, p.text]));
   const sources = b.sources.map((s) => ({ ...s, point: text.get(s.pointIndex) ?? "" }));
   const supported = new Set(sources.map((s) => s.pointIndex));
   return {
-    aim: b.aim && validateAim(b.aim).ok ? b.aim : null,
+    aim: b.aim && validateAim(b.aim, rules).ok ? b.aim : null,
     objectives: b.objectives,
     kind: b.sourceKind,
     sources,

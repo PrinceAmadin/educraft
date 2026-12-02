@@ -38,6 +38,15 @@ import { writeProjectNote } from "@/lib/services/operations/project-ops";
 import type { Actor } from "@/lib/services/operations/actor";
 import { BRIEF_CARD_SELECT, briefBlockers, buildBriefView, type BriefView } from "@/lib/research/source-stage-view";
 import { briefApprovalNote, saveBriefChoices, sourceStageCost, type BriefChoices } from "@/lib/research/source-stage-actions";
+import {
+  DOSSIER_BLOCK_LINE,
+  buildDossierView,
+  readThematicSuggestion,
+  thematicFromFacts,
+  type DossierView,
+  type ThematicSuggestion,
+} from "@/lib/client-material/rules";
+import { CLIENT_FILE_WHERE, DOSSIER_SELECT } from "@/lib/services/client-material";
 
 type Tx = Prisma.TransactionClient;
 
@@ -61,7 +70,8 @@ const PROJECT_SELECT = {
   service: { select: { serviceCode: true, serviceName: true, intakeFormTemplate: true } },
   researchMode: true,
   brief: { select: BRIEF_CARD_SELECT },
-  _count: { select: { generationCheckpoints: true } },
+  dossier: { select: DOSSIER_SELECT },
+  _count: { select: { generationCheckpoints: true, files: { where: CLIENT_FILE_WHERE } } },
 } satisfies Prisma.ProjectSelect;
 
 type CardProject = Prisma.ProjectGetPayload<{ select: typeof PROJECT_SELECT }>;
@@ -139,6 +149,15 @@ export interface ModeCard {
   section: { resolved: SectionKey | null; needsPick: boolean; options: { value: SectionKey; label: string }[] };
   referencingStyle: { suggested: string | null; client: string | null; options: { value: string; label: string }[] };
   thematicTitlesRequired: boolean;
+  /**
+   * Mode 1: the Chapter 3 and 4 titles HQ proposes (the client's chapter plan
+   * once their files are confirmed, else the ones drafted with the objectives).
+   * The card fills empty title fields with them; approval uses them when the
+   * fields are left empty.
+   */
+  thematicSuggestion: ThematicSuggestion | null;
+  /** The client's own material: what each file is and what it settles; null when they sent none. */
+  clientMaterial: DossierView | null;
 
   approval: { by: string | null; at: string | null; notes: string | null } | null;
   /** D3b: the objectives and (Law/History) sources approved with the mode; null for non-report services. */
@@ -171,13 +190,15 @@ function buildCard(project: CardProject, briefCost: number): ModeCard {
   const lockReason = generationStarted ? "GENERATION_STARTED" : saved?.isLocked ? "APPROVED" : null;
   const reportProject = isReportTemplate(project.service.intakeFormTemplate);
 
-  const validation = validateModeDecision(decision);
+  const clientMaterial = reportProject ? buildDossierView(project.dossier, { fileCount: project._count.files, locked: isLocked }) : null;
+  const thematicSuggestion = thematicSuggestionFor(project, clientMaterial);
+  const validation = validateModeDecision(withSuggestedTitles(decision, thematicSuggestion));
   const brief = reportProject ? buildBriefView(project.brief, { costNaira: briefCost, currentDepartment: decision.department, currentMode: modeNumber, locked: isLocked }) : null;
   const blockers = [
     ...(reportProject ? [] : ["This service is not a written report, so it has no research mode."]),
     ...(modeNumber ? [] : ["Pick a mode: nothing in the project points to one."]),
     ...(validation.ok ? [] : validation.problems.filter((p) => !(modeNumber === null && p.startsWith("Pick a mode")))),
-    ...(brief ? briefBlockers(brief, reportProject) : []),
+    ...(brief ? (brief.notStarted && clientMaterial?.blocksDrafting ? [DOSSIER_BLOCK_LINE] : briefBlockers(brief, reportProject)) : []),
   ];
   const allowed = new Set(c.allowedModes.length ? c.allowedModes : MODE_NUMBERS);
   const clientStyle = project.referencingStyle;
@@ -233,6 +254,8 @@ function buildCard(project: CardProject, briefCost: number): ModeCard {
       options: REFERENCING_STYLE_CHOICES,
     },
     thematicTitlesRequired: modeNumber === 1,
+    thematicSuggestion: modeNumber === 1 ? thematicSuggestion : null,
+    clientMaterial,
 
     approval: saved?.isLocked
       ? { by: saved.cooApprovedByName, at: saved.cooApprovedAt?.toISOString() ?? null, notes: saved.cooNotes }
@@ -242,6 +265,21 @@ function buildCard(project: CardProject, briefCost: number): ModeCard {
     canApprove: reportProject && !isLocked && blockers.length === 0,
     canChange: !isLocked,
     canReopen: Boolean(saved?.isLocked) && !generationStarted,
+  };
+}
+
+/** The client's confirmed chapter plan first, then the titles drafted with the objectives. */
+function thematicSuggestionFor(project: CardProject, material: DossierView | null): ThematicSuggestion | null {
+  return thematicFromFacts(material?.status === "CONFIRMED" ? material.facts : null) ?? readThematicSuggestion(project.brief?.draftedThematicTitles);
+}
+
+/** A Mode 1 decision with empty title fields takes HQ's proposal (the COO's own titles always win). */
+function withSuggestedTitles<D extends ModeDecision>(decision: D, suggestion: ThematicSuggestion | null): D {
+  if (decision.modeNumber !== 1 || !suggestion) return decision;
+  const t = decision.thematicTitles ?? {};
+  return {
+    ...decision,
+    thematicTitles: { chapter3: t.chapter3?.trim() || suggestion.chapter3, chapter4: t.chapter4?.trim() || suggestion.chapter4 },
   };
 }
 
@@ -334,11 +372,13 @@ export async function changeMode(idOrCode: string, decision: ModeDecision & Brie
 }
 
 /** Checks the decision against the loader's rules, saves it and locks it. */
-export async function approveMode(idOrCode: string, decision: ModeDecision & BriefChoices & { notes?: string | null }, actor: Actor): Promise<ModeCard> {
+export async function approveMode(idOrCode: string, submitted: ModeDecision & BriefChoices & { notes?: string | null }, actor: Actor): Promise<ModeCard> {
+  const project = await loadProject(idOrCode);
+  const material = buildDossierView(project.dossier, { fileCount: project._count.files, locked: false });
+  const decision = withSuggestedTitles(submitted, thematicSuggestionFor(project, material));
   const valid = validateModeDecision(decision);
   if (!valid.ok) throw new ModeDecisionError(valid.problems);
 
-  const project = await loadProject(idOrCode);
   if (!isReportTemplate(project.service.intakeFormTemplate)) {
     throw new ModeStateError("This service is not a written report, so it has no research mode to approve.");
   }

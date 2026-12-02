@@ -33,6 +33,8 @@ import { modeMismatchLine, objectivesModeMismatch } from "@/lib/research/source-
 import type { ModeCard as ModeCardData } from "@/lib/services/research-mode";
 import { ObjectivesSection, type BriefAction } from "./ObjectivesSection";
 import { SourcesSection, type ManualSourceDraft } from "./SourcesSection";
+import { ClientMaterialSection, type MaterialAction } from "./ClientMaterialSection";
+import { DOSSIER_BLOCK_LINE } from "@/lib/client-material/rules";
 import { cn, formatDateTime } from "@/lib/utils";
 
 /** Every department in Table A the COO can confirm (group labels are never a department). */
@@ -79,7 +81,18 @@ function briefForm(card: ModeCardData): Pick<Form, "aim" | "objectives" | "selec
   };
 }
 
+/** Empty Mode 1 title fields take HQ's proposal; the COO's own titles are never replaced. */
+function withSuggestion(form: Form, card: ModeCardData): Form {
+  const s = card.thematicSuggestion;
+  if (!s) return form;
+  return { ...form, chapter3: form.chapter3.trim() ? form.chapter3 : s.chapter3, chapter4: form.chapter4.trim() ? form.chapter4 : s.chapter4 };
+}
+
 function formFrom(card: ModeCardData): Form {
+  return withSuggestion(formFromDecision(card), card);
+}
+
+function formFromDecision(card: ModeCardData): Form {
   const d = card.decision;
   return {
     department: d.department,
@@ -130,7 +143,7 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
   const confirm = useConfirm();
   const [card, setCard] = React.useState(initial);
   const [form, setForm] = React.useState<Form>(() => formFrom(initial));
-  const [busy, setBusy] = React.useState<"approve" | "save" | "reopen" | BriefAction | "add" | "remove" | null>(null);
+  const [busy, setBusy] = React.useState<"approve" | "save" | "reopen" | BriefAction | MaterialAction | "add" | "remove" | null>(null);
   const [problems, setProblems] = React.useState<string[]>([]);
   const [message, setMessage] = React.useState<string | null>(null);
   // "Drafting… about a minute" says a run has started; it goes once the poll sees the run finish.
@@ -156,8 +169,9 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
   const locked = card.isLocked;
   // D3b: the brief's own blockers (not ready, stopped, department changed) and the objectives as typed.
   const brief = card.brief;
-  const objectivesCheck = validateObjectives(form.objectives);
-  const aimCheck = validateAim(form.aim);
+  const clientWording = { fromClient: Boolean(brief?.objectivesFromClient) };
+  const objectivesCheck = validateObjectives(form.objectives, clientWording);
+  const aimCheck = validateAim(form.aim, clientWording);
   const objectivesProblems =
     brief?.status === "READY"
       ? [
@@ -166,9 +180,10 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
         ]
       : [];
   const modeMismatch = brief && !locked ? objectivesModeMismatch(brief, form.modeNumber || null) : null;
+  const material = card.clientMaterial;
   const briefProblems = brief
     ? brief.notStarted
-      ? ["Draft the aim and objectives first: press Draft aim and objectives."]
+      ? [material?.blocksDrafting ? DOSSIER_BLOCK_LINE : "Draft the aim and objectives first: press Draft aim and objectives."]
       : brief.stopped
         ? ["The objectives and source search stopped. Press Carry on."]
         : brief.running
@@ -195,7 +210,7 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
 
   // While a run the COO started is working (a draft, or the independent check), the card asks for news every
   // 5 seconds (the server runs it). A brief that has not been started (PENDING or none) is never polled.
-  const waiting = Boolean(brief?.running || brief?.checkRunning);
+  const waiting = Boolean(brief?.running || brief?.checkRunning || material?.running);
   // The form takes the server's aim and objectives only when a draft has just finished, never during a check
   // (the COO may be typing while the check runs).
   const draftRunning = React.useRef(Boolean(brief?.running));
@@ -213,8 +228,8 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
         const justDrafted = draftRunning.current && next.brief?.status === "READY" && !next.brief.running;
         draftRunning.current = Boolean(next.brief?.running);
         setCard(next);
-        if (justDrafted && next.brief) setForm((f) => ({ ...f, ...briefForm(next) }));
-        if (!next.brief?.running && !next.brief?.checkRunning && runningNotice.current) {
+        if (justDrafted && next.brief) setForm((f) => withSuggestion({ ...f, ...briefForm(next) }, next));
+        if (!next.brief?.running && !next.brief?.checkRunning && !next.clientMaterial?.running && runningNotice.current) {
           const notice = runningNotice.current;
           runningNotice.current = null;
           setMessage((m) => (m === notice ? null : m));
@@ -242,8 +257,8 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
   async function saveDraftFirst(action: BriefAction): Promise<boolean> {
     const decision = decisionFrom(form, card);
     const keeps = action === "start" || action === "draft_aim" || action === "check_objectives";
-    const keepObjectives = keeps && decision.objectives && validateObjectives(decision.objectives).ok;
-    const keepAim = keeps && action !== "draft_aim" && decision.aim && validateAim(decision.aim).ok;
+    const keepObjectives = keeps && decision.objectives && validateObjectives(decision.objectives, clientWording).ok;
+    const keepAim = keeps && action !== "draft_aim" && decision.aim && validateAim(decision.aim, clientWording).ok;
     const res = await fetch(`/api/admin/projects/${card.projectId}/mode/change`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -268,7 +283,7 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
     path: string,
     method: "POST" | "DELETE",
     body: unknown,
-    kind: BriefAction | "add" | "remove",
+    kind: BriefAction | MaterialAction | "add" | "remove",
     done: string,
     opts: { saveFirst?: boolean } = {},
   ) {
@@ -292,11 +307,11 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
       setCard(next);
       // Take the server's ticks for a new or removed source; after a check, keep what is typed (it was just saved).
       if (kind === "add" || kind === "remove") setForm((f) => ({ ...f, selected: briefForm(next).selected }));
-      else if (kind !== "check_objectives" && kind !== "suggest_aim" && kind !== "add_aim") setForm((f) => ({ ...f, ...briefForm(next) }));
+      else if (kind !== "check_objectives" && kind !== "suggest_aim" && kind !== "add_aim") setForm((f) => withSuggestion({ ...f, ...briefForm(next) }, next));
       if (kind === "suggest_aim") setLockedAim(next.brief?.draftedAim ?? "");
       // A saved aim on a locked card becomes the card's aim, so the check below compares against it.
       if (kind === "add_aim") setForm((f) => ({ ...f, aim: next.brief?.aim ?? f.aim }));
-      runningNotice.current = next.brief?.running || next.brief?.checkRunning ? done : null;
+      runningNotice.current = next.brief?.running || next.brief?.checkRunning || next.clientMaterial?.running ? done : null;
       setMessage(done);
       router.refresh();
       return true;
@@ -352,6 +367,11 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
       saveFirst: action !== "carry_on" && action !== "suggest_aim" && action !== "add_aim" && !(action === "check_objectives" && locked),
     });
   };
+
+  const readMaterial = () =>
+    void briefCall("mode/client-material", "POST", { action: "read" }, "read_material", "Reading the client's files. About a minute; you can leave the page.");
+  const confirmMaterial = (use: Record<string, boolean>) =>
+    void briefCall("mode/client-material", "POST", { action: "confirm", use }, "confirm_material", "Confirmed. Drafting will start from the client's material.");
 
   const addSource = (d: ManualSourceDraft) =>
     briefCall(
@@ -496,6 +516,10 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
         </section>
       ) : null}
 
+      {material ? (
+        <ClientMaterialSection material={material} locked={locked} busy={busy} onRead={readMaterial} onConfirm={confirmMaterial} />
+      ) : null}
+
       {/* The decision */}
       <form
         className="space-y-10"
@@ -591,12 +615,21 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
         </FormSection>
 
         {form.modeNumber === 1 ? (
-          <FormSection title="Thematic chapter titles" description="A thematic report is written to these titles: both are needed before approval.">
+          <FormSection
+            title="Thematic chapter titles"
+            description={
+              card.thematicSuggestion
+                ? card.thematicSuggestion.from === "client"
+                  ? "Taken from the client's chapter plan. Change them if you want."
+                  : "Proposed by HQ with the aim and objectives. Change them if you want."
+                : "HQ proposes these when it drafts the aim and objectives (from the client's chapter plan when they have one). You can also type your own."
+            }
+          >
             <fieldset disabled={locked} className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-              <Field label="Chapter 3 title" htmlFor="mode-ch3" required>
+              <Field label="Chapter 3 title" htmlFor="mode-ch3">
                 <Input id="mode-ch3" value={form.chapter3} maxLength={200} onChange={(e) => set("chapter3", e.target.value)} />
               </Field>
-              <Field label="Chapter 4 title" htmlFor="mode-ch4" required>
+              <Field label="Chapter 4 title" htmlFor="mode-ch4">
                 <Input id="mode-ch4" value={form.chapter4} maxLength={200} onChange={(e) => set("chapter4", e.target.value)} />
               </Field>
             </fieldset>
@@ -618,6 +651,8 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
             busy={busy}
             onAction={briefAction}
             problems={objectivesProblems}
+            waitingForMaterial={Boolean(material?.blocksDrafting)}
+            clientGivesObjectives={Boolean(material?.givesObjectives)}
           />
         ) : null}
 

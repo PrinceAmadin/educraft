@@ -39,6 +39,7 @@ export const BRIEF_CARD_SELECT = {
   objectives: true,
   objectivesFromClient: true,
   objectivesModeNumber: true,
+  draftedThematicTitles: true,
   aim: true,
   draftedAim: true,
   objectivesCheck: true,
@@ -300,13 +301,14 @@ export function buildBriefView(
     sources: sources.filter((s) => s.pointIndex === p.index),
   }));
   const ready = b.status === "READY";
-  const check = validateObjectives(b.objectives);
+  const rules = { fromClient: b.objectivesFromClient };
+  const check = validateObjectives(b.objectives, rules);
   const mismatch = ready && b.sourceKind !== expected ? { now: expected } : null;
   const noPoints = ready && !mismatch && Boolean(b.sourceKind) && points.length === 0;
   const hasHansard = sources.some((s) => s.origin === "HANSARD");
   const modeMismatch = opts.locked ? null : objectivesModeMismatch({ status: b.status, objectivesMode: b.objectivesModeNumber }, opts.currentMode);
   const checkRunning = Boolean(b.objectivesCheckLockedUntil && b.objectivesCheckLockedUntil.getTime() > now);
-  const aimCheck = b.aim ? validateAim(b.aim) : null;
+  const aimCheck = b.aim ? validateAim(b.aim, rules) : null;
   const error = quiet && !b.lastError ? "The background run was interrupted." : stopped || (!leaseLive && b.lastError) ? b.lastError : null;
 
   return {

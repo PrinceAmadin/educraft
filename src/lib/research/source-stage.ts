@@ -22,13 +22,16 @@
  */
 
 import crypto from "crypto";
-import type { Prisma, SourceOrigin, SourceStageStatus } from "@prisma/client";
+import { Prisma, type SourceOrigin, type SourceStageStatus } from "@prisma/client";
 import { db } from "@/lib/db";
 import type { AiUsageContext } from "@/lib/ai-usage-log";
 import { WebSearchCallError } from "@/lib/anthropic";
 import { buildPrivatePath } from "@/lib/files/paths";
 import { putPrivateFile } from "@/lib/files/storage";
-import { draftAim, draftObjectives, extractClientStatedAim, extractClientStatedObjectives } from "@/lib/generation/objectives-drafter";
+import { draftAim, draftObjectives, draftThematicTitles, extractClientStatedAim, extractClientStatedObjectives } from "@/lib/generation/objectives-drafter";
+import { validateAim, validateObjectives } from "@/lib/generation/objectives-rules";
+import { thematicFromFacts, type ThematicSuggestion } from "@/lib/client-material/rules";
+import { confirmedClientFacts } from "@/lib/services/client-material";
 import { getDegreeFromDepartment } from "@/lib/generation/department-map";
 import { isModeNumber } from "@/lib/mode-classifier";
 import { notifyOperations } from "@/lib/services/notifications";
@@ -94,8 +97,9 @@ export function stepEstimateMs(status: SourceStageStatus, kind: "CASE" | "ARCHIV
     case "PENDING":
       return 1_000;
     case "DRAFTING_OBJECTIVES":
-      // Opus 5.5 writes the aim and objectives (thinking first): a draft takes 30–90 s, up to 140 s.
-      return 150_000;
+      // Opus 5.5 writes the aim and objectives (thinking first): a draft takes 30–90 s, up to 140 s;
+      // a Mode 1 report adds the short chapter-titles call.
+      return 210_000;
     case "PLANNING_POINTS":
       return 45_000;
     case "SEARCHING":
@@ -242,11 +246,38 @@ async function stepDraft(brief: StageBrief): Promise<void> {
   // and skip the full draft. Preserves the fromClient flag used by the card.
   // Every report states one aim (founder, 30 Sept 2026): the client's own
   // "Aim: …" line if they wrote one, else one short aim-only call.
+  // First, the client's own material (2 Dec 2026): when the founder or the COO
+  // has confirmed the client's files and they state the objectives (usually the
+  // client's own Chapter One), those are used word for word, with the client's
+  // aim when they give one. Nothing is drafted over what the supervisor approved.
+  const facts = await confirmedClientFacts(brief.projectId);
+  const fromFiles =
+    facts && validateObjectives(facts.objectives, { fromClient: true }).ok
+      ? { objectives: facts.objectives, aim: facts.aim && validateAim(facts.aim, { fromClient: true }).ok ? facts.aim : null }
+      : null;
   const clientText = { specialInstructions: p.specialInstructions, departmentOutline: p.departmentOutline };
-  const stated = extractClientStatedObjectives(clientText);
-  const drafted = stated
-    ? { objectives: stated, aim: extractClientStatedAim(clientText) ?? (await draftAim(objectivesContext, stated, usage(brief, "draft_aim"))), fromClient: true }
-    : await draftObjectives(objectivesContext, usage(brief, "draft_objectives"));
+  const stated = fromFiles ? null : extractClientStatedObjectives(clientText);
+  const drafted = fromFiles
+    ? { objectives: fromFiles.objectives, aim: fromFiles.aim ?? (await draftAim(objectivesContext, fromFiles.objectives, usage(brief, "draft_aim"))), fromClient: true }
+    : stated
+      ? { objectives: stated, aim: extractClientStatedAim(clientText) ?? (await draftAim(objectivesContext, stated, usage(brief, "draft_aim"))), fromClient: true }
+      : await draftObjectives(objectivesContext, usage(brief, "draft_objectives"));
+  // Mode 1 is written to two chapter titles, and they are HQ's to propose: the
+  // client's chapter plan when their confirmed files give one, else a short
+  // call with the objectives. A failed title call never stops the draft (the
+  // COO can still type them).
+  let thematic: ThematicSuggestion | null = null;
+  if (mode === 1) {
+    thematic = thematicFromFacts(facts);
+    if (!thematic) {
+      thematic = await draftThematicTitles(objectivesContext, drafted.aim, drafted.objectives, usage(brief, "draft_thematic_titles"))
+        .then((t) => ({ ...t, from: "drafted" as const }))
+        .catch((error) => {
+          console.error("[source stage] the Mode 1 chapter titles could not be drafted", brief.id, error);
+          return null;
+        });
+    }
+  }
   const next: SourceStageStatus = brief.redraftOnly || !brief.sourceKind ? "READY" : "PLANNING_POINTS";
   // The same write takes the independent check's lease, so the card shows it
   // as running at once; the check then runs in its own invocation.
@@ -260,6 +291,7 @@ async function stepDraft(brief: StageBrief): Promise<void> {
       draftedAim: drafted.aim,
       objectivesFromClient: drafted.fromClient,
       objectivesModeNumber: mode,
+      draftedThematicTitles: thematic ? (thematic as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
       objectivesCheckLockedUntil: lease,
       draftedAt: new Date(),
       redraftOnly: false,
