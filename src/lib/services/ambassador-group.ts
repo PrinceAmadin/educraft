@@ -115,6 +115,21 @@ export type GroupLinkState =
   /** Another device owns the link. */
   | { state: "locked" };
 
+/**
+ * Whose welcome page a token opens: their name and slot, for the dashboard and
+ * promotional-material guidance. Null for an unknown or revoked link. None of
+ * this is secret (the link is what they post publicly), so it is shown whether
+ * or not this device holds the group button.
+ */
+export async function welcomeInfoForGroupToken(token: string): Promise<{ fullName: string; slotCode: string | null } | null> {
+  const invite = await db.ambassadorGroupInvite.findUnique({
+    where: { token },
+    select: { status: true, ambassador: { select: { fullName: true, legacySlotId: true } } },
+  });
+  if (!invite || invite.status === "REVOKED") return null;
+  return { fullName: invite.ambassador.fullName, slotCode: invite.ambassador.legacySlotId };
+}
+
 /** The invite's id for a token — needed to name its device cookie. */
 export async function inviteIdForGroupToken(token: string): Promise<string | null> {
   const invite = await db.ambassadorGroupInvite.findUnique({ where: { token }, select: { id: true } });

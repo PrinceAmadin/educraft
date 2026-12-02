@@ -101,6 +101,8 @@ export const ROUTE_PERMISSIONS: readonly RoutePermission[] = [
   // The commission structure: every executive may read it; only the founder publishes (founder, 30 Sept 2026).
   { prefix: "/admin/settings/cashflow", roles: ALL_EXECS },
   { prefix: "/admin/settings/bank", roles: ALL_EXECS },
+  // The WhatsApp welcome the HOG sends a newly approved ambassador: the CEO and the HOG edit it.
+  { prefix: "/admin/settings/ambassador-welcome", roles: ["SUPER_ADMIN", "HOG"] },
   // Each executive's own commissions and bonuses (owed and paid), from the payout ledger (Phase 3).
   { prefix: "/admin/earnings", roles: ["SUPER_ADMIN", "HOG", "COO"] },
   { prefix: "/admin", roles: ["SUPER_ADMIN"] },
@@ -119,6 +121,7 @@ export interface ApiPermission extends RoutePermission {
 export const API_PERMISSIONS: readonly ApiPermission[] = [
   { prefix: "/api/admin/team", roles: ["SUPER_ADMIN"] },
   { prefix: "/api/admin/settings/bank", roles: ALL_EXECS },
+  { prefix: "/api/admin/settings/ambassador-welcome", roles: ["SUPER_ADMIN", "HOG"] },
   { prefix: "/api/admin/settings", roles: ["SUPER_ADMIN"] },
   // The money-settings change history: readable by the founder and the CFO (longer prefix wins over the cashflow row).
   { prefix: "/api/admin/cashflow/audit", roles: ["SUPER_ADMIN", "CO_CEO_CFO"] },

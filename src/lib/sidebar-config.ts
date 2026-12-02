@@ -18,6 +18,7 @@ import {
   LayoutDashboard,
   LineChart,
   Megaphone,
+  MessageSquareText,
   MonitorPlay,
   MoreHorizontal,
   Package,
@@ -96,6 +97,8 @@ export const ADMIN_SIDEBAR: NavSection[] = [
       // The commission structure: the founder edits, every executive reads.
       { label: "EduCraft Cashflow", href: "/admin/settings/cashflow", icon: Percent, roles: ALL },
       { label: "Bank details", href: "/admin/settings/bank", icon: Landmark, roles: ALL },
+      // The WhatsApp welcome a newly approved ambassador is sent: the CEO and the HOG word it.
+      { label: "Ambassador welcome", href: "/admin/settings/ambassador-welcome", icon: MessageSquareText, roles: [SA, HOG] },
       // Each earning executive's own commissions and bonuses (the HOG and COO 3% legs), owed and paid.
       { label: "My earnings", href: "/admin/earnings", icon: Wallet, roles: [SA, HOG, COO] },
     ],

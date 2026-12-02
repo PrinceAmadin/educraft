@@ -15,6 +15,8 @@ import { applicationRejectedEmail } from "@/lib/emails/application-decision";
 import { alertAmbassadorApplication } from "@/lib/services/team-alerts";
 import { findLoginForApplication, sendApplicationCode, verifyApplicationCode } from "@/lib/services/portal-otp";
 import { ensureGroupInvite } from "@/lib/services/ambassador-group";
+import { getWelcomeTemplate } from "@/lib/services/ambassador-welcome";
+import { fillWelcomeMessage } from "@/lib/ambassadors/welcome-message";
 import { claimSlotClicks } from "@/lib/click-tracking/record-click";
 import { getAmbassadorTourVideo } from "@/lib/services/settings";
 import { recountAmbassador } from "@/lib/services/ambassador-platform/conversions";
@@ -475,6 +477,8 @@ export async function approveApplication(
   ambassadorPhone: string | null;
   /** The ambassador's device-locked group link, for the email and the HOG's message. */
   groupInviteUrl: string | null;
+  /** The HOG's WhatsApp welcome, the Settings template filled for this ambassador. */
+  welcomeMessage: string;
 }> {
   const application = await db.ambassadorApplication.findUnique({
     where: { id: applicationId },
@@ -652,6 +656,13 @@ export async function approveApplication(
     link: `/admin/ambassadors/${ambassador.id}`,
   });
 
+  const welcomeMessage = fillWelcomeMessage(await getWelcomeTemplate(), {
+    fullName: application.fullName,
+    slotCode: claimed,
+    siteUrl: base,
+    welcomePageUrl: groupInviteUrl,
+  });
+
   return {
     ambassadorId: ambassador.id,
     referralCode: ambassador.referralCode,
@@ -659,6 +670,7 @@ export async function approveApplication(
     fullName: application.fullName,
     ambassadorPhone: application.phone,
     groupInviteUrl,
+    welcomeMessage,
   };
 }
 

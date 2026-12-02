@@ -36,6 +36,9 @@ const TARGETS = [
   "src/app/(public)/join",
   "src/components/join",
   "src/lib/ambassadors/ambassador-copy.ts",
+  // The welcome a new ambassador is sent on WhatsApp and the page it links to.
+  "src/lib/ambassadors/welcome-message.ts",
+  "src/app/(public)/ambassador-group",
 ];
 
 // Whole words. "AI" is matched case-sensitively so "said" or "again" never trip it.

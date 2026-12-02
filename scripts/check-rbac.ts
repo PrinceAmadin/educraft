@@ -40,7 +40,15 @@ expect(
   labelsFor("CO_CEO_CFO"),
   ["Clients", "Finance", "EduCraft Cashflow", "Bank details"]
 );
-expect("HOG sees exactly his tabs", labelsFor("HOG"), ["Ambassadors", "Growth", "Growth reports", "EduCraft Cashflow", "Bank details", "My earnings"]);
+expect("HOG sees exactly his tabs", labelsFor("HOG"), ["Ambassadors", "Growth", "Growth reports", "EduCraft Cashflow", "Bank details", "Ambassador welcome", "My earnings"]);
+expect(
+  "the ambassador welcome message: the CEO and the HOG only",
+  [
+    EXEC_ROLES.map((r) => canAccessRoute(r, "/admin/settings/ambassador-welcome")),
+    EXEC_ROLES.map((r) => canCallAdminApi(r, "/api/admin/settings/ambassador-welcome", "PUT")),
+  ],
+  [EXEC_ROLES.map((r) => r === "SUPER_ADMIN" || r === "HOG"), EXEC_ROLES.map((r) => r === "SUPER_ADMIN" || r === "HOG")]
+);
 expect(
   "COO sees exactly his tabs",
   labelsFor("COO"),

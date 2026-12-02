@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/dialog";
 import { ACADEMIC_LEVELS, REACH_ROLES } from "@/lib/constants";
 import { flagLabel, reachSizeLabel } from "@/lib/ambassador-score";
-import { ambassadorWelcomeWaMessage, toWaNumber, waLink } from "@/lib/whatsapp";
+import { toWaNumber, waLink } from "@/lib/whatsapp";
 import { formatDate } from "@/lib/utils";
 import { editApplicationSchema, type EditApplicationInput } from "@/lib/validations/application";
 import type { ApplicationRow } from "@/lib/services/applications";
@@ -58,17 +58,17 @@ export function ApplicationReview({
         error?: string;
         fullName?: string;
         ambassadorPhone?: string | null;
-        groupInviteUrl?: string | null;
+        welcomeMessage?: string;
       } | null;
       if (!res.ok) {
         throw new Error(data?.error ?? "That action could not be completed.");
       }
       // On approval, open a pre-filled WhatsApp chat with the new ambassador so
-      // the HOG can welcome them and send the group link (the welcome email is
-      // sent automatically; there is no WhatsApp API to send it for us).
+      // the HOG can send the welcome (the Settings template, filled on the
+      // server; there is no WhatsApp API to send it for us).
       if (action === "approve") {
         const num = data?.ambassadorPhone ? toWaNumber(data.ambassadorPhone) : null;
-        const waUrl = num ? waLink(num, ambassadorWelcomeWaMessage(data?.fullName ?? "there", data?.groupInviteUrl)) : null;
+        const waUrl = num && data?.welcomeMessage ? waLink(num, data.welcomeMessage) : null;
         if (waUrl) window.open(waUrl, "_blank", "noopener"); // convenience on desktop; the panel link is the reliable path
         setApproved({ name: data?.fullName ?? "the ambassador", waUrl });
         setUniversityId("");
@@ -204,8 +204,9 @@ export function ApplicationReview({
               <DialogHeader>
                 <DialogTitle>{approved.name} is now an ambassador</DialogTitle>
                 <DialogDescription>
-                  Their welcome email (with the group link) has been sent. Send them a WhatsApp welcome too — the
-                  message and group link are already typed.
+                  Their welcome email has been sent. Now send them the WhatsApp welcome: it is already typed, with
+                  their ambassador link and their welcome page. You can change the wording on Settings &gt; Ambassador
+                  welcome.
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-3">

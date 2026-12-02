@@ -9,6 +9,7 @@ const TABS = [
   { key: "cashflow", href: "/admin/settings/cashflow", label: "EduCraft Cashflow" },
   { key: "cleanup", href: "/admin/settings/cleanup", label: "Test data" },
   { key: "bank", href: "/admin/settings/bank", label: "Bank details" },
+  { key: "ambassador-welcome", href: "/admin/settings/ambassador-welcome", label: "Ambassador welcome" },
 ] as const;
 
 export type SettingsTab = (typeof TABS)[number]["key"];
