@@ -19,6 +19,8 @@ import { FilesTab } from "@/components/projects/tabs/FilesTab";
 import { NotesTab } from "@/components/projects/tabs/NotesTab";
 import { ClientMessagesTab } from "@/components/projects/tabs/ClientMessagesTab";
 import { DocumentsTab } from "@/components/projects/tabs/DocumentsTab";
+import { PapersCard } from "@/components/publication/PapersCard";
+import { isPublicationService } from "@/lib/publication-pricing";
 import { OpsOverview } from "@/components/operations/OpsOverview";
 import { CooActions, type TransitionOption } from "@/components/operations/CooActions";
 import { NotesTimeline } from "@/components/operations/NotesTimeline";
@@ -198,6 +200,10 @@ export default async function ProjectDetailPage({
             ),
           },
         ]
+      : []),
+    // The publication arm: each paper of a PUB order is written, checked and downloaded here.
+    ...(isPublicationService(project.service.serviceCode)
+      ? [{ id: "papers", label: "Papers", content: <PapersCard endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/papers`} /> }]
       : []),
     { id: "timeline", label: "Timeline", content: <TimelineTab project={project} /> },
     {

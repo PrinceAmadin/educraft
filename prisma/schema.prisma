@@ -677,6 +677,7 @@ model Project {
   // Phase D (report production)
   generationCheckpoints GenerationCheckpoint[]
   orchestratorRun       OrchestratorRun?
+  paperRuns             PaperRun[]
   chapterChecks         ChapterCheck[]
   researchMode          ResearchMode?
   brief                 ProjectBrief?
@@ -3497,4 +3498,52 @@ enum ClientMaterialStatus {
   READ
   FAILED
   CONFIRMED
+}
+
+/// A journal paper written from a report: the publication arm (Appendix A + Phase 2, Dec 2026).
+/// One row per paper of a PUB order. The source is frozen at start (sourceHash), so the cached
+/// prefix every call shares is byte-identical; a run is driven in slices like a chapter run, its
+/// lease held for longer than a function can live (no heartbeat needed).
+model PaperRun {
+  id             String         @id @default(cuid())
+  projectId      String
+  project        Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  paperNumber    Int
+  status         PaperRunStatus @default(PENDING)
+  /// What the founder or COO asked the paper to be about; null = the strongest focus the report supports.
+  requestedFocus String?        @db.Text
+  /// "UPLOAD:<projectFileId>" (the client's report) or "PROJECT:<projectDbId>" (a report EduCraft wrote).
+  sourceRef      String
+  sourceLabel    String
+  /// "TEXT" (read into sourceText) or "PDF" (sent to Claude as a document on every call).
+  sourceKind     String
+  sourceHash     String
+  sourceText     String         @db.Text
+  /// The frozen instructions: the founder's template plus HQ's corrections.
+  promptText     String         @db.Text
+  plan           Json?
+  partCursor     Int            @default(0)
+  partCount      Int            @default(0)
+  partialOutput  String?        @db.Text
+  fullOutput     String?        @db.Text
+  /// The paper's own checks (PQ rules, the formatting layer, the voice scan), from the last build.
+  checks         Json?
+  failedSteps    Int            @default(0)
+  lastError      String?        @db.Text
+  lockedUntil    DateTime?
+  startedById    String?
+  startedAt      DateTime       @default(now())
+  completedAt    DateTime?
+  updatedAt      DateTime       @updatedAt
+
+  @@unique([projectId, paperNumber])
+  @@index([status])
+}
+
+enum PaperRunStatus {
+  PENDING
+  PLANNING
+  WRITING
+  COMPLETED
+  FAILED
 }

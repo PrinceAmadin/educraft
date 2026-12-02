@@ -30,6 +30,7 @@ import { StatusBadge } from "@/components/projects/StatusBadge";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { LuInbox } from "react-icons/lu";
 import { formatDate } from "@/lib/utils";
+import { WRITTEN_PAPERS_TEXT, writtenPapers } from "@/lib/publication/paper-list";
 import { deadlineView } from "@/lib/project-display";
 
 export const dynamic = "force-dynamic";
@@ -102,7 +103,7 @@ export default async function WorkerAssignmentPage({
 
   // Chapter review: a finished chapter with no AI draft gets one now (normally made when it was written).
   if (dashboard) await ensureChapterDrafts(project.id).catch((error) => console.warn("[chapter review] drafts not checked", error instanceof Error ? error.message : error));
-  const listed = await listDeliverablesForWorker(project.id);
+  const [listed, papers] = await Promise.all([listDeliverablesForWorker(project.id), writtenPapers(project.id)]);
   const chapterReview = listed.some((d) => d.review);
   const deliverables = listed.map((d) => {
     let open = canSubmitDeliverable(d.kind, project.status);
@@ -309,6 +310,33 @@ export default async function WorkerAssignmentPage({
             label: "Documents",
             content: (
               <div className="space-y-8">
+                {papers.length ? (
+                  <section className="space-y-3" aria-labelledby="papers-to-correct">
+                    <div>
+                      <h2 id="papers-to-correct" className="text-base font-semibold text-foreground">
+                        {WRITTEN_PAPERS_TEXT.heading}
+                      </h2>
+                      <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{WRITTEN_PAPERS_TEXT.intro}</p>
+                    </div>
+                    <ul className="divide-y divide-border/60">
+                      {papers.map((p) => (
+                        <li key={p.paper} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                          <div className="min-w-0">
+                            <p className="meta-label">Paper {p.paper}</p>
+                            <p className="text-sm font-medium text-foreground">{p.title}</p>
+                          </div>
+                          <a
+                            href={`/api/worker/projects/${encodeURIComponent(project.projectId)}/papers/${p.paper}/docx`}
+                            className="inline-flex min-h-[44px] items-center gap-2 rounded-lg px-3 text-sm font-medium text-primary hover:bg-zone"
+                          >
+                            <LuDownload className="h-4 w-4" aria-hidden />
+                            {WRITTEN_PAPERS_TEXT.download}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ) : null}
                 <WorkerDeliverablesPanel projectCode={project.projectId} deliverables={deliverables} />
                 {earlierLinks.length > 0 ? (
                   <FileGroup title="Earlier submissions (links)" files={earlierLinks} routeBase={routeBase} emptyHint="" />

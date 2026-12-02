@@ -21,6 +21,8 @@ const nextConfig = {
    */
   experimental: {
     outputFileTracingIncludes: {
+      // The publication arm: starting a paper reads the template in prompts/publication.
+      "/api/admin/projects/[id]/papers": ["./prompts/publication/**/*"],
       "/api/admin/projects/[id]/quality/run": ["./prompts/**/*"],
       "/api/worker/projects/[id]/quality/run": ["./prompts/**/*"],
       "/api/admin/projects/[id]/quality/regenerate": ["./prompts/**/*"],
