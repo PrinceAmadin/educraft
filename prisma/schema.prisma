@@ -1159,6 +1159,10 @@ model Ambassador {
   tourDurationSeconds         Int?
   /// First time they pressed play: lets the HOG see who opened it and stopped.
   tourStartedAt               DateTime?
+  /// They tapped "Watch later" on the tour pop-up: it never holds them again
+  /// (a weak campus signal can take hours to play six minutes). The video
+  /// stays on their dashboard.
+  tourDismissedAt             DateTime?
   createdAt                   DateTime       @default(now())
   updatedAt                   DateTime       @updatedAt
 

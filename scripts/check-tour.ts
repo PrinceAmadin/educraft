@@ -153,6 +153,9 @@ expect("an ambassador who finished this version is not", needsTour(done, true, f
 expect("an ambassador who finished an older cut is held again", needsTour(oldCut, true, false), true);
 expect("an executive is never held", needsTour(fresh, true, true), false);
 expect("an executive is never held, even on an old cut", needsTour(oldCut, true, true), false);
+expect("Watch later frees a new ambassador for good", needsTour({ tourVersion: null, tourDismissedAt: new Date() }, true, false), false);
+expect("Watch later frees someone on an old cut too", needsTour({ tourVersion: "0", tourDismissedAt: new Date() }, true, false), false);
+expect("a null dismissal changes nothing", needsTour({ tourVersion: null, tourDismissedAt: null }, true, false), true);
 
 // ── formatTimestamp / roughLength ──
 expect("0 reads 0:00", formatTimestamp(0), "0:00");

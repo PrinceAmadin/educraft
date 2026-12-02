@@ -70,7 +70,8 @@ export const TOUR_TEXT = {
   /** The gate. */
   gateTitle: "Welcome to EduCraft",
   gateBody:
-    "Before you start, here is a short tour of your dashboard. It runs about six minutes and covers everything you need. Watch it through once and it will be waiting on your dashboard whenever you want it again.",
+    "Before you start, here is a short tour of your dashboard. It runs about six minutes and covers everything you need. Signal weak right now? Tap Watch later: it will be waiting on your dashboard whenever you are ready.",
+  watchLaterLabel: "Watch later",
   lockedHint: "Watch to the end to continue",
   nearlyThere: "Nearly there — keep going.",
   readyLine: "That is the tour. You are all set.",
@@ -104,13 +105,17 @@ export const TOUR_TEXT = {
  * - Anyone who already finished THIS version: never. Existing ambassadors are
  *   stamped by `ambassadors:tour-backfill`, so the gate only ever meets people
  *   approved after it shipped.
+ * - Anyone who tapped "Watch later": never again (founder, 2 Dec 2026, from an
+ *   ambassador whose campus signal took two days to play the six minutes). The
+ *   video stays on their dashboard; the pop-up is an invitation, not a wall.
  */
 export function needsTour(
-  ambassador: { tourVersion: string | null },
+  ambassador: { tourVersion: string | null; tourDismissedAt?: Date | null },
   hasVideo: boolean,
   isExecutive: boolean
 ): boolean {
   if (!hasVideo) return false;
   if (isExecutive) return false;
+  if (ambassador.tourDismissedAt) return false;
   return ambassador.tourVersion !== TOUR_VERSION;
 }

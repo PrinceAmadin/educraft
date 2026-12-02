@@ -205,6 +205,14 @@ export default async function AmbassadorDetailPage({
                 Watched
                 <span className="block text-xs text-muted-foreground">{formatDate(ambassador.tourWatchedAt)}</span>
               </>
+            ) : ambassador.tourDismissedAt ? (
+              <>
+                Chose to watch later
+                <span className="block text-xs text-muted-foreground">
+                  {formatDate(ambassador.tourDismissedAt)}
+                  {ambassador.tourStartedAt ? " · started, not finished" : ""}
+                </span>
+              </>
             ) : ambassador.tourStartedAt ? (
               <>
                 Started, not finished

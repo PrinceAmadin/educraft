@@ -10,9 +10,10 @@ import { signOutAndClear } from "@/lib/pwa/sign-out";
 import { TourPlayer } from "@/components/ambassador/tour/TourPlayer";
 
 /**
- * The first watch. A new ambassador cannot use the portal until the tour is
- * done, so this dialog has no close X, ignores Escape and ignores a click
- * outside — the only ways out are finishing it or signing out.
+ * The first watch. It has no close X and ignores Escape and a click outside,
+ * so nobody skips it by accident; the ways out are finishing it, "Watch later"
+ * (which stops it appearing for good — the video stays on the dashboard, since
+ * a weak campus signal can take hours to play six minutes), or signing out.
  *
  * It is mounted by the ambassador layout, so it covers every page of the
  * portal, not just the dashboard: opening /ambassador/commissions directly
@@ -40,7 +41,19 @@ export function AmbassadorTourGate({
   const [busy, setBusy] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
 
+  const [dismissed, setDismissed] = React.useState(false);
+
   const done = tourComplete(progress, duration);
+
+  // "Watch later": closes at once, saves behind it. A slow campus connection
+  // must never keep them waiting on the very button meant to spare them that.
+  // If the save fails the pop-up simply offers itself again on the next page.
+  const onWatchLater = () => {
+    setDismissed(true);
+    void fetch("/api/ambassador/tour/dismiss", { method: "POST", keepalive: true }).catch(() => undefined);
+  };
+
+  if (dismissed) return null;
   const percent = watchedPercent(progress, duration);
 
   const onContinue = async () => {
@@ -108,7 +121,7 @@ export function AmbassadorTourGate({
           <p className="text-sm text-muted-foreground">
             {done ? TOUR_TEXT.readyLine : percent >= 75 ? TOUR_TEXT.nearlyThere : TOUR_TEXT.lockedHint}
           </p>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={() => void signOutAndClear()}
@@ -116,10 +129,16 @@ export function AmbassadorTourGate({
             >
               {TOUR_TEXT.signOutLabel}
             </button>
-            <Button type="button" onClick={onContinue} disabled={!done || busy}>
-              {busy ? <LuLoaderCircle className="size-4 animate-spin" aria-hidden /> : null}
-              {TOUR_TEXT.continueLabel}
-            </Button>
+            {done ? (
+              <Button type="button" onClick={onContinue} disabled={busy}>
+                {busy ? <LuLoaderCircle className="size-4 animate-spin" aria-hidden /> : null}
+                {TOUR_TEXT.continueLabel}
+              </Button>
+            ) : (
+              <Button type="button" variant="outline" onClick={onWatchLater}>
+                {TOUR_TEXT.watchLaterLabel}
+              </Button>
+            )}
           </div>
         </div>
       </DialogContent>

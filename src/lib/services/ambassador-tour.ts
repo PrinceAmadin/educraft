@@ -64,6 +64,7 @@ export async function getTourStateForUser(userId: string): Promise<TourState> {
       tourWatchedAt: true,
       tourSecondsWatched: true,
       tourDurationSeconds: true,
+      tourDismissedAt: true,
     },
   });
   if (!ambassador) return NO_TOUR;
@@ -71,7 +72,7 @@ export async function getTourStateForUser(userId: string): Promise<TourState> {
   // Only asked when the gate would otherwise fire, which — because every
   // ambassador that existed when this shipped was stamped by the backfill — is
   // rare. It catches an executive given a new ambassador record afterwards.
-  const unwatched = ambassador.tourVersion !== TOUR_VERSION;
+  const unwatched = ambassador.tourVersion !== TOUR_VERSION && !ambassador.tourDismissedAt;
   const isExecutive = unwatched ? (await execRoleOfAmbassador(ambassador.id)) != null : false;
 
   return {
@@ -96,6 +97,18 @@ export async function getTourStateForUser(userId: string): Promise<TourState> {
 export const NOT_THIS_VERSION: Prisma.AmbassadorWhereInput = {
   OR: [{ tourVersion: null }, { tourVersion: { not: TOUR_VERSION } }],
 };
+
+/**
+ * "Watch later": the pop-up stops holding this ambassador, for good. Only the
+ * first tap is stamped, so the date is when they chose it; their progress is
+ * kept, and the dashboard section resumes from it.
+ */
+export async function dismissTour(ambassadorId: string): Promise<void> {
+  await db.ambassador.updateMany({
+    where: { id: ambassadorId, tourDismissedAt: null },
+    data: { tourDismissedAt: new Date() },
+  });
+}
 
 export class TourError extends Error {
   constructor(

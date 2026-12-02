@@ -190,6 +190,7 @@ const detailSelect = {
   provisionalWarnedAt: true,
   tourWatchedAt: true,
   tourStartedAt: true,
+  tourDismissedAt: true,
   bankName: true,
   accountNumber: true,
   accountName: true,
