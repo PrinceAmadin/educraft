@@ -181,12 +181,12 @@ const replaceOnce = (s: string, a: string | RegExp, b: string) => {
   const { prepared, chapters } = await prepare();
   const clean = finish(prepared, chapters);
   const layerCount = (layer: QualityLayer) => clean.checks.filter((c) => c.layer === layer).length;
-  eq(`${QUALITY_TOTAL} checks: 71 formatting, 1 voice, 1 reference, 19 structural`, [clean.checks.length, layerCount("formatting"), layerCount("voice"), layerCount("reference"), layerCount("structural")], [QUALITY_TOTAL, 71, 1, 1, 19]);
-  eq("formatting rule list is the 71 of formatting_rules.md, in order", FORMATTING_RULES.map((r) => r.id).join(" "), "F1 F2 F3 F4 F5 F6 S1 S2 S3 S4 S5 MG1 MG2 MG3 MG4 AL1 AL2 AL3 AL4 H1 H2 H3 H4 P1 P2 P3 P4 P5 PN1 PN2 PN3 PN4 T1 T2 T3 T4 T5 T6 T7 T8 FG1 FG2 FG3 FG4 FG5 FG6 EQ1 EQ2 EQ3 EQ4 EQ5 TOC1 TOC2 TOC3 TOC4 TOC5 LF1 LF2 LF3 LT1 LT2 LT3 LA1 LA2 LA3 R1 R2 R3 R4 R5 R6");
+  eq(`${QUALITY_TOTAL} checks: 73 formatting, 1 voice, 1 reference, 19 structural`, [clean.checks.length, layerCount("formatting"), layerCount("voice"), layerCount("reference"), layerCount("structural")], [QUALITY_TOTAL, 73, 1, 1, 19]);
+  eq("formatting rule list is the 71 of formatting_rules.md plus the two a journal paper adds, in order", FORMATTING_RULES.map((r) => r.id).join(" "), "F1 F2 F3 F4 F5 F6 S1 S2 S3 S4 S5 MG1 MG2 MG3 MG4 AL1 AL2 AL3 AL4 H1 H2 H3 H4 P1 P2 P3 P4 P5 PN1 PN2 PN3 PN4 T1 T2 T3 T4 T5 T6 T7 T8 FG1 FG2 FG3 FG4 FG5 FG6 EQ1 EQ2 EQ3 EQ4 EQ5 TOC1 TOC2 TOC3 TOC4 TOC5 LF1 LF2 LF3 LT1 LT2 LT3 LA1 LA2 LA3 R1 R2 R3 R4 R5 R6 PUB1 PUB2");
   eq("clean fixture: no check fails", failed(clean.checks), []);
   check("clean fixture: full marks, passed", clean.score.qualityScore === QUALITY_TOTAL && clean.score.passed, `${clean.score.qualityScore}, passed ${clean.score.passed}`);
   eq("clean fixture: layer scores", [clean.score.formattingScore, clean.score.structuralScore, clean.score.referenceScore, clean.score.voiceScore], [LAYER_TOTALS.formatting, LAYER_TOTALS.structural, LAYER_TOTALS.reference, LAYER_TOTALS.voice]);
-  eq("clean fixture: not-applicable rules", clean.checks.filter((c) => c.status === "NA").map((c) => c.id), ["T2", "T3", "LA1", "LA2", "LA3", "ST17", "ST18", "ST19"]);
+  eq("clean fixture: not-applicable rules", clean.checks.filter((c) => c.status === "NA").map((c) => c.id), ["T2", "T3", "LA1", "LA2", "LA3", "PUB1", "PUB2", "ST17", "ST18", "ST19"]);
   check("FIX 2: Davis (1989) is a WARN on the reference check, not a failure", statusOf(clean.checks, "REF") === "WARN" && byId(clean.checks, "REF").issues.some((i) => i.level === "WARN" && /Davis \(1989\) is cited but is not among the verified references/.test(i.message)));
   check("FIX 2: Yamane (1967) is a WARN too", byId(clean.checks, "REF").issues.some((i) => i.level === "WARN" && /Yamane \(1967\)/.test(i.message)));
   check("FIX 2: the known citations cost no point", clean.score.referenceScore === 1);

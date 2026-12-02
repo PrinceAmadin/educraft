@@ -11,10 +11,28 @@
  * failures. Pure.
  */
 
-import type { CheckResult, QualityIssue, QualityItem, QualityLayer, Severity } from "./types";
+import type {
+  CheckResult,
+  QualityIssue,
+  QualityItem,
+  QualityLayer,
+  Severity,
+} from "./types";
 
-export const LAYER_TOTALS: Record<QualityLayer, number> = { formatting: 71, structural: 19, reference: 1, voice: 1 };
-export const QUALITY_TOTAL = Object.values(LAYER_TOTALS).reduce((a, b) => a + b, 0);
+// 71 of formatting_rules.md plus PUB1 and PUB2, which only a journal paper is judged by (they are
+// NA on every report). NA counts as passed and PASS_MARK is QUALITY_TOTAL less MAX_FAILURES, so
+// the bar stays the founder four failures whatever the applicable set is - the same reasoning that
+// let the NALT rebuild take structural from 16 to 19.
+export const LAYER_TOTALS: Record<QualityLayer, number> = {
+  formatting: 73,
+  structural: 19,
+  reference: 1,
+  voice: 1,
+};
+export const QUALITY_TOTAL = Object.values(LAYER_TOTALS).reduce(
+  (a, b) => a + b,
+  0,
+);
 /** The founder's rule, as a number of failures rather than a score, so adding a check cannot soften it. */
 export const MAX_FAILURES = 4;
 export const PASS_MARK = QUALITY_TOTAL - MAX_FAILURES;
@@ -38,13 +56,22 @@ export interface QualityScore {
 /** The severity a failed check carries: its own, or higher when one of its failures says so. */
 export function effectiveSeverity(check: CheckResult): Severity {
   let s = check.severity;
-  for (const i of check.issues) if (i.level === "FAIL" && i.severity && RANK[i.severity] < RANK[s]) s = i.severity;
+  for (const i of check.issues)
+    if (i.level === "FAIL" && i.severity && RANK[i.severity] < RANK[s])
+      s = i.severity;
   return s;
 }
 
 /** Issues of one check that say the same thing become one line with several locations (at most 5 shown). */
-function items(check: CheckResult, level: "FAIL" | "WARN", severity: Severity): QualityItem[] {
-  const groups = new Map<string, { issue: QualityIssue; locations: QualityIssue[] }>();
+function items(
+  check: CheckResult,
+  level: "FAIL" | "WARN",
+  severity: Severity,
+): QualityItem[] {
+  const groups = new Map<
+    string,
+    { issue: QualityIssue; locations: QualityIssue[] }
+  >();
   for (const issue of check.issues.filter((i) => i.level === level)) {
     const key = `${issue.message}\u0000${issue.fix ?? ""}`;
     const g = groups.get(key);
@@ -57,29 +84,56 @@ function items(check: CheckResult, level: "FAIL" | "WARN", severity: Severity): 
     severity: level === "FAIL" ? (issue.severity ?? severity) : check.severity,
     status: level,
     chapter: issue.chapter ?? null,
-    message: locations.length > 5 ? `${issue.message} (${locations.length} places)` : issue.message,
-    locations: locations.slice(0, 5).map((l) => ({ chapter: l.chapter ?? null, paragraph: l.paragraph ?? null, quote: l.quote ?? null })),
+    message:
+      locations.length > 5
+        ? `${issue.message} (${locations.length} places)`
+        : issue.message,
+    locations: locations
+      .slice(0, 5)
+      .map((l) => ({
+        chapter: l.chapter ?? null,
+        paragraph: l.paragraph ?? null,
+        quote: l.quote ?? null,
+      })),
     fix: issue.fix ?? null,
   }));
   // A failed check always shows at least one line, even when a layer gave no detail.
   if (level === "FAIL" && out.length === 0) {
-    out.push({ id: check.id, layer: check.layer, severity, status: "FAIL", chapter: null, message: check.summary, locations: [], fix: null });
+    out.push({
+      id: check.id,
+      layer: check.layer,
+      severity,
+      status: "FAIL",
+      chapter: null,
+      message: check.summary,
+      locations: [],
+      fix: null,
+    });
   }
   return out;
 }
 
 const order = (a: QualityItem, b: QualityItem) =>
-  RANK[a.severity] - RANK[b.severity] || (a.chapter ?? 0) - (b.chapter ?? 0) || a.id.localeCompare(b.id, "en", { numeric: true });
+  RANK[a.severity] - RANK[b.severity] ||
+  (a.chapter ?? 0) - (b.chapter ?? 0) ||
+  a.id.localeCompare(b.id, "en", { numeric: true });
 
 export function scoreQuality(results: CheckResult[]): QualityScore {
-  const byLayer = (layer: QualityLayer) => results.filter((r) => r.layer === layer);
+  const byLayer = (layer: QualityLayer) =>
+    results.filter((r) => r.layer === layer);
   for (const layer of Object.keys(LAYER_TOTALS) as QualityLayer[]) {
     const n = byLayer(layer).length;
-    if (n !== LAYER_TOTALS[layer]) throw new Error(`The ${layer} layer returned ${n} checks, not ${LAYER_TOTALS[layer]}.`);
+    if (n !== LAYER_TOTALS[layer])
+      throw new Error(
+        `The ${layer} layer returned ${n} checks, not ${LAYER_TOTALS[layer]}.`,
+      );
   }
-  const passedIn = (layer: QualityLayer) => byLayer(layer).filter((r) => r.status !== "FAIL").length;
+  const passedIn = (layer: QualityLayer) =>
+    byLayer(layer).filter((r) => r.status !== "FAIL").length;
   const failed = results.filter((r) => r.status === "FAIL");
-  const criticalFailures = failed.filter((r) => effectiveSeverity(r) === "CRITICAL").length;
+  const criticalFailures = failed.filter(
+    (r) => effectiveSeverity(r) === "CRITICAL",
+  ).length;
   const qualityScore = results.length - failed.length;
   return {
     qualityScore,
@@ -91,7 +145,9 @@ export function scoreQuality(results: CheckResult[]): QualityScore {
     structuralScore: passedIn("structural"),
     referenceScore: passedIn("reference"),
     voiceScore: passedIn("voice"),
-    failures: failed.flatMap((r) => items(r, "FAIL", effectiveSeverity(r))).sort(order),
+    failures: failed
+      .flatMap((r) => items(r, "FAIL", effectiveSeverity(r)))
+      .sort(order),
     warnings: results.flatMap((r) => items(r, "WARN", r.severity)).sort(order),
   };
 }

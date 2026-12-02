@@ -10,10 +10,38 @@
 import type { AssemblyInput } from "../../src/lib/assembly/assemble";
 
 export const PUBLICATION_REFS = [
-  { title: "Mobile money adoption among Lagos traders", proposedTitle: "", authors: "Okafor, C.; Musa, A.; Eze, B.", year: 2020, journal: "Journal of African Business", doi: "10.1/okafor" },
-  { title: "Fees and trust in digital payments", proposedTitle: "", authors: "Adeyemi, T.; Bello, K.", year: 2019, journal: "African Journal of Economic Review", doi: "10.1/adeyemi" },
-  { title: "Women traders and mobile wallets", proposedTitle: "", authors: "Musa, A.; Ibrahim, S.; Lawal, K.", year: 2021, journal: "Gender and Development", doi: "10.1/musa" },
-  { title: "Never cited in the paper", proposedTitle: "", authors: "Zubair, Z.", year: 2018, journal: "Nowhere Review", doi: "10.1/zubair" },
+  {
+    title: "Mobile money adoption among Lagos traders",
+    proposedTitle: "",
+    authors: "Okafor, C.; Musa, A.; Eze, B.",
+    year: 2020,
+    journal: "Journal of African Business",
+    doi: "10.1/okafor",
+  },
+  {
+    title: "Fees and trust in digital payments",
+    proposedTitle: "",
+    authors: "Adeyemi, T.; Bello, K.",
+    year: 2019,
+    journal: "African Journal of Economic Review",
+    doi: "10.1/adeyemi",
+  },
+  {
+    title: "Women traders and mobile wallets",
+    proposedTitle: "",
+    authors: "Musa, A.; Ibrahim, S.; Lawal, K.",
+    year: 2021,
+    journal: "Gender and Development",
+    doi: "10.1/musa",
+  },
+  {
+    title: "Never cited in the paper",
+    proposedTitle: "",
+    authors: "Zubair, Z.",
+    year: 2018,
+    journal: "Nowhere Review",
+    doi: "10.1/zubair",
+  },
 ];
 
 /** The paper's five sections, in the same markup the generator writes for a chapter. */
@@ -34,9 +62,12 @@ export function publicationSections(): AssemblyInput["chapters"] {
     ),
     s(
       4,
-      `[H2] Discussion\nThe finding agrees with Okafor et al. (2020).\n\n[FIG] [FIGURE PLACEHOLDER: adoption curve by market] | Figure 1: Adoption Curve by Market [/FIG]`,
+      `[H2] Discussion\nThe finding agrees with Okafor et al. (2020).\n\n[FIG] [FIGURE PLACEHOLDER: adoption curve by market] | Figure 1: Adoption Curve by Market (Field Survey, 2026) [/FIG]`,
     ),
-    s(5, `[H2] Conclusion\nFees remain the binding constraint on adoption (Adeyemi & Bello, 2019).`),
+    s(
+      5,
+      `[H2] Conclusion\nFees remain the binding constraint on adoption (Adeyemi & Bello, 2019).`,
+    ),
   ];
 }
 
@@ -65,11 +96,18 @@ export function publicationInput(): AssemblyInput {
     documentFormat: "PUBLICATION",
     paper: {
       authors: ["Ada Obi", "K. Bello"],
-      affiliation: "Department of Business Administration, University of Lagos, Nigeria",
+      affiliation:
+        "Department of Business Administration, University of Lagos, Nigeria",
       correspondingEmail: "ada.obi@example.ac.ng",
       abstract:
         "This study examines mobile money adoption among market traders in Lagos. A survey of 216 traders across two markets was analysed by ordinary least squares. Transaction fees were found to reduce adoption significantly, while trust in agents raised it. The paper concludes that fee policy, rather than agent density, is the binding constraint.",
-      keywords: ["mobile money", "adoption", "market traders", "Lagos", "transaction fees"],
+      keywords: [
+        "mobile money",
+        "adoption",
+        "market traders",
+        "Lagos",
+        "transaction fees",
+      ],
     },
   };
 }

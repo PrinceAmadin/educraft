@@ -42,6 +42,18 @@ import {
   finalizeDocx,
 } from "../src/lib/assembly/finalize-docx";
 import { HOUSE_HEADINGS } from "../src/lib/law/nalt";
+import {
+  LAYER_TOTALS,
+  MAX_FAILURES,
+  PASS_MARK,
+  QUALITY_TOTAL,
+} from "../src/lib/quality/score";
+import {
+  readDocxParts,
+  runFormattingChecks,
+} from "../src/lib/quality/formatting-checks";
+import { packReport } from "../src/lib/assembly/assemble";
+import { assemblyInput } from "./fixtures/assembly-fixture";
 import { publicationInput } from "./fixtures/publication-fixture";
 
 import {
@@ -825,7 +837,10 @@ void (async () => {
   // it carries no format and no starting number: the journal numbers the pages when it typesets.
   // This is also WHY the gate treats PN2-PN4 as not applicable to a paper - PN2 looks for
   // w:fmt="decimal" and PN3 for w:start="1", and an honest paper has neither.
-  check("no page numbering is set on any section", !/<w:pgNumType[^>]*w:(fmt|start)=/.test(xml));
+  check(
+    "no page numbering is set on any section",
+    !/<w:pgNumType[^>]*w:(fmt|start)=/.test(xml),
+  );
 
   check(
     "the body style is 10pt single spaced",
@@ -857,6 +872,114 @@ void (async () => {
     "every section of the paper was reported",
     report.chapters.length === 5,
     `${report.chapters.length}`,
+  );
+
+  // ── The gate judges the paper it was just handed ──────────────────────────
+  // The assertion the whole seam exists for: a paper built by `assemble-publication.ts` is judged
+  // by the SAME 73 formatting rules as a report, with each number read off the format rather than
+  // written in. If any inverted rule were still reading a report figure, it would fail here.
+  const parts = await readDocxParts(buffer);
+  const formatting = runFormattingChecks(parts, {
+    input: publicationInput(),
+    report,
+    profile: "PUBLICATION",
+    chapterScope: false,
+  });
+  const byId = (id: string) => formatting.find((c) => c.id === id);
+  const failedIds = formatting
+    .filter((c) => c.status === "FAIL")
+    .map((c) => c.id);
+  const naIds = formatting.filter((c) => c.status === "NA").map((c) => c.id);
+
+  check(
+    "the gate returns every formatting rule for a paper",
+    formatting.length === LAYER_TOTALS.formatting,
+    `${formatting.length} of ${LAYER_TOTALS.formatting}`,
+  );
+  check(
+    "the built paper fails NO formatting rule",
+    failedIds.length === 0,
+    failedIds.join(", "),
+  );
+
+  // The two rules a paper adds, and the reason PUB2 is CRITICAL rather than MAJOR.
+  check(
+    "PUB1 passes: two equal columns",
+    byId("PUB1")?.status === "PASS",
+    byId("PUB1")?.summary ?? "",
+  );
+  check(
+    "PUB2 passes: one page size and one set of margins",
+    byId("PUB2")?.status === "PASS",
+    byId("PUB2")?.summary ?? "",
+  );
+
+  // The inverted rules, each judged against the paper figures rather than the report ones. T2 and
+  // T3 are here rather than among the N/A rules because a paper uses three-line tables ALWAYS
+  // (section 3.11), so `threeLineTables` is true for it as it is for an engineering report - the
+  // rule is applicable and must PASS, not be waived. The rule says so itself: its own N/A sentence
+  // reads "Engineering reports and journal papers only".
+  const inverted = [
+    "F2",
+    "F3",
+    "S1",
+    "S4",
+    "MG1",
+    "MG2",
+    "MG3",
+    "MG4",
+    "EQ3",
+    "EQ4",
+    "H1",
+    "AL2",
+    "T2",
+    "T3",
+  ];
+  for (const id of inverted) {
+    check(
+      `${id} passes on the paper, read off its own format`,
+      byId(id)?.status === "PASS",
+      `${id}: ${byId(id)?.status} ${byId(id)?.summary ?? ""}`,
+    );
+  }
+
+  // Not applicable to a paper, each for a stated reason: the preliminary rules have no pages to
+  // read (a paper sets `includePrelims: false`, so they are N/A for free) and a journal sets the
+  // page numbers itself when it typesets the issue.
+  const waived = ["PN1", "PN2", "PN3", "PN4", "TOC1", "LF1", "LT1", "LA1"];
+  for (const id of waived) {
+    check(
+      `${id} is not applicable to a paper`,
+      naIds.includes(id),
+      `${id}: ${byId(id)?.status}`,
+    );
+  }
+
+  // And the bar did not move: a paper is still allowed at most MAX_FAILURES failures, because NA
+  // counts as passed. Adding PUB1 and PUB2 raised the total and the pass mark together.
+  check(
+    "the pass mark is the total less the founder four failures",
+    PASS_MARK === QUALITY_TOTAL - MAX_FAILURES && MAX_FAILURES === 4,
+  );
+
+  // The same rules on a REPORT must still mark the two new ones not applicable - proved against
+  // the real report fixture, not asserted about it.
+  const reportParts = await readDocxParts(
+    await packReport(assemblyInput(false)).then((r) => r.buffer),
+  );
+  const reportChecks = runFormattingChecks(reportParts, {
+    input: assemblyInput(false),
+    report,
+    profile: "FYP_STANDARD",
+    chapterScope: false,
+  });
+  const reportPub = reportChecks.filter(
+    (c) => c.id === "PUB1" || c.id === "PUB2",
+  );
+  check(
+    "a report is not judged by the two paper rules",
+    reportPub.length === 2 && reportPub.every((c) => c.status === "NA"),
+    reportPub.map((c) => `${c.id}:${c.status}`).join(" "),
   );
 
   // How wide is too wide, and the three ways a paper cannot be built.
