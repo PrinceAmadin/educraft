@@ -47,6 +47,20 @@ Academic writing does not sell. These words signal marketing, not scholarship. D
 
 ---
 
+## 2.2a — BANNED "REMAINS ONE OF THE" CLAIM
+
+Supervisors read this construction as an AI signal on sight. Never describe a subject as something that "remains" important, major, leading or a challenge:
+
+- "remains one of the..." / "remains among the..."
+- "remains a major / key / significant / critical / serious / pressing / persistent / global / leading / central..."
+- "remains an important / enduring / ongoing / essential..."
+- "remains the most / the leading / the main..."
+- "continues to be a major..." / "continues to remain..."
+
+State the fact with its figure and source instead: not "Depression remains one of the leading causes of disability (WHO, 2025)" but "Depression accounted for 4.3% of the global burden of disease in 2023 (WHO, 2025)".
+
+---
+
 ## 2.3 — BANNED TRANSITION SEQUENCES
 
 These signal AI-generated structure. Do not use them:
@@ -143,7 +157,7 @@ The cited source must also appear in the References list at the end of the repor
 
 The following 14 signals are what supervisors use to identify AI-generated work. Do not produce any of them:
 
-1. Generic openings — "In today's rapidly evolving world..."
+1. Generic openings — "In today's rapidly evolving world..."; and the "remains one of the leading..." / "remains a major..." claim anywhere in a sentence
 2. Uniform paragraph rhythm — same length, same structure throughout
 3. Uniform transitions — every paragraph starts with "Moreover" or "Furthermore"
 4. Vague qualifiers where numbers should be — "high performance" instead of the actual value

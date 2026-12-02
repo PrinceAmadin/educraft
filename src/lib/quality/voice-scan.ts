@@ -89,6 +89,16 @@ export const PROMOTIONAL: readonly { phrase: string; pattern: RegExp; allowCited
   { phrase: "State-of-the-art", pattern: /\bstate[- ]of[- ]the[- ]art\b/i, allowCited: true },
 ];
 
+/**
+ * §2.2a the "remains" claim (2 Dec 2026, founder: "remains one of the leading…", "remains a major…"
+ * is what supervisors read as AI on sight). Matched anywhere in a sentence; "remains unclear" and
+ * "the question remains" are ordinary English and are left alone.
+ */
+const REMAINS_TAIL =
+  "(?:one of the|among the|an? (?:major|key|significant|critical|serious|pressing|persistent|global|leading|central|crucial|fundamental|growing|considerable|notable|important|enduring|ongoing|essential|integral|primary|prominent|dominant|formidable|perennial|recurring|daunting|veritable|substantial|vital)|the (?:most|leading|single|main|primary|biggest|greatest|largest|dominant|principal))\\b";
+export const REMAINS_CLAIM = new RegExp(`\\b(?:remains?|remained|remaining|continues? to (?:be|remain)|continued to (?:be|remain)) ${REMAINS_TAIL}`, "i");
+export const REMAINS_PHRASES: readonly { phrase: string; pattern: RegExp }[] = [{ phrase: "remains one of the / remains a major", pattern: REMAINS_CLAIM }];
+
 /** §2.3 transition words; the scan applies the section's rules to them. */
 export const TRANSITION_WORDS: readonly string[] = ["Firstly", "Secondly", "Thirdly", "Moreover", "Furthermore", "Additionally", "In addition", "Besides", "What is more"];
 
@@ -242,6 +252,7 @@ export function scanVoice(paragraphs: ProseParagraph[]): VoiceFinding[] {
           out.push(finding(p, s, "promotional", "MAJOR"));
           break;
         }
+        if (REMAINS_CLAIM.test(bare)) out.push(finding(p, s, "promotional", "MAJOR"));
         const meta = META_PHRASES.find((m) => m.pattern.test(bare));
         if (meta && !OUTLINE_SECTION.test(p.section ?? "")) out.push(finding(p, s, "meta", "MAJOR"));
         if (FIRST_PERSON.test(bare)) out.push(finding(p, s, "first_person", "MAJOR"));
@@ -275,22 +286,44 @@ export function scanVoice(paragraphs: ProseParagraph[]): VoiceFinding[] {
 }
 
 /**
- * The one banned construction that can be fixed without judgement: a paragraph opening with
- * "Moreover," / "Furthermore," / "Additionally," / "What is more,". The word is dropped and the next
- * word capitalised. Run on each written part before it is saved (2 Dec 2026), so the check never
- * has to catch it. Headings and markup lines are left alone. Pure.
+ * The banned constructions that can be fixed without judgement, run on each written part before it is
+ * saved (2 Dec 2026), so the check never has to catch them. Headings and markup lines are left alone. Pure.
+ *  - a paragraph opening with "Moreover," / "Furthermore," / "Additionally," / "What is more,": the word
+ *    is dropped and the next word capitalised;
+ *  - the "remains" claim (§2.2a): "remains one of the" becomes "is one of the", "remain a major" "are a
+ *    major", "will remain a" / "to remain a" "be a", "continues to be a major" "is a major". The past
+ *    tense ("remained") is left for the scan: its subject decides was or were.
  */
 const NEWLINE = String.fromCharCode(10);
+// After "not", "never", "does" and the like the verb cannot be swapped ("does not remain a major …"): the scan keeps those.
+const REMAINS_FIX = new RegExp(`\\b(will|would|may|might|could|should|must|can|to)?(\\s*)(?<!\\b(?:not|never|does|do|did|cannot)\\s)\\b(remains|remain|continues to (?:be|remain)|continue to (?:be|remain)) (?=${REMAINS_TAIL})`, "gi");
+function fixRemains(line: string): { line: string; fixed: number } {
+  let fixed = 0;
+  const out = line.replace(REMAINS_FIX, (whole, modal: string | undefined, gap: string, verb: string) => {
+    const v = verb.toLowerCase();
+    let to: string;
+    if (modal) to = v.startsWith("continue") ? (v.startsWith("continues") ? "continues to be" : "continue to be") : "be";
+    else to = v === "remains" || v.startsWith("continues") ? "is" : "are";
+    if (modal && v.startsWith("continue")) return whole; // "will continue to be a major": leave it to the scan
+    fixed++;
+    const cased = verb[0] === verb[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to;
+    return `${modal ?? ""}${gap}${cased} `;
+  });
+  return { line: out, fixed };
+}
 export function fixMechanicalVoice(text: string): { text: string; fixed: number } {
   let fixed = 0;
   const out = text
     .split(/\n/)
     .map((line) => {
       if (/^\s*\[/.test(line)) return line;
-      return line.replace(/^(\s*)(?:Moreover|Furthermore|Additionally|What is more),\s+(\p{L})/u, (_m, lead: string, ch: string) => {
+      const opened = line.replace(/^(\s*)(?:Moreover|Furthermore|Additionally|What is more),\s+(\p{L})/u, (_m, lead: string, ch: string) => {
         fixed++;
         return lead + ch.toUpperCase();
       });
+      const r = fixRemains(opened);
+      fixed += r.fixed;
+      return r.line;
     })
     .join(NEWLINE);
   return { text: out, fixed };

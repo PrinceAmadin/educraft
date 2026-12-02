@@ -31,6 +31,7 @@ import crypto from "crypto";
 import { SUPERVISOR_FACING_MODEL, callClaudeForJson, AnthropicError } from "@/lib/anthropic";
 import { db } from "@/lib/db";
 import { countWords } from "@/lib/generation/chapter-plan";
+import { fixMechanicalVoice } from "@/lib/quality/voice-scan";
 import { loadPreliminaryPagesPrompts, PreliminaryPagesPromptError, type PromptValues } from "@/lib/generation/preliminary-pages-loader";
 import { parseChapter } from "@/lib/assembly/parse-chapter";
 import { writtenBlanks } from "@/lib/assembly/text-rules";
@@ -505,8 +506,9 @@ export async function runPreliminaryPages(context: PreliminaryPagesContext): Pro
   }
 
   return {
-    acknowledgement: acknowledgement.trim(),
-    abstract: abstract.trim(),
+    // The constructions the voice scan bans and that can be fixed without judgement (the "remains" claim, a Moreover opener).
+    acknowledgement: fixMechanicalVoice(acknowledgement.trim()).text,
+    abstract: fixMechanicalVoice(abstract.trim()).text,
     abstractWordCount: abstractCount,
     abstractRetries: retries,
     abbreviations,

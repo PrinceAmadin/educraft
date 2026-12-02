@@ -16,6 +16,7 @@
  * on by the next read of the Papers tab.
  */
 
+import { fixMechanicalVoice } from "@/lib/quality/voice-scan";
 import crypto from "crypto";
 import mammoth from "mammoth";
 import path from "path";
@@ -273,7 +274,7 @@ async function partStep(run: PaperRun, project: PaperProject, lease: Lease, dead
     },
   ];
   const result = await call(run, user, { plan: false, maxTokens: paperPartMaxTokens(words, run.failedSteps), deadline, step: `paper${run.paperNumber}_part${index + 1}` });
-  const text = cleanPartText(result.text ?? "");
+  const text = fixMechanicalVoice(cleanPartText(result.text ?? "")).text;
   const problem = result.stopReason === "max_tokens" ? "The reply was cut off before the sections were finished." : partProblem(text, sections[0].title, words);
   if (problem) throw new Error(problem);
   const paper = written ? `${written}\n\n${text}` : text;

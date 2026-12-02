@@ -27,7 +27,7 @@ import { requiredSections } from "../src/lib/quality/required-sections";
 import { scoreQuality, LAYER_TOTALS, MAX_FAILURES, PASS_MARK, QUALITY_TOTAL } from "../src/lib/quality/score";
 import type { TraceabilityResult } from "../src/lib/quality/structural-checks";
 import type { CheckResult, QualityLayer } from "../src/lib/quality/types";
-import { BANNED_OPENERS, META_PHRASES, PROMOTIONAL, TRANSITION_WORDS, scanVoice, validateAiVoiceFindings } from "../src/lib/quality/voice-scan";
+import { BANNED_OPENERS, META_PHRASES, PROMOTIONAL, TRANSITION_WORDS, fixMechanicalVoice, scanVoice, validateAiVoiceFindings } from "../src/lib/quality/voice-scan";
 import { proseParagraphs, splitSentences } from "../src/lib/quality/prose";
 import { parseStoredPath } from "../src/lib/files/paths";
 import { generatedReportPath } from "../src/lib/services/deliverables";
@@ -280,6 +280,13 @@ const replaceOnce = (s: string, a: string | RegExp, b: string) => {
   check("scan: every §2.1 opener at a sentence start", BANNED_OPENERS.every((o) => hit(`Traders sell food in the market daily. ${o.phrase} traders sell goods.`, "opener", o.severity)));
   check("scan: an opener is not flagged mid-sentence", !hit("Traders said that in recent times prices rose. Sales rose too.", "opener", "MINOR"));
   check("scan: promotional words", hit("The groundbreaking system raised sales.", "promotional") && hit("It played a pivotal role in sales.", "promotional"));
+  check("scan: the \"remains one of the\" claim fails anywhere in a sentence (founder, 2 Dec 2026)", hit("Major depressive disorder remains one of the leading contributors to disability (World Health Organization, 2025).", "promotional") && hit("Unemployment continues to be a major challenge in Lagos.", "promotional") && hit("Corruption remained a major obstacle to reform.", "promotional"));
+  check("scan: ordinary uses of remain are left alone", !hit("The question remains unanswered in the literature.", "promotional") && !hit("It remains unclear whether the policy worked.", "promotional"));
+  {
+    const fx = (t: string) => fixMechanicalVoice(t).text;
+    check("fix: remains → is, remain → are, will remain → will be", fx("Depression remains one of the leading causes.") === "Depression is one of the leading causes." && fx("Malaria and typhoid remain a major concern.") === "Malaria and typhoid are a major concern." && fx("Malaria will remain a major concern.") === "Malaria will be a major concern.");
+    check("fix: past tense and negatives are left for the scan", fx("Corruption remained a major obstacle.") === "Corruption remained a major obstacle." && fx("It does not remain a major threat.") === "It does not remain a major threat.");
+  }
   check("scan: cutting-edge allowed with a citation", !hit("The cutting-edge scanner raised yield (Okafor, 2020).", "promotional"));
   check("scan: historical and theory terms keep their word", !hit("The Revolutionary United Front operated in Sierra Leone.", "promotional") && !hit("Transformative learning theory explains this.", "promotional"));
   check("scan: Moreover / Furthermore / Additionally openers", hit("Moreover, the traders adopted wallets.", "transition") && hit("Additionally, fees rose.", "transition"));

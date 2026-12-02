@@ -16,7 +16,7 @@
 import type { DataFormStatus, DataPauseStatus, GenerationStatus, OrchestratorStatus, ProjectStatus } from "@prisma/client";
 import { pausePointsFor, pausesBeforeChapter } from "./pause-points";
 import { LANES, LANE_SLOTS, laneOf, orderQueue, type GenerationLane, type QueueMember } from "./generation-queue";
-import { MAX_GATE_REPAIRS, MAX_GATE_REWRITES, nextGateStep, type ChapterGateFact, type RewritePolicy } from "@/lib/quality/chapter-gate";
+import { MAX_GATE_REPAIRS, MAX_GATE_REWRITES, chapterGateStep, nextGateStep, type ChapterGateFact, type RewritePolicy } from "@/lib/quality/chapter-gate";
 
 // ─── The numbers ─────────────────────────────────────────────────────────────
 
@@ -152,6 +152,11 @@ export interface OrchestratorFacts {
    */
   clientChapters?: number[];
   maxRepairs?: number;
+  /**
+   * Chapters a report may write at the same time (2 Dec 2026, the blueprint's parallel engine; the Setting
+   * `generation_parallel_chapters`). 1, or absent, is the old one-chapter-at-a-time order exactly.
+   */
+  maxParallel?: number;
 }
 
 export interface ReviewFact {
@@ -235,12 +240,17 @@ function holdFor(status: ProjectStatus): HoldReason | null {
  * writing is still watched to its end (the caller leaves the status alone).
  */
 export function decide(f: OrchestratorFacts): Action {
-  const mine = f.checkpoints.filter((c) => f.chapters.includes(c.chapter)).sort((a, b) => a.chapter - b.chapter);
   const active = f.checkpoints.filter(isChapterActive).sort((a, b) => a.chapter - b.chapter);
-
   if (f.project.status === "CANCELLED" || f.project.status === "REFUNDED") {
     return { kind: "STOP", reason: f.project.status === "CANCELLED" ? "PROJECT_CANCELLED" : "PROJECT_REFUNDED", failChapterId: active[0]?.id ?? null };
   }
+  return (f.maxParallel ?? 1) > 1 ? decideParallel(f) : decideSequential(f);
+}
+
+/** One chapter at a time, in order: the rule before parallel writing, unchanged (maxParallel 1). */
+function decideSequential(f: OrchestratorFacts): Action {
+  const mine = f.checkpoints.filter((c) => f.chapters.includes(c.chapter)).sort((a, b) => a.chapter - b.chapter);
+  const active = f.checkpoints.filter(isChapterActive).sort((a, b) => a.chapter - b.chapter);
 
   // A. A chapter is being written (whoever started it): it is watched, and it finishes even if the
   //    project is put on hold or generation was stopped.
@@ -331,7 +341,11 @@ export function decide(f: OrchestratorFacts): Action {
     return { kind: "NEED_SLOT", chapter: next };
   }
 
-  // D. Every chapter is written: the COO's approvals (chapter review), then the quality gate.
+  return afterAllWritten(f, done, hold);
+}
+
+/** D. Every chapter is written: the COO's approvals (chapter review), then the quality gate. */
+function afterAllWritten(f: OrchestratorFacts, done: Map<number, ChapterFact>, hold: HoldReason | null): Action {
   const latest = latestChange(f, [...done.values()]);
   const pending = f.review?.pending ?? [];
   const g = f.gate;
@@ -355,6 +369,130 @@ export function decide(f: OrchestratorFacts): Action {
     return { kind: "ATTENTION", reason: "GATE_ERROR", chapter: null, checkpointId: null, detail: f.run.gateError };
   }
   return { kind: "REQUEST_GATE" };
+}
+
+/**
+ * Whether a chapter may start once the chapters before it stand as they do (pure; the parallel rule).
+ * Chapter One goes first, because every later chapter is given its research questions and hypotheses.
+ * After it, chapters start together, except that a chapter after a data request waits for every chapter
+ * up to the request (the request is drafted from them, and the data is what it reports), Mode 5's
+ * Chapters 4 and 5 wait for Chapters 1-3 (the dataset is read from Chapter 3), and the last chapter, the
+ * conclusion, waits for all the others. "Settled" = written and its own check finished.
+ */
+export function chapterCanStart(n: number, chapters: readonly number[], mode: number | null, settled: (n: number) => boolean): boolean {
+  const first = chapters[0];
+  if (n === first) return true;
+  const upTo = (k: number) => chapters.filter((c) => c <= k && c !== n).every(settled);
+  if (!settled(first)) return false;
+  if (chapters.length > 1 && n === chapters[chapters.length - 1] && !upTo(n)) return false;
+  if (mode !== null) for (const point of pausesBeforeChapter(mode, n)) if (!upTo(point)) return false;
+  if (mode === 5 && n >= 4 && !upTo(3)) return false;
+  return true;
+}
+
+/**
+ * Several chapters at once (maxParallel > 1). The same facts and the same actions as the sequential rule;
+ * what changes is that a chapter being written, or a check running, no longer holds the other chapters
+ * back when they do not need it (chapterCanStart). A data request or the Mode 5 fetch only ever happens
+ * with nothing else being written, so a pause never takes the slot from a chapter in progress.
+ */
+function decideParallel(f: OrchestratorFacts): Action {
+  const cap = Math.max(1, f.maxParallel ?? 1);
+  const mine = f.checkpoints.filter((c) => f.chapters.includes(c.chapter)).sort((a, b) => a.chapter - b.chapter);
+  const active = f.checkpoints.filter(isChapterActive).sort((a, b) => a.chapter - b.chapter);
+  const writing = (): Action => ({ kind: "WRITING", chapter: active[0].chapter, checkpointId: active[0].id });
+
+  // A. The watchdog, over every chapter being written.
+  for (const c of active) if (watchChapter(c, f.run, f.now) === "STALL") return { kind: "STALL", chapter: c.chapter, checkpointId: c.id };
+  for (const c of active) if (watchChapter(c, f.run, f.now) === "KICK") return { kind: "KICK", chapter: c.chapter, checkpointId: c.id };
+
+  // The chapter gate, per chapter: a check that is due is asked for whatever else is running.
+  const hold = holdFor(f.project.status);
+  const policy: RewritePolicy = f.run.status === "STOPPED" ? "never" : hold ? "later" : "now";
+  const ctx = { now: f.now, maxRewrites: f.maxRewrites ?? MAX_GATE_REWRITES, maxRepairs: f.maxRepairs ?? MAX_GATE_REPAIRS, policy };
+  const steps = [...(f.chapterGate ?? [])].sort((a, b) => a.chapter - b.chapter).map((g) => ({ chapter: g.chapter, step: chapterGateStep(g, ctx) }));
+  const open = steps.filter((s) => s.step.kind !== "handover");
+  const due = open.find((s) => s.step.kind === "check");
+  if (due) return { kind: "CHECK_CHAPTER", chapter: due.chapter };
+  const waiting = open.find((s) => s.step.kind === "wait");
+
+  if (f.run.status === "STOPPED") return active.length ? writing() : { kind: "WAIT", why: "stopped" };
+
+  // B. A chapter that stopped needs a person: nothing new starts, the others finish first.
+  const broken = mine.find((c) => c.status === "FAILED" || c.status === "STALLED");
+  if (broken) {
+    if (active.length) return writing();
+    return { kind: "ATTENTION", reason: broken.status === "STALLED" ? "CHAPTER_STALLED" : "CHAPTER_FAILED", chapter: broken.chapter, checkpointId: broken.id, detail: broken.errorMessage };
+  }
+
+  const done = new Map(mine.filter((c) => c.status === "COMPLETED").map((c) => [c.chapter, c]));
+  for (const s of open) {
+    const cp = done.get(s.chapter);
+    if (s.step.kind === "repair" && !hold && cp) return { kind: "REPAIR_CHAPTER", chapter: s.chapter, checkpointId: cp.id, lines: s.step.lines };
+  }
+  for (const s of open) {
+    const cp = done.get(s.chapter);
+    if (s.step.kind === "rewrite" && !hold && cp && active.length < cap) return { kind: "REWRITE_CHAPTER", chapter: s.chapter, checkpointId: cp.id, lines: s.step.lines };
+  }
+
+  const busy = new Set(active.map((c) => c.chapter));
+  const remaining = f.chapters.filter((n) => !done.has(n) && !busy.has(n));
+  if (!remaining.length) {
+    if (active.length) return writing();
+    if (waiting && policy === "now") return { kind: "CHECKING_CHAPTER", chapter: waiting.chapter };
+    return afterAllWritten(f, done, hold);
+  }
+
+  // C. Chapters still to write.
+  if (hold) return active.length ? writing() : { kind: "HOLD", reason: hold };
+  if (active.length >= cap) return writing();
+  const next = remaining[0];
+  if (!active.length) {
+    if (f.mode === null) return { kind: "ATTENTION", reason: "MODE_NOT_APPROVED", chapter: next, checkpointId: null, detail: null };
+    if (f.research.state === "RUNNING" && f.checkpoints.length === 0) return { kind: "HOLD", reason: "RESEARCH_RUNNING" };
+    if (f.research.kept === 0 && !f.run.allowNoReferences) return { kind: "ATTENTION", reason: "NO_REFERENCES", chapter: next, checkpointId: null, detail: null };
+  }
+
+  const pending = new Set(open.map((s) => s.chapter));
+  const settled = (n: number) => done.has(n) && !pending.has(n);
+  const first = f.chapters[0];
+  for (const n of remaining) {
+    if (!chapterCanStart(n, f.chapters, f.mode, settled)) continue;
+    const one = done.get(first);
+    if (n !== first && one) {
+      const stale = !f.run.statementsReadAt || (one.completedAt !== null && one.completedAt.getTime() > f.run.statementsReadAt.getTime());
+      if (stale) return { kind: "READ_STATEMENTS" };
+      if (!f.run.statementsAccepted) {
+        if (active.length) return writing();
+        return { kind: "ATTENTION", reason: "NO_RESEARCH_QUESTIONS", chapter: first, checkpointId: one.id, detail: null };
+      }
+    }
+    if (f.clientChapters?.includes(n)) return { kind: "IMPORT_CHAPTER", chapter: n };
+    let blocked: Action | null = null;
+    if (f.mode !== null) {
+      for (const point of pausesBeforeChapter(f.mode, n)) {
+        const pause = f.pauses.find((p) => p.afterChapter === point);
+        if (pause?.status === "RESUMED") continue;
+        if (pause?.status === "CANCELLED") blocked = { kind: "ATTENTION", reason: "PAUSE_CANCELLED", chapter: n, checkpointId: null, detail: null };
+        else if (pause && pause.formStatus === "READY") blocked = { kind: "WAIT_FOR_DATA", afterChapter: point, pauseId: pause.id };
+        else if (f.run.pauseDraftAttempts >= MAX_PAUSE_DRAFTS) blocked = { kind: "ATTENTION", reason: "PAUSE_DRAFT_FAILED", chapter: n, checkpointId: null, detail: pause?.formError ?? null };
+        else blocked = { kind: "OPEN_PAUSE", afterChapter: point };
+        break;
+      }
+    }
+    if (!blocked && f.mode === 5 && n >= 4 && !f.hasDataset) {
+      blocked = f.run.fetchAttempts >= MAX_FETCH_ATTEMPTS ? { kind: "ATTENTION", reason: "DATA_FETCH_FAILED", chapter: n, checkpointId: null, detail: null } : { kind: "FETCH_DATA" };
+    }
+    if (blocked) {
+      // A pause or the fetch gives the slot up: never while another chapter is being written.
+      if (active.length) continue;
+      return blocked;
+    }
+    return { kind: "NEED_SLOT", chapter: n };
+  }
+  if (active.length) return writing();
+  if (waiting && policy === "now") return { kind: "CHECKING_CHAPTER", chapter: waiting.chapter };
+  return { kind: "WAIT", why: "earlier chapters" };
 }
 
 /**

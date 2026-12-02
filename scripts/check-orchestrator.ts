@@ -30,6 +30,7 @@ import {
   pendingFromReason,
   chapterList,
   checkStart,
+  chapterCanStart,
   decide,
   holdsSlot,
   isNewNotice,
@@ -807,6 +808,102 @@ check("slots: one project counts once in its own lane, however many things hold 
   const held = decide(facts({ clientChapters: [1], project: { status: "ON_HOLD", hasSpecialist: true } }));
   check("client: a held project imports nothing", held.kind === "HOLD", held);
   check("client: a client chapter is never rewritten automatically", rewriteBar({ chapter: 1, mode: 2, pauses: [], hasDataset: false, fromClient: true }) === REWRITE_BAR_TEXT.client);
+}
+
+// ─── Parallel chapters (2 Dec 2026) ──────────────────────────────────────────
+
+/**
+ * Walks a report with several chapters at once: a start leaves the chapter WRITING; while chapters are
+ * being written ("WRITING"), the earliest one finishes. "+N" = Chapter N started, "N" = it finished.
+ */
+function walkParallel(mode: number, cap = 3, chapters = [1, 2, 3, 4, 5]): string[] {
+  let f = facts({ mode, chapters, maxParallel: cap });
+  const log: string[] = [];
+  let minute = 0;
+  for (let i = 0; i < 120; i++) {
+    f = { ...f, now: at(++minute) };
+    const a = decide(f);
+    const status = statusAfter(a, f.run.status);
+    if (status) f = { ...f, run: { ...f.run, status } };
+    switch (a.kind) {
+      case "NEED_SLOT":
+        log.push(`+${a.chapter}`);
+        f = { ...f, checkpoints: [...f.checkpoints, chapter(a.chapter, "WRITING", { lockedUntil: at(minute + 5), lastStepAt: at(minute), lastProgressAt: at(minute) })], run: { ...f.run, status: "GENERATING" } };
+        break;
+      case "WRITING": {
+        const first = f.checkpoints.filter((c) => c.status === "WRITING").sort((x, y) => x.chapter - y.chapter)[0];
+        log.push(`${first.chapter}`);
+        f = { ...f, checkpoints: f.checkpoints.map((c) => (c.id === first.id ? { ...c, status: "COMPLETED" as const, lockedUntil: null, completedAt: at(minute), lastProgressAt: at(minute), lastStepAt: at(minute) } : c)) };
+        break;
+      }
+      case "READ_STATEMENTS":
+        log.push("read");
+        f = { ...f, run: { ...f.run, statementsReadAt: at(minute), statementsAccepted: true } };
+        break;
+      case "OPEN_PAUSE":
+        log.push(`open${a.afterChapter}`);
+        f = { ...f, pauses: [...f.pauses, pause(a.afterChapter, "OPEN")], run: { ...f.run, pauseDraftAttempts: f.run.pauseDraftAttempts + 1 } };
+        break;
+      case "WAIT_FOR_DATA":
+        log.push(`wait${a.afterChapter}`);
+        f = { ...f, pauses: f.pauses.map((p) => (p.afterChapter === a.afterChapter ? { ...p, status: "RESUMED" as const } : p)), run: { ...f.run, pauseDraftAttempts: 0 } };
+        break;
+      case "FETCH_DATA":
+        log.push("fetch");
+        f = { ...f, hasDataset: true };
+        break;
+      case "REQUEST_GATE":
+        log.push("gate");
+        f = { ...f, run: { ...f.run, gateRequestedAt: at(minute), gateAttempts: f.run.gateAttempts + 1 }, gate: { ranAt: at(minute), lockedUntil: null, passed: true, score: 87, total: 89, autoSubmittedAt: at(minute + 1) }, project: { ...f.project, status: "SUBMITTED" } };
+        break;
+      case "PASS":
+        log.push("pass");
+        return log;
+      default:
+        log.push(a.kind);
+        return log;
+    }
+  }
+  log.push("never finished");
+  return log;
+}
+const pstory = (mode: number, cap?: number, chapters?: number[]) => walkParallel(mode, cap, chapters).join(" ");
+check("parallel: Mode 1 writes Chapter 1, then 2, 3 and 4 together, then the conclusion", pstory(1) === "+1 1 read +2 +3 +4 2 3 4 +5 5 gate pass", pstory(1));
+check("parallel: Mode 2 writes 2 and 3 together, pauses after 3, then 4, then the conclusion", pstory(2) === "+1 1 read +2 +3 2 3 open3 wait3 +4 4 +5 5 gate pass", pstory(2));
+check("parallel: Mode 3 keeps both pauses in place", pstory(3) === "+1 1 read +2 2 open2 wait2 +3 3 open3 wait3 +4 4 +5 5 gate pass", pstory(3));
+check("parallel: Mode 4 writes 2 and 3 together before the lab data", pstory(4) === "+1 1 read +2 +3 2 3 open3 wait3 +4 4 +5 5 gate pass", pstory(4));
+check("parallel: Mode 5 fetches the dataset only after Chapter 3, with nothing being written", pstory(5) === "+1 1 read +2 +3 2 3 fetch +4 4 +5 5 gate pass", pstory(5));
+check("parallel: a limit of 2 starts two chapters at most", pstory(1, 2) === "+1 1 read +2 +3 2 +4 3 4 +5 5 gate pass", pstory(1, 2));
+check("parallel: a limit of 1 is the old order", pstory(1, 1) === "+1 1 read +2 2 +3 3 +4 4 +5 5 gate pass", pstory(1, 1));
+check("parallel: an order for Chapters 1 and 2 stays in order", pstory(1, 3, [1, 2]) === "+1 1 read +2 2 gate pass", pstory(1, 3, [1, 2]));
+check("chapterCanStart: the conclusion waits for every other chapter", !chapterCanStart(5, [1, 2, 3, 4, 5], 1, (n) => n !== 4) && chapterCanStart(5, [1, 2, 3, 4, 5], 1, () => true));
+check("chapterCanStart: nothing after Chapter One starts before it is settled", !chapterCanStart(2, [1, 2, 3, 4, 5], 1, () => false));
+{
+  const gate = (n: number, over: Partial<ChapterGateFact> = {}, check: ChapterGateFact["check"] = null): ChapterGateFact => ({ chapter: n, outputHash: `h${n}`, rewritesUsed: 0, check, barred: null, ...over });
+  const passed: ChapterGateFact["check"] = { status: "PASSED", lockedUntil: null, attempts: 0, rewritable: true, lines: [] };
+  const running = (until: number): ChapterGateFact["check"] => ({ status: "RUNNING", lockedUntil: at(until), attempts: 0, rewritable: null, lines: [] });
+  // A chapter still being checked holds back only what depends on it.
+  const twoChecking = decide(
+    facts({
+      mode: 1,
+      maxParallel: 3,
+      run: { ...READ, status: "GENERATING" },
+      now: at(61),
+      checkpoints: [...written(1, 2), chapter(3, "WRITING", { lockedUntil: at(63), lastStepAt: at(61) })],
+      chapterGate: [gate(1, {}, passed), gate(2, {}, running(65))],
+    }),
+  );
+  check("parallel: Chapter 2 being checked does not stop Chapter 4 starting", twoChecking.kind === "NEED_SLOT" && (twoChecking as { chapter: number }).chapter === 4, twoChecking);
+  const oneChecking = decide(facts({ mode: 1, maxParallel: 3, run: { ...READ, status: "GENERATING" }, now: at(20), checkpoints: written(1), chapterGate: [gate(1, {}, running(24))] }));
+  check("parallel: while Chapter One is checked, nothing else starts", oneChecking.kind === "CHECKING_CHAPTER", oneChecking);
+  const failedWhileOthers = decide(
+    facts({ mode: 1, maxParallel: 3, run: { ...READ, status: "GENERATING" }, now: at(61), checkpoints: [...written(1), chapter(2, "FAILED"), chapter(3, "WRITING", { lockedUntil: at(63), lastStepAt: at(61) })] }),
+  );
+  check("parallel: a failed chapter lets the others finish before asking a person", failedWhileOthers.kind === "WRITING", failedWhileOthers);
+  const kick = decide(
+    facts({ mode: 1, maxParallel: 3, run: { ...READ, status: "GENERATING" }, now: at(70), checkpoints: [...written(1), chapter(2, "WRITING", { lockedUntil: at(72), lastStepAt: at(69) }), chapter(3, "WRITING", { lastStepAt: at(60) })] }),
+  );
+  check("parallel: a quiet chapter is carried on while another writes", kick.kind === "KICK" && (kick as { chapter: number }).chapter === 3, kick);
 }
 
 // ─── Result ──────────────────────────────────────────────────────────────────

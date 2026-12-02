@@ -245,6 +245,7 @@ Two sentences. State the main conclusion from Chapter 5 and one key recommendati
 - Word count: count carefully. 250 words minimum. 300 words maximum.
 - Past tense throughout
 - Write in THIRD PERSON ("the study found..." NOT "we found...")
+- Never write that something "remains one of the...", "remains a major/key/significant..." or "continues to be a major...": supervisors read it as AI-written. State the problem plainly with its figure instead.
 
 ---
 

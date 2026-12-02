@@ -100,7 +100,7 @@ const RUNS_PER_TICK = 40;
 /** Runs are worked on a few at a time. */
 const RUN_CONCURRENCY = 4;
 /** One run may take several small steps in a tick (read the statements, then start the chapter). */
-const STEPS_PER_RUN = 4;
+const STEPS_PER_RUN = 6;
 /** The slots are claimed under this advisory lock (any fixed number; "EDUC" + "D9"). */
 const SLOT_LOCK_KEY = 4_544_539_009;
 
@@ -242,7 +242,7 @@ function clientImportFailedKey(chapter: number): string {
   return `client-import-failed:${chapter}`;
 }
 
-function factsFrom(run: OrchestratorRun, p: ProjectFacts, now: Date, maxRewrites?: number, maxRepairs?: number): OrchestratorFacts {
+function factsFrom(run: OrchestratorRun, p: ProjectFacts, now: Date, maxRewrites?: number, maxRepairs?: number, maxParallel?: number): OrchestratorFacts {
   const chapters = expectedChapters({ serviceCode: p.service.serviceCode, additionalData: p.additionalData, chapterCount: p.chapterCount });
   const review = reportReview(
     p.deliverables.map((d) => ({ kind: d.kind, chapter: d.chapter, archived: d.archivedAt != null, changeNote: d.changeNote, versions: d.versions.map((v) => ({ ...v, fileName: v.file.fileName })) })),
@@ -323,6 +323,7 @@ function factsFrom(run: OrchestratorRun, p: ProjectFacts, now: Date, maxRewrites
     chapterGate,
     ...(maxRewrites !== undefined ? { maxRewrites } : {}),
     ...(maxRepairs !== undefined ? { maxRepairs } : {}),
+    ...(maxParallel !== undefined ? { maxParallel } : {}),
   };
 }
 
@@ -406,7 +407,7 @@ function isTransient(error: unknown): boolean {
  * be running already is fine; a refusal needs a person; a dropped connection
  * is simply tried again on the next tick.
  */
-async function startChapter(ctx: Pick<Ctx, "run" | "project" | "depth">, chapter: number): Promise<void> {
+async function startChapter(ctx: Pick<Ctx, "run" | "project" | "depth">, chapter: number): Promise<boolean> {
   const { run, project, depth } = ctx;
   try {
     const extracted = chapter > 1 ? { researchQuestions: run.researchQuestions, hypotheses: run.hypotheses } : {};
@@ -419,21 +420,23 @@ async function startChapter(ctx: Pick<Ctx, "run" | "project" | "depth">, chapter
       // The watchdog carries a chapter on when it is quiet, so a failed hand-over only costs a minute.
       console.warn(`${TAG} ${project.projectId}: Chapter ${chapter} was created but not handed to the runner yet`, error instanceof Error ? error.message : error);
     });
+    return true;
   } catch (error) {
     if (error instanceof GenerationError && (error.code === "ALREADY_RUNNING" || error.code === "ALREADY_EXISTS")) {
       // Someone started or finished it in the meantime: the next tick reads what is there.
       await update(run.id, { status: "GENERATING", currentChapter: chapter });
-      return;
+      return false;
     }
     if (isTransient(error)) {
       console.warn(`${TAG} ${project.projectId}: Chapter ${chapter} could not be started this time; it is tried again`, error instanceof Error ? error.message : error);
       await update(run.id, { status: "QUEUED", currentChapter: chapter }).catch(() => {});
-      return;
+      return false;
     }
     const message = error instanceof Error ? error.message : String(error);
     console.error(`${TAG} ${project.projectId}: Chapter ${chapter} was refused`, error);
     await update(run.id, { status: "NEEDS_ATTENTION", reason: "START_REFUSED", reasonDetail: message.slice(0, 1000), currentChapter: chapter });
     await announceAttention(run.id, project, "START_REFUSED", chapter, message);
+    return false;
   }
 }
 
@@ -648,9 +651,10 @@ async function perform(ctx: Ctx, action: Action): Promise<Outcome> {
     case "NEED_SLOT":
       if (run.status === "STOPPED") return { again: false };
       if (holdsSlot(run.status)) {
-        // Between two chapters the project keeps its slot.
-        await startChapter({ run, project, depth }, action.chapter);
-        return { again: false };
+        // Between two chapters the project keeps its slot. Once one starts, look again: with parallel
+        // writing the next chapter that is free to go starts in the same tick.
+        const started = await startChapter({ run, project, depth }, action.chapter);
+        return { again: started && (facts.maxParallel ?? 1) > 1 };
       }
       if (run.status !== "QUEUED" || run.currentChapter !== action.chapter) {
         await update(run.id, { status: "QUEUED", currentChapter: action.chapter, reason: null, reasonDetail: null });
@@ -790,13 +794,26 @@ async function takeLease(runId: string, now: Date): Promise<Date | null> {
   return got.count === 1 ? until : null;
 }
 
+/**
+ * Chapters one report may write at the same time (2 Dec 2026): the Setting `generation_parallel_chapters`,
+ * 1 to 5, default 3. "1" is the old one-chapter-at-a-time order (the off switch). Every chapter is its own
+ * Claude stream, so this multiplies the calls in flight; the lane slots still count projects, not chapters.
+ */
+export const PARALLEL_CHAPTERS_SETTING = "generation_parallel_chapters";
+export const DEFAULT_PARALLEL_CHAPTERS = 3;
+async function maxParallelSetting(): Promise<number> {
+  const row = await db.setting.findUnique({ where: { key: PARALLEL_CHAPTERS_SETTING }, select: { value: true } }).catch(() => null);
+  const n = Number(row?.value);
+  return row?.value && Number.isInteger(n) ? Math.max(1, Math.min(5, n)) : DEFAULT_PARALLEL_CHAPTERS;
+}
+
 async function processRun(runId: string, depth: number): Promise<string[]> {
   const lease = await takeLease(runId, new Date());
   if (!lease) return [];
   const done: string[] = [];
   let projectStatus: ProjectStatus | null = null;
   let watching = false;
-  const [maxRewrites, maxRepairs] = await Promise.all([maxRewritesSetting(), maxRepairsSetting()]);
+  const [maxRewrites, maxRepairs, maxParallel] = await Promise.all([maxRewritesSetting(), maxRepairsSetting(), maxParallelSetting()]);
   try {
     for (let step = 0; step < STEPS_PER_RUN; step++) {
       const run = await db.orchestratorRun.findUnique({ where: { id: runId } });
@@ -806,7 +823,7 @@ async function processRun(runId: string, depth: number): Promise<string[]> {
       projectStatus = project.status;
       // Taken after the reads: a chapter that finished while they ran must not look later than "now".
       const now = new Date();
-      const facts = factsFrom(run, project, now, maxRewrites, maxRepairs);
+      const facts = factsFrom(run, project, now, maxRewrites, maxRepairs, maxParallel);
       const action = decide(facts);
       watching = action.kind === "WRITING" || action.kind === "KICK" || facts.checkpoints.some((c) => ACTIVE_STATUSES.includes(c.status));
       done.push(action.kind);
@@ -910,8 +927,8 @@ async function startClaimed(claim: { id: string; chapter: number }, depth: numbe
     const project = run ? await db.project.findUnique({ where: { id: run.projectId }, select: PROJECT_FACTS }) : null;
     if (!run || !project) return;
     // The facts may have moved since the run queued: the rules are asked once more before a credit is spent.
-    const [maxRewrites, maxRepairs] = await Promise.all([maxRewritesSetting(), maxRepairsSetting()]);
-    const facts = factsFrom(run, project, now, maxRewrites, maxRepairs);
+    const [maxRewrites, maxRepairs, maxParallel] = await Promise.all([maxRewritesSetting(), maxRepairsSetting(), maxParallelSetting()]);
+    const facts = factsFrom(run, project, now, maxRewrites, maxRepairs, maxParallel);
     const action = decide(facts);
     if (action.kind === "NEED_SLOT") await startChapter({ run, project, depth }, action.chapter);
     else await perform({ run, project, facts, depth, now }, action);

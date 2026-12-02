@@ -87,6 +87,7 @@ export const PAPER_TEXT = {
     "[H2] Title — a major section, the exact planned title, without a number.",
     "[H3] Title — a sub-section, in Title Case, without a letter.",
     "Paragraphs as plain text separated by a blank line. *Asterisks* for italics; every *et al.* in italics.",
+    "Never write that something \"remains one of the…\", \"remains a major/key/significant…\" or \"continues to be a major…\": reviewers read it as machine-written. State the fact with its figure and source.",
     "Equations: [EQ] the equation in plain Unicode (n = N / (1 + N e²)) | n [/EQ], numbered 1, 2, 3 through the whole paper. In the text always write Eq. (1), or Eqs. (2) and (3), with the parentheses: never \"Equation 1\" or \"Eq. 1\". Define every symbol in the sentence after it.",
     "Tables: a line \"Table n: Caption\", then a pipe table with a header row and a |---| row, then \"Source: …\" on the next line when the data came from somewhere other than the study itself. Number tables 1, 2, 3 through the paper.",
     "A figure from the report: the [IMAGE: … | WxH] marker copied exactly on its own line, then \"Figure n: Caption (source)\" on the next line.",
