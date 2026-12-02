@@ -4,6 +4,11 @@
  *
  *   npm run catalogue:sync               dry run: prints the diff, writes nothing
  *   npm run catalogue:sync -- --apply    writes the diff in one transaction
+ *   ... -- --only=PUB[,FYP-FULL]          limits the dry run and the apply to those services
+ *
+ * Use --only whenever one change has been approved: a live price edited on Settings > Services
+ * since the catalogue was written shows up here as a change too, and a full apply would revert it
+ * (2 Dec 2026: applying the PUB ladder alone would also have lowered FYP-FULL and COMBO-PR).
  *
  * What it touches:
  *   - every service named in the catalogue (created if missing, updated if it
@@ -25,6 +30,14 @@ import {
 
 const db = new PrismaClient();
 const APPLY = process.argv.includes("--apply");
+/** --only=PUB,FYP-FULL: the services this run may touch; null = all of them. */
+const ONLY = (() => {
+  const arg = process.argv.find((a) => a.startsWith("--only="));
+  if (!arg) return null;
+  const codes = arg.slice("--only=".length).split(",").map((c) => c.trim().toUpperCase()).filter(Boolean);
+  return codes.length ? new Set(codes) : null;
+})();
+const inScope = (code: string) => !ONLY || ONLY.has(code.toUpperCase());
 
 type ServiceRow = Prisma.ServiceGetPayload<{ include: { variants: true } }>;
 
@@ -120,6 +133,7 @@ async function main() {
     // entries included, so retiring one never reshuffles every service after it.
     .map((target, sortOrder) => ({ target, sortOrder }))
     .filter(({ target }) => !isRetired(target.serviceCode))
+    .filter(({ target }) => inScope(target.serviceCode))
     .map(({ target, sortOrder }) => {
       const row = byCode.get(target.serviceCode) ?? null;
       if (!row) return { target, sortOrder, row, changes: [], reorderOnly: false };
@@ -131,12 +145,16 @@ async function main() {
   const updates = plans.filter((p) => p.row && p.changes.length > 0);
   const reorders = plans.filter((p) => p.reorderOnly);
   const unchanged = plans.filter((p) => p.row && p.changes.length === 0 && !p.reorderOnly);
-  const retires = rows.filter((r) => r.isActive && isRetired(r.serviceCode));
+  const retires = rows.filter((r) => r.isActive && isRetired(r.serviceCode) && inScope(r.serviceCode));
+  if (ONLY) {
+    const unknown = [...ONLY].filter((c) => !SERVICE_CATALOGUE.some((s) => s.serviceCode === c));
+    if (unknown.length) throw new Error(`Not in the catalogue: ${unknown.join(", ")}`);
+  }
   const catalogueCodes = new Set(SERVICE_CATALOGUE.map((s) => s.serviceCode));
-  const untouched = rows.filter((r) => !catalogueCodes.has(r.serviceCode) && !isRetired(r.serviceCode));
+  const untouched = ONLY ? [] : rows.filter((r) => !catalogueCodes.has(r.serviceCode) && !isRetired(r.serviceCode));
 
   const pad = (s: string, n: number) => s.padEnd(n);
-  console.log(`\nEduCraft service catalogue — ${APPLY ? "APPLYING" : "dry run (nothing written)"}\n`);
+  console.log(`\nEduCraft service catalogue — ${APPLY ? "APPLYING" : "dry run (nothing written)"}${ONLY ? ` (only ${[...ONLY].join(", ")})` : ""}\n`);
 
   console.log(`New services (${creates.length})`);
   for (const p of creates) {
