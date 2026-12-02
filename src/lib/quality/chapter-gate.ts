@@ -178,7 +178,12 @@ export function chapterGateStep(f: ChapterGateFact, ctx: { now: Date; maxRewrite
   // built from this chapter) deliberately do not apply to it.
   const canRepair = (c.allRepairable ?? false) && (f.repairsUsed ?? 0) < (ctx.maxRepairs ?? MAX_GATE_REPAIRS);
   if (canRepair && ctx.policy !== "never") return ctx.policy === "now" ? { kind: "repair", lines: c.lines } : { kind: "wait" };
-  const canRewrite = c.rewritable !== false && !f.barred && f.rewritesUsed < ctx.maxRewrites;
+  // A full rewrite only for a fault a repair cannot reach (a missing section, objectives not word for
+  // word, a chapter far short of its plan). When every failure is repairable and the repairs are used
+  // up, the draft goes to the specialist with the fix list: rewriting a whole chapter (₦450-1,000) over
+  // a sentence or two of style is what doubled EC-00033's cost (2 Dec 2026, founder).
+  const structural = !(c.allRepairable ?? false);
+  const canRewrite = structural && c.rewritable !== false && !f.barred && f.rewritesUsed < ctx.maxRewrites;
   if (!canRewrite || ctx.policy === "never") return { kind: "handover", outcome: "failed" };
   return ctx.policy === "now" ? { kind: "rewrite", lines: c.lines } : { kind: "wait" };
 }

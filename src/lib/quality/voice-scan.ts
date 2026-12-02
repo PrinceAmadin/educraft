@@ -134,6 +134,18 @@ const CITED = /\((?:[^()]*?\b(?:19|20)\d{2}[a-z]?)[^()]*\)|\b\p{Lu}[\p{L}'’-]+
 // the Chapters" (its own guide also "Chapters Analysis") and makes it a mandatory section of every
 // law Chapter One, so pointing at the chapters there is the section working, not a cross-reference.
 const OUTLINE_SECTION = /outline|synopsis|chapters?\s+analysis|organi[sz]ation of the|structure of the (?:study|report|project|thesis)|chapter (?:summary|overview)|summary/i;
+// A chapter's own opening and closing sections orient the reader: saying where a point was or will be
+// argued is their job (2 Dec 2026, founder: EC-00033 failed Chapters 2-4 on this alone).
+const OPEN_CLOSE_SECTION = /introduction|conclusions?|concluding|summary|synthesis|linkage to the study/i;
+/**
+ * Sections where pointing at other chapters is the section's job, so neither check (the free scan nor
+ * the AI review) reports a cross-reference or meta-commentary there: the synopsis/outline of the
+ * chapters, and a chapter's introduction and conclusion. One rule for both checks.
+ */
+export function orientingSection(section: string | null | undefined): boolean {
+  const s = section ?? "";
+  return OUTLINE_SECTION.test(s) || OPEN_CLOSE_SECTION.test(s);
+}
 const CROSS_REF = /\b(?:(?:sub-?)?section\s+\d+(?:\.\d+)+|chapter\s+(?:one|two|three|four|five|six|[1-6])\b)/gi;
 /** First person, outside quotation marks: we, our, us, my, and "I" before a verb. */
 const FIRST_PERSON = /\b(?:[Ww]e|[Oo]urs?|us|[Mm]y)\b|\bI (?:am|was|have|had|found|find|believe|think|will|would|shall|feel|observed|conducted|used|designed|chose|noticed|argue|propose|recommend|conclude|developed|collected|interviewed|wish|thank|acknowledge|appreciate|owe|dedicate)\b/;
@@ -231,7 +243,7 @@ export function scanVoice(paragraphs: ProseParagraph[]): VoiceFinding[] {
           break;
         }
         const meta = META_PHRASES.find((m) => m.pattern.test(bare));
-        if (meta) out.push(finding(p, s, "meta", "MAJOR"));
+        if (meta && !OUTLINE_SECTION.test(p.section ?? "")) out.push(finding(p, s, "meta", "MAJOR"));
         if (FIRST_PERSON.test(bare)) out.push(finding(p, s, "first_person", "MAJOR"));
         const lower = bare.toLowerCase();
         const vague = VAGUE_QUALIFIERS.find((v) => lower.includes(v));
@@ -245,7 +257,7 @@ export function scanVoice(paragraphs: ProseParagraph[]): VoiceFinding[] {
       if (/^(?:In addition|Besides)\b/.test(first)) additives.push({ p, s: first });
       // More than one section cross-reference in a paragraph (a chapter's opening and outline paragraphs may point ahead).
       const refs = p.text.match(CROSS_REF) ?? [];
-      if (refs.length > 1 && i > 0 && !OUTLINE_SECTION.test(p.section ?? "")) out.push(finding(p, `${refs.join("; ")} (${refs.length} references in one paragraph)`, "cross_reference", "MAJOR"));
+      if (refs.length > 1 && i > 0 && !orientingSection(p.section)) out.push(finding(p, `${refs.join("; ")} (${refs.length} references in one paragraph)`, "cross_reference", "MAJOR"));
       // Thin: one or two sentences of prose. Not paragraphs: list lead-ins ending in a colon, a numbered or
       // bulleted line ("1. To assess …", "(ii) …", "• …") and a "Term: definition" line (30 Sept 2026).
       const listLike = LIST_ITEM.test(p.text) || TERM_DEFINITION.test(p.text);
@@ -260,6 +272,28 @@ export function scanVoice(paragraphs: ProseParagraph[]): VoiceFinding[] {
     }
   }
   return out;
+}
+
+/**
+ * The one banned construction that can be fixed without judgement: a paragraph opening with
+ * "Moreover," / "Furthermore," / "Additionally," / "What is more,". The word is dropped and the next
+ * word capitalised. Run on each written part before it is saved (2 Dec 2026), so the check never
+ * has to catch it. Headings and markup lines are left alone. Pure.
+ */
+const NEWLINE = String.fromCharCode(10);
+export function fixMechanicalVoice(text: string): { text: string; fixed: number } {
+  let fixed = 0;
+  const out = text
+    .split(/\n/)
+    .map((line) => {
+      if (/^\s*\[/.test(line)) return line;
+      return line.replace(/^(\s*)(?:Moreover|Furthermore|Additionally|What is more),\s+(\p{L})/u, (_m, lead: string, ch: string) => {
+        fixed++;
+        return lead + ch.toUpperCase();
+      });
+    })
+    .join(NEWLINE);
+  return { text: out, fixed };
 }
 
 // ─── The AI pass: tool and checks on what comes back ─────────────────────────
@@ -323,6 +357,11 @@ export function validateAiVoiceFindings(
       dropped++;
       continue;
     }
+    // The scan's own exemptions apply to the review too: a synopsis, introduction or conclusion may point at other chapters.
+    if ((rule === "cross_reference" || rule === "meta") && orientingSection(p.section)) {
+      dropped++;
+      continue;
+    }
     findings.push({
       chapter,
       paragraph: p.index,
@@ -353,7 +392,13 @@ export function mergeVoiceFindings(scan: VoiceFinding[], ai: VoiceFinding[]): Vo
   return out;
 }
 
-/** The one voice check: fails on any MAJOR literal banned construction; every other finding is a WARN for the COO. */
+/**
+ * The one voice check: fails on any MAJOR literal banned construction the FREE SCAN finds; every other
+ * finding is a WARN for the COO. The AI review's findings are always WARNs (2 Dec 2026, founder): the
+ * review flags different sentences on every run, so letting it fail a chapter chased a moving target
+ * through repair after repair and into full rewrites (EC-00033: 19 checks, 6 rewrites). Its findings
+ * still reach the repair call and the COO as points to look at.
+ */
 export function voiceCheck(findings: VoiceFinding[], notes: { chapter: number; readsHuman: boolean | null; note: string | null }[] = []): CheckResult {
   const label: Record<VoiceRule, string> = {
     opener: "Banned opening phrase",
@@ -375,7 +420,7 @@ export function voiceCheck(findings: VoiceFinding[], notes: { chapter: number; r
   const issues: QualityIssue[] = findings.map((f): QualityIssue => {
     const prelim = f.chapter === PRELIM_CHAPTER;
     return {
-      level: !prelim && f.severity === "MAJOR" && LITERAL_RULES.has(f.rule) ? "FAIL" : "WARN",
+      level: !prelim && f.source === "scan" && f.severity === "MAJOR" && LITERAL_RULES.has(f.rule) ? "FAIL" : "WARN",
       message: `${label[f.rule]}${f.section ? ` in ${f.section}` : ""}${f.source === "ai" ? " (voice review)" : ""}.`,
       chapter: prelim ? null : f.chapter,
       paragraph: f.paragraph,

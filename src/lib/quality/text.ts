@@ -23,6 +23,7 @@ export const QUALITY_TEXT = {
     "Use rule \"opener\", \"promotional\", \"transition\", \"meta\", \"cross_reference\" or \"first_person\" only for the banned constructions the anti-AI rules list (reworded versions count), and mark those MAJOR.",
     "Use \"unsupported_claim\" for a technical claim with no citation, \"hollow\" for a correct but empty sentence, \"vague\" for a vague qualifier where a value is available, \"uniform_rhythm\" for paragraphs that all run to the same length and shape; mark these MINOR unless the problem runs through the chapter.",
     "Do not report citation style, headings, tables, figures, equations, spelling or grammar. Do not rewrite the chapter.",
+    "Exemptions (the phrase scan applies the same): a synopsis or outline of the chapters, and a chapter's introduction, summary or conclusion, may name other chapters and say what they do; that is not a cross-reference or meta-commentary. A single mention of another chapter in a paragraph is not a breach either: report cross_reference only where a paragraph points elsewhere instead of explaining its own point.",
   ].join("\n"),
   voiceUser: (p: { title: string; department: string; chapter: number; paragraphs: string; flagged: string }) =>
     [

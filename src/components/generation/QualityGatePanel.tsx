@@ -1,5 +1,6 @@
 "use client";
 
+import { LAYER_TOTALS, PASS_MARK, QUALITY_TOTAL } from "@/lib/quality/score";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -22,10 +23,10 @@ import type { QualityItem } from "@/lib/quality/types";
 import { cn, formatDateTime } from "@/lib/utils";
 
 const LAYERS: { key: "formattingScore" | "structuralScore" | "referenceScore" | "voiceScore"; label: string; total: number }[] = [
-  { key: "formattingScore", label: "Formatting", total: 71 },
-  { key: "structuralScore", label: "Structure", total: 16 },
-  { key: "referenceScore", label: "References", total: 1 },
-  { key: "voiceScore", label: "Voice", total: 1 },
+  { key: "formattingScore", label: "Formatting", total: LAYER_TOTALS.formatting },
+  { key: "structuralScore", label: "Structure", total: LAYER_TOTALS.structural },
+  { key: "referenceScore", label: "References", total: LAYER_TOTALS.reference },
+  { key: "voiceScore", label: "Voice", total: LAYER_TOTALS.voice },
 ];
 
 const SEVERITY: Record<string, { label: string; className: string }> = {
@@ -175,7 +176,7 @@ export function QualityGatePanel({
             {!ran ? "Not checked yet" : report!.passed ? "Passed the quality check" : "Did not pass yet"}
           </h2>
           <p className="max-w-prose text-sm text-muted-foreground">
-            89 checks before QA: formatting, structure, references and voice. {report?.passMark ?? 85} or more with no critical failure sends the report to QA on its own.
+            {QUALITY_TOTAL} checks before QA: formatting, structure, references and voice. {report?.passMark ?? PASS_MARK} or more with no critical failure sends the report to QA on its own.
           </p>
         </div>
         <Button type="button" onClick={() => void run()} disabled={busy !== null} variant={ran ? "outline" : "default"} className="h-12 w-full shrink-0 sm:h-10 sm:w-auto">

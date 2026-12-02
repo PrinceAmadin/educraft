@@ -320,7 +320,9 @@ const replaceOnce = (s: string, a: string | RegExp, b: string) => {
     const r = finish(prepared, chapters, { voice: [{ ...v.findings[0], rule: "hollow", severity: "MAJOR" }] });
     check("AI voice: a MAJOR judgement (not a banned construction) is a WARN", statusOf(r.checks, "VOICE") === "WARN" && r.score.voiceScore === 1);
     const r2 = finish(prepared, chapters, { voice: [{ ...v.findings[0], rule: "opener", severity: "MAJOR" }] });
-    check("AI voice: a reworded banned opener fails", statusOf(r2.checks, "VOICE") === "FAIL");
+    check("AI voice: a reworded banned opener is a WARN (only the free scan fails a chapter, 2 Dec 2026)", statusOf(r2.checks, "VOICE") === "WARN");
+    const r3 = finish(prepared, chapters, { voice: [{ ...v.findings[0], rule: "opener", severity: "MAJOR", source: "scan" }] });
+    check("voice: the same banned opener found by the free scan fails", statusOf(r3.checks, "VOICE") === "FAIL");
   }
   // anti_ai_rules.md ⇄ the phrase tables
   {

@@ -1,3 +1,4 @@
+import { reportReviewSummary } from "@/components/generation/report-review-summary";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { auth } from "@/lib/auth";
@@ -115,7 +116,7 @@ export default async function ProjectDetailPage({
   // reviewed (the quality panel returns those to the specialist instead of re-generating them).
   const reviewChapters = deliverables.filter((d) => d.review && !d.archived && d.chapter != null);
   const reportReview = reviewChapters.length
-    ? { audience: "staff" as const, notApproved: reviewChapters.filter((d) => !approvedVersion(d.versions)).map((d) => d.chapter as number) }
+    ? { audience: "staff" as const, ...reportReviewSummary(reviewChapters) }
     : null;
   const chapterReviewMap = reviewChapters.length
     ? Object.fromEntries(reviewChapters.map((d) => [d.chapter as number, { deliverableId: d.id, reviewed: d.versions.some((v) => !v.aiDraft) }]))

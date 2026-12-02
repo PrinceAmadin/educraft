@@ -89,14 +89,14 @@ const fact = (over: Partial<ChapterGateFact>, checkOver: Partial<NonNullable<Cha
 const ctx = { now: new Date(), maxRewrites: MAX_GATE_REWRITES, policy: "now" as const };
 
 eq("step: a repairable failure is repaired, not rewritten", chapterGateStep(fact({}), ctx), { kind: "repair", lines: ["[VOICE] a banned phrase"] });
-eq("step: repairs exhausted falls to the rewrite", chapterGateStep(fact({ repairsUsed: MAX_GATE_REPAIRS }), ctx).kind, "rewrite");
+eq("step: style repairs exhausted hands the draft over, never a full rewrite (2 Dec 2026)", chapterGateStep(fact({ repairsUsed: MAX_GATE_REPAIRS }), ctx), { kind: "handover", outcome: "failed" });
 eq("step: not all repairable goes straight to the rewrite", chapterGateStep(fact({}, { allRepairable: false }), ctx).kind, "rewrite");
 eq("step: the data-pause bar does NOT block a repair (it edits in place)", chapterGateStep(fact({ barred: "a data request exists" }), ctx).kind, "repair");
 eq("step: barred + unrepairable hands the draft over", chapterGateStep(fact({ barred: "a data request exists" }, { allRepairable: false }), ctx), { kind: "handover", outcome: "failed" });
 eq("step: repairs AND rewrites exhausted hands the draft over", chapterGateStep(fact({ repairsUsed: MAX_GATE_REPAIRS, rewritesUsed: MAX_GATE_REWRITES }), ctx), { kind: "handover", outcome: "failed" });
 eq("step: a held project waits to repair (policy later)", chapterGateStep(fact({}), { ...ctx, policy: "later" }), { kind: "wait" });
 eq("step: a stopped run never repairs — a person decides", chapterGateStep(fact({}), { ...ctx, policy: "never" }), { kind: "handover", outcome: "failed" });
-eq("step: maxRepairs 0 (the Setting) switches repairs off", chapterGateStep(fact({}), { ...ctx, maxRepairs: 0 }).kind, "rewrite");
+eq("step: maxRepairs 0 (the Setting) switches repairs off: a repairable failure is handed over", chapterGateStep(fact({}), { ...ctx, maxRepairs: 0 }).kind, "handover");
 eq("step: a builder failure (rewritable false, not repairable) hands over", chapterGateStep(fact({}, { rewritable: false, allRepairable: false }), ctx), { kind: "handover", outcome: "failed" });
 eq("step: a passed check hands over passed", chapterGateStep(fact({}, { status: "PASSED" }), ctx), { kind: "handover", outcome: "passed" });
 check("step: an old fixture without the new fields behaves as before (no repair)", chapterGateStep({ chapter: 1, outputHash: "h", rewritesUsed: 0, barred: null, check: { status: "FAILED", lockedUntil: null, attempts: 1, rewritable: true, lines: ["[ST11] short"] } }, ctx).kind === "rewrite");

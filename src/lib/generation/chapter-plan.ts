@@ -172,6 +172,13 @@ export const GENERATION_TEXT = {
    * test). The retry used to re-send the identical prompt with no steer, and
    * paid the same failure again often enough to matter.
    */
+  /**
+   * The checker's literal rules, stated exactly as EduCraft's phrase scan applies them (2 Dec 2026,
+   * founder: the writer was given the rule files but not the counting rule, and nearly every failed
+   * chapter check was a paragraph naming two other chapters or sections). Sent with every part.
+   */
+  voiceChecks:
+    "Before you finish, check your text against EduCraft's phrase scan, which fails a chapter for any of these: a paragraph that names other chapters or numbered sections more than once (\"Chapter Three\", \"section 2.3\"), except in an introduction, synopsis, summary or conclusion section; say the point itself instead of pointing to where it is argued. A paragraph opening with Moreover, Furthermore or Additionally. Announcements such as \"This section will discuss\", \"This chapter aims to\" or \"The following section will\". Stock openers such as \"It is important to note that\", \"It should be noted that\", \"In today's\", \"With the advent of\". Promotional words: groundbreaking, cutting-edge, game-changing, pivotal role, transformative, state-of-the-art. First person (we, our, us, my).",
   writeNow:
     "Your previous reply to this exact instruction spent its tokens without writing the sections. Begin the text itself at once — the first line of your reply is the heading named above — and keep any deliberation brief.",
   partInstruction: (p: { chapter: number; part: number; parts: number; lines: string[]; firstHeading: string; stopAt: string; continuing: boolean; last: boolean; notes?: boolean; nudge?: boolean }) =>
@@ -186,6 +193,7 @@ export const GENERATION_TEXT = {
         ? `This is the last part of the chapter. Stop when ${p.stopAt} is complete, then add the [AGENT REPORT] if the chapter instructions ask for an end-of-chapter report.`
         : `Stop when ${p.stopAt} is complete. Do not begin anything later in the plan, and do not add a closing summary or transition that the plan does not have.`,
       ...(p.notes ? [GENERATION_TEXT.partNotes(p.continuing)] : []),
+      GENERATION_TEXT.voiceChecks,
       ...(p.nudge ? [GENERATION_TEXT.writeNow] : []),
       REPLY_WITH_TEXT,
       "Follow every instruction above, and the output format in the brief.",

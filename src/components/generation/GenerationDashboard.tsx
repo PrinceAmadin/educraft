@@ -14,6 +14,7 @@ import { PauseBanner } from "./PauseBanner";
 import { ProgressBar } from "./ProgressBar";
 import { QueueCard } from "./QueueCard";
 import { ReportDownload, type ReportReviewSummary } from "./ReportDownload";
+import { ReportTimer } from "./ReportTimer";
 
 type Connection = "connecting" | "live" | "reconnecting" | "offline";
 
@@ -182,6 +183,14 @@ export function GenerationDashboard({
 
   const overall = overallPercent(chapters);
   const done = chapters.filter((c) => c.status === "complete").length;
+  // A chapter finishing moves the report timer: fetch the server's timestamps again.
+  const doneRef = React.useRef(done);
+  React.useEffect(() => {
+    if (doneRef.current !== done) {
+      doneRef.current = done;
+      refreshSoon();
+    }
+  }, [done, refreshSoon]);
 
   return (
     <section className="space-y-6" aria-labelledby="generation-heading" data-generation-dashboard>
@@ -211,6 +220,7 @@ export function GenerationDashboard({
           <ProgressBar value={overall} label="Whole report progress" />
           <span className="w-10 shrink-0 text-right font-mono text-sm tabular-nums text-foreground">{overall}%</span>
         </div>
+        <ReportTimer key={`${done}-${initial.timing.chapters.length}`} input={initial.timing} />
         {downloadUrl ? <ReportDownload href={downloadUrl} ready={chapters.length > 0 && done === chapters.length} total={chapters.length} review={review} /> : null}
       </div>
 

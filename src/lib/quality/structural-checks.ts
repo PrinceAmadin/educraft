@@ -385,8 +385,11 @@ export function runStructuralChecks(input: StructuralInput): CheckResult[] {
       const words = countWords(c.text);
       const ratio = words / c.plan.targetWords;
       if (ratio < 1 - BALANCE_TOLERANCE || ratio > 1 + BALANCE_TOLERANCE) {
-        // The plan is the generator's own target: a person's upload is told, not held to it.
-        issues.push({ level: input.scope?.subject === "UPLOAD" ? "WARN" : "FAIL", message: `Chapter ${WORDS[c.number]} has ${words.toLocaleString("en-US")} words against a plan of ${c.plan.targetWords.toLocaleString("en-US")} (${Math.round(ratio * 100)}%).`, chapter: c.number, fix: ratio < 1 ? "Develop the thin sections to the planned length." : "Cut repetition and padding back to the planned length." });
+        // The plan is the generator's own target: a person's upload is told, not held to it. Writing
+        // MORE than planned is a WARN too (2 Dec 2026, founder): a long chapter is not a defect a
+        // supervisor penalises, and EC-00033's Chapter Two was rewritten twice for running to 150%.
+        // Only a chapter well short of its plan fails.
+        issues.push({ level: input.scope?.subject === "UPLOAD" || ratio > 1 ? "WARN" : "FAIL", message: `Chapter ${WORDS[c.number]} has ${words.toLocaleString("en-US")} words against a plan of ${c.plan.targetWords.toLocaleString("en-US")} (${Math.round(ratio * 100)}%).`, chapter: c.number, fix: ratio < 1 ? "Develop the thin sections to the planned length." : "Cut repetition and padding back to the planned length." });
       }
     }
     if (input.template === "B") {

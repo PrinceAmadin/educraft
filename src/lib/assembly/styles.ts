@@ -50,7 +50,16 @@ export const STYLE = {
   pageNumber: { id: "PageNumber", name: "Page Number Footer" },
   equation: { id: "EquationLine", name: "Equation" },
   prelimText: { id: "PrelimCentred", name: "Preliminary Centred" },
+  /**
+   * The abstract's body: single spaced, justified. NALT ("the one-page un-paragraphed abstract must be the
+   * same font with the body of the essay but in single line spacing") and the professor-corrected law
+   * benchmark both set it at 1.0; the founder asked for it on every report (2 Dec 2026). S1 exempts it.
+   */
+  abstractText: { id: "AbstractText", name: "Abstract Text" },
 } as const;
+
+/** Styles allowed a line spacing other than the document's (the formatting rule S1 skips them). */
+export const SINGLE_SPACED_STYLE_IDS: ReadonlySet<string> = new Set(["AbstractText"]);
 
 const run = { font: FONT, size: SIZE, sizeComplexScript: SIZE, color: BLACK } as const;
 
@@ -225,6 +234,14 @@ export function reportStyles(opts: { footnotes?: boolean; profile?: FormatProfil
         basedOn: "Normal",
         run: { ...run },
         paragraph: { alignment: AlignmentType.CENTER, spacing: DOUBLE, keepLines: true },
+      },
+      {
+        id: STYLE.abstractText.id,
+        name: STYLE.abstractText.name,
+        basedOn: "Normal",
+        next: STYLE.abstractText.id,
+        run: { ...run },
+        paragraph: { alignment: AlignmentType.JUSTIFIED, spacing: SINGLE, indent: { left: 0, firstLine: 0 } },
       },
       {
         id: STYLE.prelimText.id,

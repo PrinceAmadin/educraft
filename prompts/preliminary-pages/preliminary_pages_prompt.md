@@ -195,17 +195,16 @@ Express gratitude to God (use the phrasing "the Almighty God" — this is cultur
 **Paragraph 2 — Supervisor and academic staff:**
 Express genuine, specific gratitude to the supervisor by name and title. If `ACKNOWLEDGMENT_NOTE` contains names of other lecturers or academic staff provided by the client, include them here. Do not fabricate names not in the data.
 
-Example phrasing: *"The researcher wishes to express profound gratitude to {supervisor_title} {supervisor_name} for the patient guidance, constructive criticism, and scholarly direction provided throughout the course of this project."*
+Example phrasing: *"I wish to express my profound gratitude to {supervisor_title} {supervisor_name} for the patient guidance, constructive criticism, and scholarly direction provided throughout the course of this project."*
 
 **Paragraph 3 — Family and friends:**
 Express gratitude to family, referencing the parent reference by name. If `ACKNOWLEDGMENT_NOTE` includes friends or colleagues, include them.
 
-Example phrasing: *"Special appreciation goes to {parent_reference}, whose love, prayers, and financial support sustained the researcher through every stage of this programme."*
+Example phrasing: *"Special appreciation goes to {parent_reference}, whose love, prayers, and financial support sustained me through every stage of this programme."*
 
 **Rules for Acknowledgement:**
-- Write in THIRD PERSON ("the researcher wishes to express..." NOT "I wish to express...")
+- Write in the FIRST PERSON, in the student's own voice ("I wish to express my gratitude..." NOT "The researcher wishes to express..."). The acknowledgement is the student thanking people personally; never call the student "the researcher" or "the author" here. Use "we" and "our" only when the ACKNOWLEDGMENT_NOTE shows the project was done jointly by a group of students.
 - Do not fabricate the names of lecturers, friends, or family members not provided
-- Do not use first-person singular at any point
 - Length: 150–200 words maximum
 
 ---
@@ -347,9 +346,9 @@ Before returning your output, verify:
 
 - [ ] Abstract is between 250–300 words (count them)
 - [ ] Abstract contains no citations or references
-- [ ] Declaration is in first person (the one exception to the third-person rule)
+- [ ] Declaration is in first person, as is the Acknowledgement; the Abstract is in the third person
 - [ ] Certification has two signature blocks (Supervisor + HOD)
-- [ ] Acknowledgement is in third person ("the researcher")
+- [ ] Acknowledgement is in the first person ("I", or "we" for joint work), never "the researcher"
 - [ ] No hyphenation anywhere
 - [ ] No fabricated names (only names from the project context data)
 - [ ] All headings use Title Case then ALL CAPS as appropriate per page

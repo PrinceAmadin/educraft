@@ -25,6 +25,7 @@
  * The output stays internal: nothing here reaches a client. The finished
  * report becomes a normal document version at assembly (D7).
  */
+import { fixMechanicalVoice } from "@/lib/quality/voice-scan";
 import { Prisma, type GenerationCheckpoint, type GenerationStatus } from "@prisma/client";
 import { db } from "@/lib/db";
 import { costUsd, getUsdToNairaRate } from "@/lib/ai-usage-log";
@@ -629,7 +630,8 @@ async function writePart(cp: GenerationCheckpoint, ctx: StepContext): Promise<{ 
 
   if (result.stopReason === "max_tokens") throw new GenerationError(`Part ${k + 1} was cut off at the length limit.`);
   const { body, report } = splitAgentReport(result.text);
-  const text = cleanPartText(body, chapter, { first: k === 0 });
+  // The banned transition openers are dropped here, free, so the chapter check never fails on them.
+  const text = fixMechanicalVoice(cleanPartText(body, chapter, { first: k === 0 })).text;
   const problem = nonAnswerReason(text, { firstHeading: headingNumbers[0], targetWords: part.targetWords });
   if (problem) {
     // Keep what came back for inspection; it is never appended to the chapter.

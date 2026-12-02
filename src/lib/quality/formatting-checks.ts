@@ -29,7 +29,7 @@ import {
   titleCase,
 } from "@/lib/assembly/text-rules";
 import { headingProfileFor, type HeadingCase } from "@/lib/law/nalt";
-import { FOOTNOTE_SIZE } from "@/lib/assembly/styles";
+import { FOOTNOTE_SIZE, SINGLE_SPACED_STYLE_IDS } from "@/lib/assembly/styles";
 import {
   result,
   shortQuote,
@@ -744,6 +744,7 @@ export function runFormattingChecks(
         );
     }
     for (const id of usedStyles) {
+      if (SINGLE_SPACED_STYLE_IDS.has(id)) continue; // the abstract: single spaced by rule (NALT, 2 Dec 2026)
       const s = spacingOf(styleBlock(styles, id));
       if (s && /w:line=/.test(s) && num(s, "line") !== LINE)
         issues.push(

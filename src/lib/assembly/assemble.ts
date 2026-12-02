@@ -1072,9 +1072,10 @@ function preliminaryChildren(input: AssemblyInput, ctx: Ctx, counts: { tables: n
   const ackParagraphs = ackText
     ? paragraphsFrom(ackText, ctx)
     : [new Paragraph({ children: [plain(PRELIM_TEXT.acknowledgementPlaceholder)] })];
+  // The abstract is single spaced (NALT, the law benchmark, the founder): its own style, which S1 allows.
   const abstractParagraphs = abstractText
-    ? paragraphsFrom(abstractText, ctx)
-    : [new Paragraph({ children: [plain(PRELIM_TEXT.abstractPlaceholder)] })];
+    ? paragraphsFrom(abstractText, ctx, STYLE.abstractText.id)
+    : [new Paragraph({ style: STYLE.abstractText.id, children: [plain(PRELIM_TEXT.abstractPlaceholder)] })];
 
   const out: (Paragraph | Table | TableOfContents)[] = [
     ...titlePage(input, degree, matric, supervisor),
@@ -1160,10 +1161,11 @@ function naltSourceLists(ctx: Ctx): (Paragraph | Table)[] {
 }
 
 /** D10: prose paragraphs from a Claude-written body. Preserves blank-line breaks. */
-function paragraphsFrom(body: string, ctx: Ctx): Paragraph[] {
+function paragraphsFrom(body: string, ctx: Ctx, style?: string): Paragraph[] {
   const parts = body.split(/\n\s*\n+/).map((p) => p.trim()).filter(Boolean);
-  if (parts.length === 0) return [new Paragraph({ children: [plain("")] })];
-  return parts.map((p) => new Paragraph({ children: runsFor(p, ctx, { prose: true }) }));
+  const s = style ? { style } : {};
+  if (parts.length === 0) return [new Paragraph({ ...s, children: [plain("")] })];
+  return parts.map((p) => new Paragraph({ ...s, children: runsFor(p, ctx, { prose: true }) }));
 }
 
 /** D10: two-column list of abbreviations, alphabetical, no header row (matches the founder's template). */

@@ -1,3 +1,4 @@
+import { reportReviewSummary } from "@/components/generation/report-review-summary";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -139,7 +140,7 @@ export default async function WorkerAssignmentPage({
   // The complete report opens for the specialist once every chapter has an approved version.
   const reviewChapters = listed.filter((d) => d.review && d.chapter != null);
   const reportReview = reviewChapters.length
-    ? { audience: "specialist" as const, notApproved: reviewChapters.filter((d) => !approvedVersion(d.versions)).map((d) => d.chapter as number) }
+    ? { audience: "specialist" as const, ...reportReviewSummary(reviewChapters) }
     : null;
 
   return (

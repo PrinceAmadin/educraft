@@ -13,6 +13,7 @@
 import JSZip from "jszip";
 
 import { FYP_PROFILE, type FormatProfile } from "./format-profile";
+import { prefillTocFields } from "./toc-prefill";
 
 /**
  * The default paragraph style for a format: the font, size, spacing and justification its body text
@@ -72,14 +73,52 @@ export function withDefaultParagraphStyle(styles: string, p: FormatProfile = FYP
   return styles.slice(0, at) + defaultParagraphStyleXml(p) + styles.slice(at);
 }
 
-/** Packed .docx bytes with the default paragraph style in place. */
+/** A style's own line spacing from styles.xml (following basedOn), else the default paragraph style's. */
+export function styleLineReader(styles: string, fallback: number): (styleId: string | null) => number {
+  const block = (id: string) => {
+    const at = styles.indexOf(`w:styleId="${id.replace(/[^\w-]/g, "")}"`);
+    if (at === -1) return null;
+    const end = styles.indexOf("</w:style>", at);
+    return styles.slice(at, end === -1 ? undefined : end);
+  };
+  const cache = new Map<string, number>();
+  const lineFor = (id: string, depth = 0): number => {
+    if (cache.has(id)) return cache.get(id)!;
+    const b = block(id);
+    const own = b ? /<w:spacing[^>]*w:line="(\d+)"/.exec(b)?.[1] : undefined;
+    const parent = b ? /<w:basedOn w:val="([^"]+)"/.exec(b)?.[1] : undefined;
+    const v = own ? Number(own) : parent && depth < 6 ? lineFor(parent, depth + 1) : fallback;
+    cache.set(id, v);
+    return v;
+  };
+  return (id) => (id ? lineFor(id) : fallback);
+}
+
+/**
+ * Packed .docx bytes with the default paragraph style in place and every empty TOC field given
+ * estimated entries (toc-prefill.ts), so the contents page is never blank before fields update.
+ */
 export async function finalizeDocx(buffer: Buffer | Uint8Array, p: FormatProfile = FYP_PROFILE): Promise<Buffer> {
   const zip = await JSZip.loadAsync(buffer);
   const file = zip.file("word/styles.xml");
   if (!file) return Buffer.from(buffer);
   const styles = await file.async("string");
   const fixed = withDefaultParagraphStyle(styles, p);
-  if (fixed === styles) return Buffer.from(buffer);
-  zip.file("word/styles.xml", fixed);
+  let changed = fixed !== styles;
+  if (changed) zip.file("word/styles.xml", fixed);
+  const docFile = zip.file("word/document.xml");
+  if (docFile) {
+    const doc = await docFile.async("string");
+    const filled = prefillTocFields(doc, {
+      styleLine: styleLineReader(fixed, p.spacing.line),
+      headingStyles: { Heading1: 1, Heading2: 2, Heading3: 3 },
+      captions: { table: "TableCaption", figure: "FigureCaption" },
+    });
+    if (filled !== doc) {
+      zip.file("word/document.xml", filled);
+      changed = true;
+    }
+  }
+  if (!changed) return Buffer.from(buffer);
   return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
 }

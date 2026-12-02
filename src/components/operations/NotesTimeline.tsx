@@ -9,7 +9,12 @@ import { StatusBadge } from "@/components/projects/StatusBadge";
 import { cn, formatDateTime } from "@/lib/utils";
 import type { TimelineEntry } from "@/lib/services/operations/project-ops";
 
-const INITIAL = 12;
+/**
+ * The newest few only: the timeline sits in the overview's narrow right column, and twelve long
+ * entries made that column far taller than the other two, leaving a long empty space beside it
+ * (2 Dec 2026, founder). "Show all" opens the rest in a scrolling list of its own height.
+ */
+const INITIAL = 4;
 
 /** The COO's notes and every status change on one clock, newest first, with a place to add a note. */
 export function NotesTimeline({ code, entries }: { code: string; entries: TimelineEntry[] }) {
@@ -74,7 +79,7 @@ export function NotesTimeline({ code, entries }: { code: string; entries: Timeli
       {entries.length === 0 ? (
         <p className="rounded-2xl bg-zone px-4 py-6 text-center text-[13px] text-muted-foreground">Nothing recorded yet.</p>
       ) : (
-        <ol className="relative space-y-4 pl-5">
+        <ol className={cn("relative space-y-4 pl-5", showAll && "max-h-[28rem] overflow-y-auto pr-2")}>
           <span className="absolute bottom-2 left-[5px] top-2 w-px bg-border" aria-hidden />
           {visible.map((e) => (
             <li key={e.id} className="relative">
@@ -89,7 +94,7 @@ export function NotesTimeline({ code, entries }: { code: string; entries: Timeli
                   {e.body && e.body !== e.title ? <span className="text-foreground">{e.body}</span> : null}
                 </p>
               ) : (
-                <p className="mt-0.5 whitespace-pre-wrap text-sm text-foreground">
+                <p className={cn("mt-0.5 whitespace-pre-wrap text-sm text-foreground", !showAll && "line-clamp-4")}>
                   {e.noteKind && e.noteKind !== "NOTE" ? <span className="meta-label mr-1.5">{e.title}</span> : null}
                   {e.body}
                 </p>

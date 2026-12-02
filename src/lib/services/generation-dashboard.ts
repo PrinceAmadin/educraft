@@ -5,6 +5,8 @@
  * first, server-rendered state.
  */
 
+import { reportTimingInput } from "./report-timing";
+import type { TimingInput } from "@/lib/generation/report-timing";
 import type { GenerationStatus } from "@prisma/client";
 import { db } from "@/lib/db";
 import { expectedChapters } from "@/lib/deliverables";
@@ -169,6 +171,8 @@ export interface GenerationDashboardState {
   queue: QueueState;
   /** D9: where the report's run stands (Start, the queue, a pause, the quality check). */
   run: RunView | null;
+  /** The timestamps the report timer reads (how long HQ took, per chapter). */
+  timing: TimingInput;
 }
 
 /**
@@ -179,11 +183,12 @@ export interface GenerationDashboardState {
 export async function generationDashboardFor(projectId: string, audience: "admin" | "worker" = "admin"): Promise<GenerationDashboardState | null> {
   const ctx = await generationContext(projectId);
   if (!ctx) return null;
-  const [runs, pauses, dataset, runView] = await Promise.all([
+  const [runs, pauses, dataset, runView, timing] = await Promise.all([
     listGenerationSnapshots(projectId),
     listPauseSnapshots(projectId),
     ctx.mode === 5 ? db.projectFile.count({ where: { projectId, category: "secondary_data", deletedAt: null } }) : Promise.resolve(0),
     getRunView(projectId),
+    reportTimingInput(projectId),
   ]);
   const active = pauses.find(isPauseActive) ?? null;
   const words = await completedWords(runs);
@@ -195,6 +200,7 @@ export async function generationDashboardFor(projectId: string, audience: "admin
     pause: active ? pauseView(active) : null,
     queue: await queueStateFor(projectId, phase),
     run: runView && audience === "worker" ? runViewForWorker(runView) : runView,
+    timing: { ...timing, expected: ctx.chapters.length },
   };
 }
 

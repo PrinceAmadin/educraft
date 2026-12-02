@@ -81,7 +81,7 @@ export const LOADER_TEXT = {
   abstractBand: (band: AbstractBand) =>
     `Aim for ${String(Math.round((band.targetLo + band.targetHi) / 2))} words. Anything under ${String(band.min)} or over ${String(band.max)} is rejected and the run is asked again. Do not include citations, abbreviations without a first expansion, bullet points, or the phrases 'In conclusion' or 'To summarise'. Third person, past tense throughout. Write it as one un-paragraphed block. This replaces the word count the ABSTRACT section above states.`,
   ackBand:
-    "Aim for 200 words. 150–250 is acceptable. Third person only ('The researcher wishes to express …'), never 'I' or 'we'. Do not name anyone the context does not already give.",
+    "Aim for 200 words. 150–250 is acceptable. First person, in the student's own voice ('I wish to express my gratitude …'), never 'the researcher' or 'the author'; 'we' and 'our' only when the acknowledgement note shows joint work by a group. Do not name anyone the context does not already give.",
 } as const;
 
 /** All tokens the founder's prompt template understands. Any {TOKEN} outside this set throws. */
