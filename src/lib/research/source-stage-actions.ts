@@ -23,6 +23,7 @@ import { ModeDecisionError, ModeLockedError, ModeNotApprovedError, ModeStateErro
 import { writeProjectNote } from "@/lib/services/operations/project-ops";
 import type { Actor } from "@/lib/services/operations/actor";
 import { readPoints } from "./source-points";
+import { vetCasesForPoint, type CaseToVet } from "./case-vetting";
 import { placeholderFor, sourceKindForDepartment } from "./source-policy";
 import { ACTIVE_STAGE_STATUSES, SOURCE_STAGE_SUBSYSTEM, resumeStatusFor } from "./source-stage";
 import { MAX_STAGE_FAILURES, scheduleSourceStage } from "./source-stage-runner";
@@ -371,6 +372,67 @@ export async function addManualSource(idOrCode: string, input: ManualSourceInput
     });
     await writeProjectNote(tx, project.id, { kind: "MODE", actor, content: `${b.sourceKind === "CASE" ? "Case" : "Source"} added by hand for point ${point.index + 1}: ${clean(input.title)}.` });
   }, TX);
+}
+
+/**
+ * "Check the cases" (2 Dec 2026): HQ judges the cases a search found, point by point (case-vetting.ts), and
+ * ticks or unticks each with its reason. By default only cases not yet checked; `all` checks every found case
+ * again and its verdict replaces the tick. Cases the client cited or the COO added are never touched. Three
+ * points at a time; a point whose check fails keeps its ticks and says so. Returns what it did.
+ */
+export async function vetBriefCases(idOrCode: string, actor: Actor, opts: { all?: boolean } = {}): Promise<{ checked: number; kept: number; failedPoints: number }> {
+  const project = await projectFor(idOrCode);
+  const b = await db.$transaction(async (tx) => {
+    await lockProjectRow(tx, project.id);
+    await assertBriefEditable(tx, project.id);
+    return tx.projectBrief.findUnique({
+      where: { projectId: project.id },
+      select: { id: true, status: true, sourceKind: true, points: true, objectives: true, department: true, project: { select: { projectTitle: true, researchMode: { select: { department: true } } } } },
+    });
+  }, TX);
+  if (!b || b.status !== "READY" || b.sourceKind !== "CASE") throw new ModeStateError("Cases can be checked once the case search has finished, on Law projects.");
+  const rows = await db.projectSource.findMany({
+    where: { briefId: b.id, kind: "CASE", origin: { in: ["WEB", "SUPREME_COURT"] }, addedById: null, ...(opts.all ? {} : { vettedAt: null }) },
+    select: { id: true, pointIndex: true, title: true, court: true, decidedOn: true, citation: true, sourceUrl: true, relevance: true, confirmed: true },
+  });
+  const points = readPoints(b.points);
+  const ctx = {
+    topic: b.project.projectTitle ?? "",
+    department: b.project.researchMode?.department ?? b.department ?? "",
+    objectives: b.objectives,
+  };
+  const byPoint = new Map<number, typeof rows>();
+  for (const r of rows) byPoint.set(r.pointIndex, [...(byPoint.get(r.pointIndex) ?? []), r]);
+  let checked = 0;
+  let kept = 0;
+  let failedPoints = 0;
+  const queue = [...byPoint.entries()];
+  const worker = async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      const [pointIndex, list] = next;
+      const point = points.find((p) => p.index === pointIndex);
+      if (!point) continue;
+      const cases: CaseToVet[] = list.map((r) => ({ key: r.id, caseName: r.title, court: r.court, year: r.decidedOn, citation: r.citation, sourceUrl: r.sourceUrl, supports: r.relevance, confirmed: r.confirmed }));
+      try {
+        const verdicts = await vetCasesForPoint(ctx, point.text, cases, { projectId: project.id, subsystem: SOURCE_STAGE_SUBSYSTEM, step: "vet_cases" });
+        for (const [id, v] of verdicts) {
+          await db.projectSource.update({ where: { id }, data: { selected: v.keep, vetVerdict: v.keep ? "KEEP" : "DROP", vetReason: v.reason, vettedAt: new Date() } });
+          checked++;
+          if (v.keep) kept++;
+        }
+      } catch (error) {
+        failedPoints++;
+        console.warn("[source stage] a point's cases could not be checked", project.projectId, pointIndex, error instanceof Error ? error.message : error);
+      }
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  await writeProjectNote(db, project.id, {
+    kind: "MODE",
+    actor,
+    content: `HQ checked ${checked} case${checked === 1 ? "" : "s"}: ${kept} kept, ${checked - kept} dropped${failedPoints ? `; ${failedPoints} point${failedPoints === 1 ? "" : "s"} could not be checked` : ""}.`,
+  }).catch(() => undefined);
+  return { checked, kept, failedPoints };
 }
 
 /** Removes a source the COO added by hand (found ones are unticked instead). */

@@ -21,6 +21,7 @@
  * research poll and a mode change never do.
  */
 
+import { VET_NOT_RUN, caseToVet, vetCasesForPoint, type CaseVerdict } from "./case-vetting";
 import crypto from "crypto";
 import { Prisma, type SourceOrigin, type SourceStageStatus } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -105,7 +106,8 @@ export function stepEstimateMs(status: SourceStageStatus, kind: "CASE" | "ARCHIV
       return 45_000;
     case "SEARCHING":
       // A web search call is capped at 100 s; catalogue rounds wait 1 s between calls to one host.
-      if (kind === "CASE") return cursor % 2 === 0 ? 105_000 : 60_000;
+      // The confirm step also reads each case's page and asks Claude whether it supports the point (case-vetting.ts).
+      if (kind === "CASE") return cursor % 2 === 0 ? 105_000 : 150_000;
       return cursor % 2 === 0 ? 70_000 : 45_000;
     default:
       return 0;
@@ -393,6 +395,18 @@ async function confirmPoint(brief: StageBrief, points: StoredPoint[], point: Sto
     }
     found.push({ c, judgment });
   }
+  // HQ checks each case itself: its page read, then one judgment on whether it supports the point. A failed
+  // check never loses the cases: they are stored unticked with the reason, and "Check the cases" runs it again.
+  let verdicts: Map<string, CaseVerdict> | null = null;
+  let vetFailure: string | null = null;
+  if (found.length) {
+    try {
+      verdicts = await vetCasesForPoint(sourceContext(brief), point.text, found.map((x, i) => caseToVet(String(i + 1), x.c, x.judgment)), usage(brief, "vet_cases"));
+    } catch (error) {
+      vetFailure = error instanceof Error ? error.message : String(error);
+      console.warn("[source stage] the cases could not be checked automatically", brief.id, point.index, vetFailure);
+    }
+  }
   point.outcome = cases.length ? "FOUND" : "NONE";
   if (!cases.length) point.note = "No Nigerian case found after two searches.";
   delete point.pendingCases;
@@ -410,7 +424,8 @@ async function confirmPoint(brief: StageBrief, points: StoredPoint[], point: Sto
     });
     if (res.count === 0) return { moved: false, created: [] as { id: string; pdfUrl: string | null }[] };
     const rows: { id: string; pdfUrl: string | null }[] = [];
-    for (const { c, judgment } of found) {
+    for (const [i, { c, judgment }] of found.entries()) {
+      const verdict = verdicts?.get(String(i + 1)) ?? null;
       const row = await tx.projectSource.create({
         data: {
           projectId: brief.projectId,
@@ -427,8 +442,11 @@ async function confirmPoint(brief: StageBrief, points: StoredPoint[], point: Sto
           officialUrl: judgment?.pdfUrl ?? null,
           relevance: c.supports || null,
           confirmed: Boolean(judgment),
-          // Confirmed cases are ticked; the COO judges the others from their source page.
-          selected: Boolean(judgment),
+          // HQ's verdict ticks it; without one (the check failed), a confirmed case is ticked and the rest wait.
+          selected: verdict ? verdict.keep : Boolean(judgment),
+          vetVerdict: verdict ? (verdict.keep ? "KEEP" : "DROP") : null,
+          vetReason: verdict?.reason ?? (vetFailure ? VET_NOT_RUN : null),
+          vettedAt: verdict ? new Date() : null,
         },
         select: { id: true },
       });

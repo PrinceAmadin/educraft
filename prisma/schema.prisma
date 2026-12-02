@@ -1918,6 +1918,11 @@ model ProjectSource {
   /// Matched in the Supreme Court's own record.
   confirmed   Boolean      @default(false)
   selected    Boolean      @default(false)
+  /// HQ's own check of a found case (2 Dec 2026, case-vetting.ts): KEEP or DROP, the plain reason, and when.
+  /// It sets `selected` once; a person can still change the tick.
+  vetVerdict  String?
+  vetReason   String?
+  vettedAt    DateTime?
   /// The judgment PDF copied into the private Blob store.
   pdfPath     String?      @unique
   addedById   String?

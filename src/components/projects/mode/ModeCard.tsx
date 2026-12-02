@@ -143,7 +143,7 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
   const confirm = useConfirm();
   const [card, setCard] = React.useState(initial);
   const [form, setForm] = React.useState<Form>(() => formFrom(initial));
-  const [busy, setBusy] = React.useState<"approve" | "save" | "reopen" | BriefAction | MaterialAction | "add" | "remove" | null>(null);
+  const [busy, setBusy] = React.useState<"approve" | "save" | "reopen" | BriefAction | MaterialAction | "add" | "remove" | "vet" | null>(null);
   const [problems, setProblems] = React.useState<string[]>([]);
   const [message, setMessage] = React.useState<string | null>(null);
   // "Drafting… about a minute" says a run has started; it goes once the poll sees the run finish.
@@ -283,7 +283,7 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
     path: string,
     method: "POST" | "DELETE",
     body: unknown,
-    kind: BriefAction | MaterialAction | "add" | "remove",
+    kind: BriefAction | MaterialAction | "add" | "remove" | "vet",
     done: string,
     opts: { saveFirst?: boolean } = {},
   ) {
@@ -306,7 +306,7 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
       const next = data as ModeCardData;
       setCard(next);
       // Take the server's ticks for a new or removed source; after a check, keep what is typed (it was just saved).
-      if (kind === "add" || kind === "remove") setForm((f) => ({ ...f, selected: briefForm(next).selected }));
+      if (kind === "add" || kind === "remove" || kind === "vet") setForm((f) => ({ ...f, selected: briefForm(next).selected }));
       else if (kind !== "check_objectives" && kind !== "suggest_aim" && kind !== "add_aim") setForm((f) => withSuggestion({ ...f, ...briefForm(next) }, next));
       if (kind === "suggest_aim") setLockedAim(next.brief?.draftedAim ?? "");
       // A saved aim on a locked card becomes the card's aim, so the check below compares against it.
@@ -701,6 +701,7 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
             busy={busy}
             onAdd={addSource}
             onRemove={(id) => void briefCall(`mode/sources/${id}`, "DELETE", null, "remove", "Removed.")}
+            onVet={(all) => void briefCall("mode/sources/vet", "POST", { all }, "vet", "Checked. HQ has ticked the cases that support each point.")}
           />
         ) : null}
 

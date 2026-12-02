@@ -22,6 +22,7 @@ import {
   type StoredObjectivesCheck,
 } from "../src/lib/generation/objectives-check-rules";
 import { formatPrimarySource } from "../src/lib/generation/prompt-loader";
+import { excerptFor, pageText, verdictsFrom, vetUser, type CaseToVet, type PageReading } from "../src/lib/research/case-vetting";
 import { cleanArchivePlan, judgeUserPrompt, readJudgement } from "../src/lib/research/archive-fetcher";
 import { cleanPoints, vetRecordedCases } from "../src/lib/research/legal-source-fetcher";
 import {
@@ -400,8 +401,8 @@ const row = (over: Partial<BriefCardRow>): BriefCardRow => ({
   searchedAt: new Date(now - 60_000),
   updatedAt: new Date(now - 60_000),
   sources: [
-    { id: "s1", kind: "CASE", origin: "SUPREME_COURT", pointIndex: 0, title: "X v. State", court: "Supreme Court of Nigeria", decidedOn: "2012-03-02", citation: "(2012) LPELR-1", suitNumber: "SC/1/2010", holder: null, reference: null, recordType: null, sourceUrl: "https://guardian.ng/a", officialUrl: "https://scnwebsites3.s3.af-south-1.amazonaws.com/judgements/original/x.pdf", relevance: "decides A", confirmed: true, selected: true, pdfPath: "projects/p/source/s1/aaa.pdf", addedById: null },
-    { id: "s2", kind: "CASE", origin: "WEB", pointIndex: 0, title: "Y v. FRN", court: "Court of Appeal", decidedOn: "2020", citation: null, suitNumber: null, holder: null, reference: null, recordType: null, sourceUrl: "https://www.lawcarenigeria.com/y", officialUrl: null, relevance: "supports A", confirmed: false, selected: false, pdfPath: null, addedById: null },
+    { id: "s1", kind: "CASE", origin: "SUPREME_COURT", pointIndex: 0, title: "X v. State", court: "Supreme Court of Nigeria", decidedOn: "2012-03-02", citation: "(2012) LPELR-1", suitNumber: "SC/1/2010", holder: null, reference: null, recordType: null, sourceUrl: "https://guardian.ng/a", officialUrl: "https://scnwebsites3.s3.af-south-1.amazonaws.com/judgements/original/x.pdf", relevance: "decides A", confirmed: true, selected: true, vetVerdict: null, vetReason: null, pdfPath: "projects/p/source/s1/aaa.pdf", addedById: null },
+    { id: "s2", kind: "CASE", origin: "WEB", pointIndex: 0, title: "Y v. FRN", court: "Court of Appeal", decidedOn: "2020", citation: null, suitNumber: null, holder: null, reference: null, recordType: null, sourceUrl: "https://www.lawcarenigeria.com/y", officialUrl: null, relevance: "supports A", confirmed: false, selected: false, vetVerdict: null, vetReason: null, pdfPath: null, addedById: null },
   ],
   ...over,
 });
@@ -511,6 +512,28 @@ const checking = buildBriefView(row({ objectivesCheckLockedUntil: new Date(now +
 expect("a check holding its lease: running, no second check", [checking.checkRunning, checking.canCheck], [true, false]);
 const withCheck = buildBriefView(row({ objectivesCheck: JSON.parse(JSON.stringify(stored)) }), { costNaira: 0, currentDepartment: "Law", currentMode: 2, locked: true, now });
 expect("a stored check shows on a locked card too, and can be run again", [withCheck.objectivesCheck?.overall?.strong, withCheck.canCheck], [64, true]);
+
+// ─── HQ checks the cases itself (2 Dec 2026) ───────────────────────────────
+{
+  const page = pageText("<html><script>var x=1</script><p>In <b>Babalola v. Edmond Solutions Ltd</b> the Lagos High Court held&nbsp;that…</p></html>");
+  expect("page text: tags and scripts out, entities decoded", [page.includes("var x"), page.includes("Babalola v. Edmond Solutions Ltd the Lagos High Court held that")], [false, true]);
+  expect("a page naming a party is read", excerptFor(page, "Olumide Babalola v. Edmond Solutions Company Limited").kind, "read");
+  expect("a page with a shortened name still counts (NMB v. Akinloye)", excerptFor("In NMB v. Akinloye (1995) the court held", "Nigeria Merchant Bank v. Akinloye").kind, "read");
+  expect("a page naming neither party is absent", excerptFor("A general note on contracts.", "Olumide Babalola v. Edmond Solutions Company Limited").kind, "absent");
+  expect("a party inside another word does not count", excerptFor("The Babalolas of Lagos", "Olumide Babalola v. X").kind === "read", false);
+  const cases: CaseToVet[] = [
+    { key: "a", caseName: "A v. B", court: "Court of Appeal", year: "2020", citation: null, sourceUrl: "https://x", supports: "x", confirmed: false },
+    { key: "b", caseName: "C v. D", court: null, year: null, citation: null, sourceUrl: "https://y", supports: "y", confirmed: false },
+    { key: "c", caseName: "E v. F", court: "Supreme Court of Nigeria", year: "2012", citation: null, sourceUrl: null, supports: "z", confirmed: true },
+  ];
+  const pages = new Map<string, PageReading>([["a", { kind: "read", excerpt: "…" }], ["b", { kind: "absent" }], ["c", { kind: "unreadable", why: "no web address" }]]);
+  const v = verdictsFrom({ verdicts: [{ key: "a", verdict: "KEEP", reason: "On point." }, { key: "b", verdict: "KEEP", reason: "Looks fine." }, { key: "zz", verdict: "KEEP", reason: "?" }] }, cases, pages);
+  expect("the model's verdict is taken for a case it was asked about", [v.get("a")?.keep, v.get("a")?.reason], [true, "On point."]);
+  expect("a page that never names the parties drops the case whatever the model says", v.get("b")?.keep, false);
+  expect("a case the model left out: a confirmed one stays ticked", v.get("c")?.keep, true);
+  expect("a key the model invented is ignored", v.has("zz"), false);
+  expect("the judge is told today's date", vetUser({ topic: "T", department: "Law", objectives: ["To x"] }, "P", cases, pages, new Date("2026-12-02T10:00:00Z")).startsWith("Today's date: 2026-12-02."), true);
+}
 
 console.log(`${passes} checks passed, ${failures} failed.`);
 if (failures > 0) process.exit(1);

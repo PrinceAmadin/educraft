@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { LuExternalLink, LuFileText, LuPlus, LuTrash2 } from "react-icons/lu";
+import { LuExternalLink, LuFileText, LuPlus, LuScale, LuTrash2 } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/forms/Field";
@@ -122,6 +122,12 @@ function SourceRow({
           ) : null}
         </div>
         {source.relevance ? <p className="text-sm text-muted-foreground">{source.relevance}</p> : null}
+        {isCase && source.vetReason ? (
+          <p className={cn("text-sm", source.vetVerdict === "KEEP" ? "text-success" : source.vetVerdict === "DROP" ? "text-muted-foreground" : "text-gold")}>
+            <span className="font-medium">{source.vetVerdict === "KEEP" ? "HQ kept it: " : source.vetVerdict === "DROP" ? "HQ left it out: " : "Not checked: "}</span>
+            {source.vetReason.replace(/^(Kept|Dropped):\s*/, "")}
+          </p>
+        ) : null}
       </div>
     </li>
   );
@@ -142,6 +148,7 @@ export function SourcesSection({
   busy,
   onAdd,
   onRemove,
+  onVet,
 }: {
   brief: BriefView;
   projectId: string;
@@ -151,6 +158,7 @@ export function SourcesSection({
   busy: string | null;
   onAdd: (draft: ManualSourceDraft) => Promise<boolean>;
   onRemove: (id: string) => void;
+  onVet?: (all: boolean) => void;
 }) {
   const [adding, setAdding] = React.useState<BriefPointView | null>(null);
   const [draft, setDraft] = React.useState(EMPTY_DRAFT);
@@ -162,11 +170,33 @@ export function SourcesSection({
   return (
     <FormSection
       title={brief.kindLabel ?? "Sources"}
-      description={`Tick what the chapters may cite. A point with nothing ticked is written as ${brief.placeholder}.${isCase ? " Cases not in the Supreme Court's own record start unticked: check the page they were found on first." : ""}`}
+      description={
+        isCase
+          ? `HQ reads the page each case was found on and ticks the cases that decide or directly support their point, with its reason under each. Change any tick you disagree with. A point with nothing ticked is written as ${brief.placeholder}.`
+          : `Tick what the chapters may cite. A point with nothing ticked is written as ${brief.placeholder}.`
+      }
     >
       <p className="font-mono text-xs tabular-nums text-muted-foreground">
         {brief.searchesUsed} of {brief.searchLimit} searches · {formatNaira(brief.costNaira)} spent
       </p>
+      {isCase && editable && brief.status === "READY" && onVet && brief.points.some((p) => p.sources.some((s) => !s.addedByCoo && s.origin !== "CLIENT")) ? (
+        <div className="flex flex-wrap items-center gap-3">
+          {(() => {
+            const unchecked = brief.points.flatMap((p) => p.sources).filter((s) => !s.addedByCoo && s.origin !== "CLIENT" && s.vetVerdict === null).length;
+            return (
+              <>
+                <Button type="button" variant={unchecked ? "default" : "outline"} size="sm" disabled={busy !== null} onClick={() => onVet(unchecked === 0)}>
+                  <LuScale aria-hidden />
+                  {busy === "vet" ? "Checking the cases…" : unchecked ? `Let HQ check ${unchecked} case${unchecked === 1 ? "" : "s"}` : "Check every case again"}
+                </Button>
+                <span className="text-xs text-muted-foreground">
+                  {busy === "vet" ? "About a minute: HQ reads each case's page and judges it." : unchecked ? "HQ reads each page and ticks what supports the point." : "Replaces the ticks with HQ's fresh verdicts."}
+                </span>
+              </>
+            );
+          })()}
+        </div>
+      ) : null}
       <ol className="space-y-7">
         {brief.points.map((p) => {
           const ticked = p.sources.some((s) => selected.has(s.id));

@@ -76,6 +76,8 @@ export const BRIEF_CARD_SELECT = {
       relevance: true,
       confirmed: true,
       selected: true,
+      vetVerdict: true,
+      vetReason: true,
       pdfPath: true,
       addedById: true,
     },
@@ -104,6 +106,9 @@ export interface BriefSourceView {
   relevance: string | null;
   confirmed: boolean;
   selected: boolean;
+  /** HQ's own check (case-vetting.ts): kept or dropped, with its plain reason; null = not checked. */
+  vetVerdict: "KEEP" | "DROP" | null;
+  vetReason: string | null;
   hasPdf: boolean;
   addedByCoo: boolean;
 }
@@ -294,6 +299,8 @@ export function buildBriefView(
     relevance: s.relevance,
     confirmed: s.confirmed,
     selected: s.selected,
+    vetVerdict: s.vetVerdict === "KEEP" || s.vetVerdict === "DROP" ? s.vetVerdict : null,
+    vetReason: s.vetReason,
     hasPdf: Boolean(s.pdfPath),
     addedByCoo: Boolean(s.addedById),
   }));
