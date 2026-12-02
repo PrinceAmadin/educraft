@@ -31,7 +31,8 @@ import { putPrivateFile } from "@/lib/files/storage";
 import { draftAim, draftObjectives, draftThematicTitles, extractClientStatedAim, extractClientStatedObjectives } from "@/lib/generation/objectives-drafter";
 import { validateAim, validateObjectives } from "@/lib/generation/objectives-rules";
 import { thematicFromFacts, type ThematicSuggestion } from "@/lib/client-material/rules";
-import { confirmedClientFacts } from "@/lib/services/client-material";
+import { confirmedClientFacts, parsedClientCitations } from "@/lib/services/client-material";
+import { CLIENT_SOURCE_POINT } from "./source-stage-view";
 import { getDegreeFromDepartment } from "@/lib/generation/department-map";
 import { isModeNumber } from "@/lib/mode-classifier";
 import { notifyOperations } from "@/lib/services/notifications";
@@ -556,7 +557,48 @@ async function judgeRound(brief: StageBrief, points: StoredPoint[], round: numbe
 
 // ─── Finishing ──────────────────────────────────────────────────────────────
 
+/** The point index of a case the client's own chapter cites (it answers no search point). */
+export const CLIENT_POINT_INDEX = CLIENT_SOURCE_POINT;
+
+/**
+ * Step 3 (2 Dec 2026): the cases the client's confirmed chapters cite become
+ * approved sources of a law report, ticked, beside the ones the search found,
+ * so a chapter that already cites them is never held to have invented them.
+ * Once per brief; a failure is logged and never stops the stage.
+ */
+async function addClientCases(brief: StageBrief): Promise<void> {
+  const already = await db.projectSource.count({ where: { briefId: brief.id, origin: "CLIENT" } });
+  if (already) return;
+  const cases = (await parsedClientCitations(brief.projectId)).filter((c) => c.kind === "CASE" && c.title);
+  const seen = new Set<string>();
+  const rows = cases.filter((c) => {
+    const key = (c.title ?? "").toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  if (!rows.length) return;
+  await db.projectSource.createMany({
+    data: rows.slice(0, 80).map((c) => ({
+      projectId: brief.projectId,
+      briefId: brief.id,
+      kind: "CASE" as const,
+      origin: "CLIENT" as const,
+      pointIndex: CLIENT_POINT_INDEX,
+      title: (c.title ?? c.text).slice(0, 300),
+      decidedOn: c.year ? String(c.year) : null,
+      citation: c.text.slice(0, 300),
+      relevance: "Cited in the client's own chapter.",
+      confirmed: false,
+      selected: true,
+    })),
+  });
+}
+
 async function finish(brief: StageBrief, points: StoredPoint[]): Promise<void> {
+  if (brief.sourceKind === "CASE") {
+    await addClientCases(brief).catch((error) => console.error("[source stage] the client's cases could not be added", brief.id, error));
+  }
   for (const p of points) {
     if (p.outcome === "PENDING") p.outcome = "NONE";
     delete p.pendingCases;

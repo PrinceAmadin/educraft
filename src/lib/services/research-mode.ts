@@ -71,6 +71,7 @@ const PROJECT_SELECT = {
   researchMode: true,
   brief: { select: BRIEF_CARD_SELECT },
   dossier: { select: DOSSIER_SELECT },
+  generationCheckpoints: { where: { clientFileId: { not: null } }, select: { chapterNumber: true, clientVoiceRate: true }, orderBy: { chapterNumber: "asc" } },
   _count: { select: { generationCheckpoints: true, files: { where: CLIENT_FILE_WHERE } } },
 } satisfies Prisma.ProjectSelect;
 
@@ -158,6 +159,8 @@ export interface ModeCard {
   thematicSuggestion: ThematicSuggestion | null;
   /** The client's own material: what each file is and what it settles; null when they sent none. */
   clientMaterial: DossierView | null;
+  /** Chapters imported from the client's own files (step 4), with the voice scan's rate per 1,000 words. */
+  importedClientChapters: { chapter: number; voiceRate: number | null }[];
 
   approval: { by: string | null; at: string | null; notes: string | null } | null;
   /** D3b: the objectives and (Law/History) sources approved with the mode; null for non-report services. */
@@ -256,6 +259,7 @@ function buildCard(project: CardProject, briefCost: number): ModeCard {
     thematicTitlesRequired: modeNumber === 1,
     thematicSuggestion: modeNumber === 1 ? thematicSuggestion : null,
     clientMaterial,
+    importedClientChapters: project.generationCheckpoints.map((c) => ({ chapter: c.chapterNumber, voiceRate: c.clientVoiceRate })),
 
     approval: saved?.isLocked
       ? { by: saved.cooApprovedByName, at: saved.cooApprovedAt?.toISOString() ?? null, notes: saved.cooNotes }

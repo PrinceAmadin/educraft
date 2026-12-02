@@ -14,6 +14,7 @@
  *   projectReviewState   every chapter's review state, for the screens, the gate and the orchestrator.
  */
 
+import { REWORK_SUGGEST_RATE } from "@/lib/client-material/rules";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { sqlTable } from "@/lib/db-schema";
@@ -47,6 +48,16 @@ const TAG = "[chapter review]";
 /** The AI draft's identity: its build and the text (services/chapter-gate.ts stamps the checked file the same way). */
 export const sourceHashOf = draftSourceHash;
 
+/** Step 4 (2 Dec 2026): what the specialist is told about a draft that is the client's own chapter. */
+export const CLIENT_DRAFT_TEXT = {
+  note: (rate: number | null) =>
+    `This is the client's own chapter, formatted by HQ and checked like any chapter; it was not written by HQ. Correct it and upload your version.${
+      rate !== null && rate >= REWORK_SUGGEST_RATE
+        ? ` It reads as AI-written (${rate} banned constructions per 1,000 words): the COO may ask for it to be reworked.`
+        : ""
+    }`,
+} as const;
+
 /** The draft's note: the chapter check's result, in the specialist's words. */
 function draftNote(check: ChapterCheckRow | null, outcome: "passed" | "failed" | "unchecked", rewrites: number): string {
   const t = CHAPTER_REVIEW_TEXT.check;
@@ -65,9 +76,11 @@ export type DraftOutcome = "created" | "exists" | "reviewed" | "not-written" | "
 export async function ensureChapterDraft(projectDbId: string, chapter: number): Promise<DraftOutcome> {
   const run = await db.generationCheckpoint.findUnique({
     where: { projectId_chapterNumber: { projectId: projectDbId, chapterNumber: chapter } },
-    select: { status: true, fullOutput: true },
+    select: { status: true, fullOutput: true, clientFileId: true, clientVoiceRate: true },
   });
   if (run?.status !== "COMPLETED" || !run.fullOutput) return "not-written";
+  // Step 4 (2 Dec 2026): the client's own chapter, formatted by HQ, is the specialist's starting draft.
+  const fromClient = Boolean(run.clientFileId);
   const sourceHash = sourceHashOf(run.fullOutput);
   await ensureDeliverables(projectDbId);
   const item = await db.projectDeliverable.findFirst({
@@ -96,11 +109,14 @@ export async function ensureChapterDraft(projectDbId: string, chapter: number): 
     throw error;
   }
   const { buffer } = await packChapter(input, chapter, { sourceHash });
-  const note = draftNote(gate.check, outcome, gate.rewritesUsed);
+  const note = [
+    ...(fromClient ? [CLIENT_DRAFT_TEXT.note(run.clientVoiceRate)] : []),
+    draftNote(gate.check, outcome, gate.rewritesUsed),
+  ].join("\n");
 
   const pathname = generatedReportPath(projectDbId, item.id);
   const { url } = await putPrivateFile(pathname, buffer, DOCX);
-  const fileName = chapterFileName(input.title, input.projectCode, chapter).replace(/\.docx$/, " (AI draft).docx");
+  const fileName = chapterFileName(input.title, input.projectCode, chapter).replace(/\.docx$/, fromClient ? " (client's chapter, formatted).docx" : " (AI draft).docx");
   const versionId = await db
     .$transaction(
       async (tx) => {

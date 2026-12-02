@@ -370,6 +370,33 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
 
   const readMaterial = () =>
     void briefCall("mode/client-material", "POST", { action: "read" }, "read_material", "Reading the client's files. About a minute; you can leave the page.");
+  const reworkChapter = async (chapter: number) => {
+    if (
+      !(await confirm({
+        title: `Rework Chapter ${chapter} from the client's text?`,
+        description:
+          "HQ rewrites it in the house voice and fixes what its check found, keeping the client's structure, argument, objectives and every source it cites. It is a chapter generation (about ₦450–2,200).",
+        confirmLabel: "Rework",
+      }))
+    )
+      return;
+    setBusy("rework");
+    setMessage(null);
+    try {
+      const res = await fetch(`/api/admin/projects/${card.projectId}/quality/regenerate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chapter }),
+      });
+      const data = await res.json().catch(() => null);
+      setMessage(res.ok ? `Chapter ${chapter} is being reworked. It is checked again when it is done.` : (data?.message ?? data?.error ?? "The rework could not start. Try again."));
+      if (res.ok) router.refresh();
+    } catch {
+      setMessage("Could not reach the server. Check your connection and try again.");
+    } finally {
+      setBusy(null);
+    }
+  };
   const confirmMaterial = (use: Record<string, boolean>) =>
     void briefCall("mode/client-material", "POST", { action: "confirm", use }, "confirm_material", "Confirmed. Drafting will start from the client's material.");
 
@@ -517,7 +544,15 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
       ) : null}
 
       {material ? (
-        <ClientMaterialSection material={material} locked={locked} busy={busy} onRead={readMaterial} onConfirm={confirmMaterial} />
+        <ClientMaterialSection
+          material={material}
+          locked={locked}
+          busy={busy}
+          onRead={readMaterial}
+          onConfirm={confirmMaterial}
+          imported={card.importedClientChapters}
+          onRework={(n) => void reworkChapter(n)}
+        />
       ) : null}
 
       {/* The decision */}

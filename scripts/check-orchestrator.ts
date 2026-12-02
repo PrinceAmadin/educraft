@@ -7,6 +7,7 @@
  * database: each of the five modes, the data pauses, the Mode 5 dataset, the
  * three slots, the watchdog, the quality gate, holds and stops.
  */
+import { REWRITE_BAR_TEXT, rewriteBar } from "../src/lib/quality/chapter-gate";
 import {
   GATE_WAIT_MS,
   KICK_EVERY_MS,
@@ -794,9 +795,23 @@ check("slots: one project counts once in its own lane, however many things hold 
   check("wording: the reason round-trips", gateReasonChapter(gateReason("CHECKING", 4), "CHECKING") === 4 && gateReasonChapter("NO_REFERENCES", "CHECKING") === null);
 }
 
+// ─── The client's own chapters (2 Dec 2026) ─────────────────────────────────
+{
+  const first = decide(facts({ clientChapters: [1] }));
+  check("client: a chapter the client wrote is imported, not written", first.kind === "IMPORT_CHAPTER" && (first as { chapter: number }).chapter === 1, first);
+  check("client: importing takes no slot and leaves the status alone", statusAfter({ kind: "IMPORT_CHAPTER", chapter: 1 }, "QUEUED") === null);
+  const two = decide(facts({ clientChapters: [], checkpoints: [chapter(1, "COMPLETED")], run: { statementsReadAt: at(30), statementsAccepted: true } }));
+  check("client: the chapters after it are written as before", two.kind === "NEED_SLOT" && (two as { chapter: number }).chapter === 2, two);
+  const notYet = decide(facts({ clientChapters: [1], mode: null }));
+  check("client: nothing is imported before the mode is approved", notYet.kind === "ATTENTION", notYet);
+  const held = decide(facts({ clientChapters: [1], project: { status: "ON_HOLD", hasSpecialist: true } }));
+  check("client: a held project imports nothing", held.kind === "HOLD", held);
+  check("client: a client chapter is never rewritten automatically", rewriteBar({ chapter: 1, mode: 2, pauses: [], hasDataset: false, fromClient: true }) === REWRITE_BAR_TEXT.client);
+}
+
 // ─── Result ──────────────────────────────────────────────────────────────────
-const actionKinds: Action["kind"][] = ["WAIT", "STOP", "HOLD", "WRITING", "KICK", "STALL", "ATTENTION", "READ_STATEMENTS", "OPEN_PAUSE", "WAIT_FOR_DATA", "FETCH_DATA", "NEED_SLOT", "CHECK_CHAPTER", "CHECKING_CHAPTER", "REWRITE_CHAPTER", "WAIT_FOR_APPROVAL", "REQUEST_GATE", "GATE_RUNNING", "PASS", "FAIL"];
-check("every action has a status rule", actionKinds.length === 20);
+const actionKinds: Action["kind"][] = ["WAIT", "STOP", "HOLD", "WRITING", "KICK", "STALL", "ATTENTION", "READ_STATEMENTS", "IMPORT_CHAPTER", "OPEN_PAUSE", "WAIT_FOR_DATA", "FETCH_DATA", "NEED_SLOT", "CHECK_CHAPTER", "CHECKING_CHAPTER", "REWRITE_CHAPTER", "WAIT_FOR_APPROVAL", "REQUEST_GATE", "GATE_RUNNING", "PASS", "FAIL"];
+check("every action has a status rule", actionKinds.length === 21);
 
 if (failures.length) {
   console.error(`check:orchestrator — ${failures.length} failed, ${passed} passed`);

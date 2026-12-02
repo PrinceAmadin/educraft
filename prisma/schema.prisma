@@ -1434,12 +1434,14 @@ enum ResearchJobStatus {
 }
 
 model ResearchJob {
-  id            String            @id @default(cuid())
-  projectId     String            @unique
-  project       Project           @relation(fields: [projectId], references: [id])
-  requestedById String
-  requestedBy   User              @relation("ResearchRequestedBy", fields: [requestedById], references: [id])
-  status        ResearchJobStatus @default(FINDING_CANDIDATES)
+  /// The client's own citations were seeded into the references (2 Dec 2026); null = not yet.
+  clientSeededAt DateTime?
+  id             String            @id @default(cuid())
+  projectId      String            @unique
+  project        Project           @relation(fields: [projectId], references: [id])
+  requestedById  String
+  requestedBy    User              @relation("ResearchRequestedBy", fields: [requestedById], references: [id])
+  status         ResearchJobStatus @default(FINDING_CANDIDATES)
 
   targetCount      Int @default(40)
   replacementRound Int @default(0) // 0 = first pass, capped at MAX_REPLACEMENT_ROUNDS
@@ -1584,6 +1586,14 @@ model Reference {
   /// Which candidate-fetch round produced this row — round 0 is the initial
   /// batch, 1-3 are replacement rounds.
   round Int @default(0)
+
+  /// Cited in the client's own chapters (2 Dec 2026): seeded before the search, pinned (never
+  /// classified away, curated out or trimmed), so later chapters keep the client's sources.
+  fromClient     Boolean @default(false)
+  /// The citation as the client wrote it.
+  clientCitation String? @db.Text
+  /// True when OpenAlex confirmed the work; false = kept as the client gave it, flagged for the specialist.
+  clientVerified Boolean @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1805,6 +1815,7 @@ enum SourceKind {
 }
 
 enum SourceOrigin {
+  CLIENT // cited in the client's own chapters (2 Dec 2026)
   WEB // found by Anthropic web search on an open page
   SUPREME_COURT
   HANSARD
@@ -1993,26 +2004,31 @@ model GenerationCheckpoint {
 
   /// The plan from the outline step: numbered sections with word targets,
   /// packed into parts, with each part's result once written.
-  plan          Json?
+  plan            Json?
   /// Index of the next part to write, of partCount.
-  partCursor    Int     @default(0)
-  partCount     Int     @default(0)
+  partCursor      Int     @default(0)
+  partCount       Int     @default(0)
   /// The parts written so far, joined. Kept when the run fails.
-  partialOutput String? @db.Text
+  partialOutput   String? @db.Text
   /// The part being streamed now, saved every few thousand characters;
   /// discarded when that part is retried.
-  draftText     String? @db.Text
+  draftText       String? @db.Text
   /// The whole chapter, once every part is written.
-  fullOutput    String? @db.Text
+  fullOutput      String? @db.Text
   /// Chapter gate: the hash of fullOutput (chapterTextHash), written with it (at completion and when a data pause
   /// fills its blanks), so the orchestrator can tell which text a chapter check belongs to without reading it.
-  outputHash    String?
+  outputHash      String?
   /// Chapter gate: how many automatic rewrites led to this text (0 = the first text). Carried +1 when a rewrite
   /// re-creates the row; a rewrite asked for by a person starts again at 0.
-  gateRewriteNo Int     @default(0)
+  gateRewriteNo   Int     @default(0)
   /// Chapter gate: surgical repairs made on this row's text in place (3 Nov 2026). Counted up on every repair
   /// attempt, applied or not, so a repair that fixes nothing cannot loop; a rewrite re-creates the row at 0.
-  gateRepairNo  Int     @default(0)
+  gateRepairNo    Int     @default(0)
+  /// The client's own chapter (2 Dec 2026): this text was imported from that ProjectFile, not written by
+  /// the AI. Never rewritten automatically (only the COO's Rework, which keeps the client's text as its base).
+  clientFileId    String?
+  /// Banned constructions the free voice scan found per 1,000 words of the imported text (the Rework hint).
+  clientVoiceRate Float?
 
   // Totals over every Claude call of this run, failed attempts included.
   inputTokens      Int   @default(0)
@@ -3457,6 +3473,8 @@ model ProjectDossier {
   chapterTitles     Json?
   /// Works cited in the client's existing chapters, verbatim: [{ text, fileId, chapter }].
   citations         Json?
+  /// The citations sorted by kind and parsed once (works, cases, statutes…): [{ text, kind, authors, year, title, doi }].
+  parsedCitations   Json?
   /// The guide's rules: [{ topic, rule, fileId }].
   guideRules        Json?
   /// Chapters the client has already written (from the files kept).

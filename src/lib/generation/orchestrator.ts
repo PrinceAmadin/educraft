@@ -88,6 +88,9 @@ import {
 } from "./orchestrator-rules";
 
 import { LANES, LANE_SLOTS, LANE_SLOTS_SETTING, laneFor, type GenerationLane } from "./generation-queue";
+import { importClientChapter } from "./client-chapter";
+import { confirmedClientFacts } from "@/lib/services/client-material";
+import { clientChapterFiles, readStoredFiles } from "@/lib/client-material/rules";
 
 export { GENERATION_PAUSED_SETTING, currentRunner, generationPaused, getRunView, runViewKey, schedulerQuiet, type RunView } from "./orchestrator-view";
 
@@ -205,8 +208,10 @@ const PROJECT_FACTS = {
   researchJob: { select: { status: true } },
   qaReview: { select: { qualityRunAt: true, qualityRunLockedUntil: true, qualityPassed: true, qualityScore: true, qualityTotal: true, autoSubmittedAt: true } },
   generationCheckpoints: {
-    select: { id: true, chapterNumber: true, status: true, lockedUntil: true, lastStepAt: true, lastProgressAt: true, createdAt: true, startedAt: true, completedAt: true, errorMessage: true, outputHash: true, gateRewriteNo: true, gateRepairNo: true },
+    select: { id: true, chapterNumber: true, status: true, lockedUntil: true, lastStepAt: true, lastProgressAt: true, createdAt: true, startedAt: true, completedAt: true, errorMessage: true, outputHash: true, gateRewriteNo: true, gateRepairNo: true, clientFileId: true },
   },
+  // Step 4 (2 Dec 2026): the client's confirmed material says which chapters they already wrote.
+  dossier: { select: { status: true, files: true } },
   // Chapter gate: the check of each chapter's AI text.
   chapterChecks: {
     where: { subject: "AI_TEXT" as const },
@@ -232,6 +237,11 @@ const PROJECT_FACTS = {
 
 type ProjectFacts = Prisma.ProjectGetPayload<{ select: typeof PROJECT_FACTS }>;
 
+/** Written on OrchestratorRun.announced when the client's chapter could not be imported (it is then written). */
+function clientImportFailedKey(chapter: number): string {
+  return `client-import-failed:${chapter}`;
+}
+
 function factsFrom(run: OrchestratorRun, p: ProjectFacts, now: Date, maxRewrites?: number, maxRepairs?: number): OrchestratorFacts {
   const chapters = expectedChapters({ serviceCode: p.service.serviceCode, additionalData: p.additionalData, chapterCount: p.chapterCount });
   const review = reportReview(
@@ -254,8 +264,16 @@ function factsFrom(run: OrchestratorRun, p: ProjectFacts, now: Date, maxRewrites
         mode,
         pauses: p.pauses,
         hasDataset,
+        fromClient: Boolean(c.clientFileId),
       }),
     );
+  // The client's own chapters still to import (a failed import is written instead: noticeKey.clientImportFailed).
+  const clientChapters =
+    p.dossier?.status === "CONFIRMED"
+      ? [...clientChapterFiles(readStoredFiles(p.dossier.files)).byChapter.keys()].filter(
+          (n) => chapters.includes(n) && !p.generationCheckpoints.some((c) => c.chapterNumber === n) && !run.announced.includes(clientImportFailedKey(n)),
+        )
+      : [];
   return {
     now,
     run: {
@@ -290,6 +308,7 @@ function factsFrom(run: OrchestratorRun, p: ProjectFacts, now: Date, maxRewrites
     })),
     pauses: p.pauses,
     hasDataset,
+    clientChapters,
     research: { state: researchState(p.researchJob), kept: p._count.references },
     gate: {
       ranAt: p.qaReview?.qualityRunAt ?? null,
@@ -552,9 +571,36 @@ async function perform(ctx: Ctx, action: Action): Promise<Outcome> {
       return { again: false };
     }
 
+    case "IMPORT_CHAPTER": {
+      try {
+        const done = await importClientChapter(project.id, action.chapter);
+        console.log(`${TAG} ${code}: Chapter ${action.chapter} imported from the client's own file (${done.words} words, ${done.voiceRate} voice findings per 1,000 words)`);
+        await requestChapterCheck(project.id, action.chapter, "AI_TEXT").catch(() => undefined);
+        return { again: true };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.warn(`${TAG} ${code}: Chapter ${action.chapter} could not start from the client's file; it will be written`, message);
+        // Remembered on the run, so the next tick writes the chapter instead of trying again.
+        await db.orchestratorRun.update({ where: { id: run.id }, data: { announced: { push: clientImportFailedKey(action.chapter) } } });
+        await notifyOperations({
+          title: `${code}: the client's Chapter ${action.chapter} was not used`,
+          message: `${message} HQ writes the chapter instead.`,
+          type: "warning",
+          link: reportTab(code),
+        }).catch(() => undefined);
+        return { again: true };
+      }
+    }
+
     case "READ_STATEMENTS": {
-      const one = await db.generationCheckpoint.findUnique({ where: { projectId_chapterNumber: { projectId: project.id, chapterNumber: 1 } }, select: { fullOutput: true } });
-      const read = readChapterOneStatements(one?.fullOutput ?? "");
+      const one = await db.generationCheckpoint.findUnique({ where: { projectId_chapterNumber: { projectId: project.id, chapterNumber: 1 } }, select: { fullOutput: true, clientFileId: true } });
+      let read = readChapterOneStatements(one?.fullOutput ?? "");
+      // The client's own Chapter One: its headings may not be read, but its research questions were
+      // confirmed word for word with the client's material.
+      if (one?.clientFileId && !read.researchQuestions.length) {
+        const facts = await confirmedClientFacts(project.id);
+        if (facts?.researchQuestions.length) read = { ...read, researchQuestions: facts.researchQuestions };
+      }
       const unreadable = statementsUnreadable(read);
       if (unreadable) console.warn(`${TAG} ${code}: Chapter One has a research questions or hypotheses section, but nothing could be read from it`);
       await update(run.id, { researchQuestions: read.researchQuestions, hypotheses: read.hypotheses, statementsReadAt: now, statementsAccepted: !unreadable });

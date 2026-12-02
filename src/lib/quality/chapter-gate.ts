@@ -149,10 +149,12 @@ export type ChapterGateStep =
 export const REWRITE_BAR_TEXT = {
   pause: (n: number) => `a data request after Chapter ${n} already exists, and a new text would bring its blanks back`,
   dataset: "the Mode 5 dataset was built from this chapter",
+  client: "it is the client's own chapter: only the COO's Rework rewrites it, from the client's text",
 } as const;
 
 /** Why a chapter may not be rewritten automatically, or null. */
-export function rewriteBar(f: { chapter: number; mode: number | null; pauses: { afterChapter: number; status: string }[]; hasDataset: boolean }): string | null {
+export function rewriteBar(f: { chapter: number; mode: number | null; pauses: { afterChapter: number; status: string }[]; hasDataset: boolean; fromClient?: boolean }): string | null {
+  if (f.fromClient) return REWRITE_BAR_TEXT.client;
   if (f.pauses.some((p) => p.afterChapter === f.chapter && p.status !== "CANCELLED")) return REWRITE_BAR_TEXT.pause(f.chapter);
   if (f.mode === 5 && f.chapter === 3 && f.hasDataset) return REWRITE_BAR_TEXT.dataset;
   return null;
@@ -260,6 +262,8 @@ export function gateFactFrom(a: {
   mode: number | null;
   pauses: { afterChapter: number; status: string }[];
   hasDataset: boolean;
+  /** The chapter is the client's own text (GenerationCheckpoint.clientFileId): never rewritten automatically. */
+  fromClient?: boolean;
 }): ChapterGateFact {
   const failures = Array.isArray(a.check?.failures) ? (a.check!.failures as QualityItem[]) : [];
   return {
@@ -277,7 +281,7 @@ export function gateFactFrom(a: {
           lines: failureLines(failures),
         }
       : null,
-    barred: rewriteBar({ chapter: a.chapter, mode: a.mode, pauses: a.pauses, hasDataset: a.hasDataset }),
+    barred: rewriteBar({ chapter: a.chapter, mode: a.mode, pauses: a.pauses, hasDataset: a.hasDataset, fromClient: a.fromClient }),
   };
 }
 

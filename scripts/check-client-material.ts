@@ -27,9 +27,21 @@ import {
   thematicFromFacts,
   unreadFile,
   type MaterialFile,
+  GUIDE_BRIEF_TEXT,
+  REWORK_SUGGEST_RATE,
+  clientChapterFiles,
+  guessCitationKind,
+  guideBriefLines,
+  parsedFromReply,
+  readParsedCitations,
+  titleSimilarity,
+  voiceRate,
+  workMatches,
 } from "../src/lib/client-material/rules";
 import { validateAim, validateObjectives } from "../src/lib/generation/objectives-rules";
 import { tidyChapterTitle } from "../src/lib/generation/objectives-drafter";
+import { GENERATION_TEXT, buildChapterBrief } from "../src/lib/generation/chapter-plan";
+import { withoutPictures } from "../src/lib/generation/client-chapter";
 
 let failed = 0;
 let passed = 0;
@@ -240,6 +252,50 @@ expect("the tool requires every field", MATERIAL_TOOL_SCHEMA.required.length, Ob
 const long = "A".repeat(MAX_MATERIAL_CHARS + 5_000) + "REFERENCES-TAIL";
 expect("a long file keeps its head and its tail (the reference list)", [textForReading(long).length <= MAX_MATERIAL_CHARS + 100, textForReading(long).endsWith("REFERENCES-TAIL")], [true, true]);
 expect("a short file is sent whole", textForReading("one\r\n\r\n\r\n\r\ntwo"), "one\n\ntwo");
+
+// ── Step 3: the client's citations ──
+expect("kinds guessed from the citation alone", [
+  guessCitationKind("Abacha v Fawehinmi (2000) 6 NWLR (Pt 660) 228"),
+  guessCitationKind("Constitution of the Federal Republic of Nigeria 1999 (as amended)"),
+  guessCitationKind("African Charter on Human and Peoples' Rights 1981"),
+  guessCitationKind("Achebe, C. (2012). There Was a Country. New York: Penguin Press."),
+  guessCitationKind("Ibid, 34."),
+], ["CASE", "STATUTE", "TREATY", "WORK", "OTHER"]);
+const parsed = parsedFromReply("Smith, J. (2019). Armed conflict and rights. Journal of Peace, 4(2), 1-20. https://doi.org/10.1234/JP.2019.55.", { kind: "work", authors: "Smith", year: 2019, title: "“Armed conflict and rights”", doi: "10.9999/invented" });
+expect("a parsed row: kind normalised, quotes stripped, the DOI only as written in the citation", [parsed.kind, parsed.title, parsed.doi, parsed.year], ["WORK", "Armed conflict and rights", "10.1234/jp.2019.55", 2019]);
+expect("a row the model missed falls back to the guess, with no invented parts", parsedFromReply("Abacha v Fawehinmi (2000) 6 NWLR 228", undefined), { text: "Abacha v Fawehinmi (2000) 6 NWLR 228", kind: "CASE", authors: "", year: null, title: null, doi: null });
+expect("stored parsed citations read back; junk skipped", readParsedCitations([parsed, { text: 1 }, null]).length, 1);
+expect("title similarity: the same title, reworded case and stop words aside", [titleSimilarity("The Biafran War and Postcolonial Humanitarianism", "the biafran war and postcolonial humanitarianism"), titleSimilarity("Armed conflict", "Climate finance") ], [1, 0]);
+const cite = { text: "x", kind: "WORK" as const, authors: "Heerten", year: 2017, title: "The Biafran War and Postcolonial Humanitarianism: Spectacles of Suffering", doi: null };
+expect("a work matches: same title and year", workMatches(cite, { doi: "10.1/a", title: "The Biafran War and Postcolonial Humanitarianism: Spectacles of Suffering", year: 2017, authors: "Heerten, L." }), true);
+expect("a similar but different work does not", workMatches(cite, { doi: "10.1/b", title: "Postcolonial Humanitarianism in West Africa", year: 2017, authors: "Okafor, B." }), false);
+expect("a near title ten years apart does not", workMatches(cite, { doi: "10.1/c", title: "The Biafran War and Postcolonial Humanitarianism: Spectacles of Suffering", year: 2007, authors: "Heerten, L." }), false);
+expect("a review of the book (same title, another author) is not the book", workMatches({ ...cite, authors: "Achebe", title: "There Was a Country: A Personal History of Biafra", year: 2012 }, { doi: "10.5860/choice.51-1026", title: "There Was a Country: A Personal History of Biafra", year: 2013, authors: "Smith, R." }), false);
+expect("a body's document with no year matches nothing by title alone", workMatches({ ...cite, authors: "", title: "The Universal Declaration of Human Rights", year: null }, { doi: "10.1007/x", title: "The Universal Declaration of Human Rights", year: 1979, authors: "Robinson, N." }), false);
+expect("the same DOI always matches", workMatches({ ...cite, doi: "10.1/x" }, { doi: "10.1/X", title: "Anything", year: null, authors: "" }), true);
+
+// ── Step 4: the client's chapters ──
+const oneChapter = read;
+const fullDraft = { ...read, fileId: "f9", fileName: "Whole project.docx", chapters: [1, 2, 3] };
+const pdfChapter = { ...read, fileId: "f8", fileName: "Chapter 2.pdf", chapters: [2] };
+const starts = clientChapterFiles([oneChapter, fullDraft, pdfChapter, guide]);
+expect("one chapter per Word file starts that chapter", [...starts.byChapter.entries()], [[1, "f1"]]);
+expect("a file of several chapters, or a PDF, is not used and the card says why", starts.notes.length, 2);
+expect("a set-aside file starts nothing", clientChapterFiles(applyUseChoices([oneChapter], { f1: false })).byChapter.size, 0);
+expect("the voice rate is findings per 1,000 words", [voiceRate(6, 2000), voiceRate(0, 0)], [3, 0]);
+expect("Rework is suggested from 3 per 1,000", REWORK_SUGGEST_RATE, 3);
+
+// ── Step 5: the guide in the chapters ──
+expect("no guide: nothing in the brief", guideBriefLines([]), []);
+const guideLines = guideBriefLines([{ topic: "referencing", rule: "Use NALT footnotes." }, { topic: "other", rule: "" }]);
+expect("the guide's rules ride in the brief, ranked above the general instructions, never above the hard rules", [guideLines[0], guideLines[1], guideLines.length, guideLines[2].includes("never override")], [GUIDE_BRIEF_TEXT.heading, "- Use NALT footnotes.", 3, true]);
+
+const briefBase = { chapter: 1 as const, projectTitle: "T", university: "U", department: "Law", template: "B" as const, objectives: ["To x y z"] };
+const plain = buildChapterBrief(briefBase);
+const withGuide = buildChapterBrief({ ...briefBase, guideLines: guideLines, reworkBase: ["[H1] CHAPTER ONE", "The client's text."].join("\n") });
+expect("a brief without client material is unchanged by the new fields", buildChapterBrief({ ...briefBase, guideLines: [], reworkBase: null }) === plain, true);
+expect("the brief carries the guide and, on a Rework, the client's text after the heading", [withGuide.includes(GUIDE_BRIEF_TEXT.heading), withGuide.includes(GENERATION_TEXT.reworkHeading), withGuide.endsWith("The client's text.")], [true, true, true]);
+expect("figures in an imported chapter become placeholders", withoutPictures(["Text", "[IMAGE: img1 | 400x300]", "More"].join("\n")), { text: ["Text", "[FIGURE PLACEHOLDER]", "More"].join("\n"), pictures: 1 });
 
 const _typecheck: MaterialFile = read;
 void _typecheck;

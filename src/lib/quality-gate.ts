@@ -13,6 +13,7 @@
 
 import { Prisma, type ProjectStatus } from "@prisma/client";
 import { db } from "@/lib/db";
+import { failureLines } from "@/lib/quality/chapter-gate";
 import { callClaudeForJson } from "@/lib/anthropic";
 import { AssemblyError, loadAssemblyInput, reportFileName } from "@/lib/assembly/assemble";
 import { runPreliminaryPagesAgent } from "@/lib/services/preliminary-pages";
@@ -532,7 +533,18 @@ export async function regenerateChapterForQuality(
   }
   if (!Number.isInteger(chapter) || chapter < 1 || chapter > 5) throw new QualityGateError("Pick a chapter from 1 to 5.", 400, "BAD_CHAPTER");
   const failures = (project.qaReview?.failuresJson as unknown as QualityItem[] | null) ?? [];
-  const lines = failureLinesForChapter(failures, chapter);
+  let lines = failureLinesForChapter(failures, chapter);
+  // Step 4 (2 Dec 2026): the COO's Rework of the client's own chapter. It needs no report-gate failure (the
+  // chapter's own check, or simply the COO's judgement that it reads as AI-written, is enough); the brief
+  // carries the client's text as its base (generate-chapter.ts), so it is reworked, never replaced.
+  const own = await db.generationCheckpoint.findUnique({ where: { projectId_chapterNumber: { projectId: project.id, chapterNumber: chapter } }, select: { clientFileId: true, outputHash: true } });
+  if (!lines.length && own?.clientFileId) {
+    const check = own.outputHash
+      ? await db.chapterCheck.findFirst({ where: { projectId: project.id, chapterNumber: chapter, subject: "AI_TEXT", textHash: own.outputHash }, select: { failures: true } })
+      : null;
+    lines = failureLines(Array.isArray(check?.failures) ? (check!.failures as unknown as QualityItem[]) : []);
+    if (!lines.length) lines = ["The COO asked for the client's chapter to be reworked into the house voice."];
+  }
   if (!lines.length) throw new QualityGateError(`The latest quality check found no failure in Chapter ${chapter}. Run the check again first.`, 409, "NO_FAILURES_FOR_CHAPTER");
 
   // 3 Nov 2026: this path used to be UNCAPPED — it omits gateRewrite, so the

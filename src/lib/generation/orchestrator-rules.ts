@@ -146,6 +146,11 @@ export interface OrchestratorFacts {
   chapterGate?: ChapterGateFact[] | null;
   /** Automatic rewrites allowed per chapter (the Setting `chapter_check_rewrites`, 2 at most). */
   maxRewrites?: number;
+  /**
+   * Chapters the client already wrote, still to import (2 Dec 2026): a confirmed one-chapter Word file
+   * each, minus any whose import failed (those are written). Absent for the check script's older cases.
+   */
+  clientChapters?: number[];
   maxRepairs?: number;
 }
 
@@ -172,6 +177,8 @@ export type Action =
   | { kind: "ATTENTION"; reason: AttentionReason; chapter: number | null; checkpointId: string | null; detail: string | null }
   /** Chapter One is written: read its research questions and hypotheses. */
   | { kind: "READ_STATEMENTS" }
+  /** The client already wrote this chapter (a confirmed one-chapter Word file): import it instead of writing it. */
+  | { kind: "IMPORT_CHAPTER"; chapter: number }
   | { kind: "OPEN_PAUSE"; afterChapter: number }
   | { kind: "WAIT_FOR_DATA"; afterChapter: number; pauseId: string }
   | { kind: "FETCH_DATA" }
@@ -302,6 +309,9 @@ export function decide(f: OrchestratorFacts): Action {
       if (!f.run.statementsAccepted) return { kind: "ATTENTION", reason: "NO_RESEARCH_QUESTIONS", chapter: 1, checkpointId: one.id, detail: null };
     }
 
+    // The client already wrote it: their text is the chapter (it is checked like any other), nothing is written.
+    if (f.clientChapters?.includes(next)) return { kind: "IMPORT_CHAPTER", chapter: next };
+
     for (const point of pausesBeforeChapter(f.mode, next)) {
       const pause = f.pauses.find((p) => p.afterChapter === point);
       if (pause?.status === "RESUMED") continue;
@@ -378,6 +388,7 @@ export function statusAfter(action: Action, current: RunStatus): RunStatus | nul
     case "ATTENTION":
       return "NEEDS_ATTENTION";
     case "READ_STATEMENTS":
+    case "IMPORT_CHAPTER":
       return null;
     case "OPEN_PAUSE":
     case "WAIT_FOR_DATA":

@@ -112,7 +112,7 @@ export const CLIENT_MATERIAL_TEXT = {
     "2. The aim is the one sentence the file gives as the aim, purpose or general objective of the study. The objectives are the specific objectives listed under it. A guide's or a template's example objectives are NOT the student's: record them only if the file is the student's own work.\n" +
     "3. Chapter titles: only for the student's own work or topic form, when it lays out the student's chapters (a table of contents, a synopsis, an organisation of the study, a chapter plan, or the chapters themselves), record each chapter's title. Copy the title when the file gives one (asWritten true). When a synopsis only describes a chapter (\"Chapter three examines …\"), give a short title in the file's own words (asWritten false).\n" +
     "4. Citations: list every work the student's own text cites. When the file has a reference list or bibliography, copy each full entry; otherwise copy each footnote or in-text citation as it stands. Copy, do not tidy.\n" +
-    "5. Guide rules: only for a department guide, handbook or supervisor's instructions. State each rule plainly in one line (referencing style, the chapters and sections it requires, length, font and spacing, margins, preliminary pages, the abstract). Do not copy rules that are generic advice.\n" +
+    "5. Guide rules: only for a department guide, handbook or supervisor's instructions, and only rules a finished undergraduate report can be checked against: the referencing style, the chapters and the sections each must have and their order, the length, font, size, spacing and margins, the preliminary pages and their order, the abstract's length. One rule per line, stated as an instruction (\"Use OSCOLA footnotes\", \"Chapter One has these sections in this order: ...\"). Leave out advice, explanations, examples and anything only for master's or PhD work.\n" +
     "6. Fit: say whether the file belongs to THIS order. A student's chapter fits when its topic is this order's topic (allow small wording differences). A guide fits when it is for the student's department or faculty (or the whole university) and for their level. A file for another topic, another department or another level does not fit: say plainly why.\n" +
     "7. Kind: EXISTING_CHAPTERS (the student's own chapters or full draft), GUIDELINE (a department guide, handbook, template or supervisor's instructions), TOPIC_APPROVAL (a topic approval or proposal form), DATA (questionnaires, results, datasets), OTHER.\n\n" +
     "Call record_client_material once.",
@@ -516,3 +516,195 @@ export const KIND_LABEL: Record<MaterialKind, string> = {
   DATA: "Data",
   OTHER: "Other",
 };
+
+// ─── Step 3: the client's citations (2 Dec 2026) ────────────────────────────
+//
+// The works the client's own chapters cite are seeded into the project's
+// references BEFORE the search, and pinned, so a chapter already written is
+// never re-based on new papers. Each citation is sorted once (one Claude call
+// per batch): a WORK is matched in OpenAlex (by DOI, else by title) and kept
+// as verified, or kept as the client gave it and flagged for the specialist
+// (founder: never swapped); a CASE becomes an approved source for a law
+// report; statutes and treaties are cited by name (the chapters may already).
+
+export const CITATION_KINDS = ["WORK", "CASE", "STATUTE", "TREATY", "OTHER"] as const;
+export type CitationKind = (typeof CITATION_KINDS)[number];
+
+export interface ParsedCitation {
+  text: string;
+  kind: CitationKind;
+  /** Surnames, in order ("Achebe" / "Falola; Ezekwem"); empty when none. */
+  authors: string;
+  year: number | null;
+  title: string | null;
+  doi: string | null;
+}
+
+export const CITATION_PARSE_BATCH = 60;
+
+export const CITATION_PARSE_TEXT = {
+  system:
+    "You sort the citations a university student's chapter makes. For each numbered citation say what it cites and pull out its parts, copied from the citation itself.\n\n" +
+    "kind: WORK (a book, chapter, article, report, thesis or web page by an author or body), CASE (a court decision: parties joined by \"v\"), STATUTE (an Act, Decree, Law, Constitution or regulation), TREATY (a convention, protocol, charter, covenant or declaration), OTHER (anything else, or ibid / op. cit. / a cross-reference).\n" +
+    "authors: the surnames of the author(s) or the body's name, in order, joined with \"; \" (empty when none).\n" +
+    "year: the year of publication or decision, else null.\n" +
+    "title: the work's title (for a CASE the case name; for a STATUTE or TREATY its short title), without quotation marks, else null.\n" +
+    "doi: a DOI written in the citation (10.xxxx/...), else null.\n" +
+    "Never invent a part that is not in the citation. Call record_citations once with every numbered citation.",
+  tool: "Record each citation's kind and parts.",
+  user(items: string[]): string {
+    return items.map((t, i) => `${i + 1}. ${t}`).join("\n");
+  },
+} as const;
+
+export const CITATION_TOOL_SCHEMA = {
+  type: "object",
+  properties: {
+    citations: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          index: { type: "integer" },
+          kind: { type: "string", enum: [...CITATION_KINDS] },
+          authors: { type: "string" },
+          year: { type: ["integer", "null"] },
+          title: { type: ["string", "null"] },
+          doi: { type: ["string", "null"] },
+        },
+        required: ["index", "kind", "authors", "year", "title", "doi"],
+      },
+    },
+  },
+  required: ["citations"],
+} as const;
+
+/** The kind, from the citation alone, when the model's reply misses one. */
+export function guessCitationKind(text: string): CitationKind {
+  const t = text.trim();
+  if (/^(ibid|ibidem|id\.|op\.? cit|loc\.? cit|supra)\b/i.test(t)) return "OTHER";
+  if (/\s+v\.?\s+[A-Z]/.test(t) && /\b(1[89]|20)\d{2}\b|NWLR|LPELR|All ER|WLR/.test(t)) return "CASE";
+  if (/\b(convention|protocol|charter|covenant|declaration)\b/i.test(t) && !/\(\d{4}\)\.\s/.test(t)) return "TREATY";
+  if (/\b(act|decree|constitution|regulations?|edict)\b/i.test(t) && /\b(1[89]|20)\d{2}\b/.test(t) && !/\(\d{4}\)\.\s/.test(t)) return "STATUTE";
+  return "WORK";
+}
+
+const DOI_RE = /\b10\.\d{4,9}\/[^\s"<>]+/i;
+
+/** Holds one model row to its citation: a DOI must be in the text, a year sane, the kind known. */
+export function parsedFromReply(text: string, raw: Record<string, unknown> | undefined): ParsedCitation {
+  const r = raw ?? {};
+  const kindRaw = typeof r.kind === "string" ? r.kind.toUpperCase() : "";
+  const kind = (CITATION_KINDS as readonly string[]).includes(kindRaw) ? (kindRaw as CitationKind) : guessCitationKind(text);
+  const year = Number(r.year);
+  const doiInText = DOI_RE.exec(text)?.[0]?.replace(/[.,;)\]]+$/, "").toLowerCase() ?? null;
+  const title = typeof r.title === "string" && r.title.trim().length >= 3 ? r.title.replace(/^["“'‘]|["”'’]$/g, "").trim() : null;
+  return {
+    text,
+    kind,
+    authors: typeof r.authors === "string" ? r.authors.trim().slice(0, 300) : "",
+    year: r.year !== null && Number.isInteger(year) && year >= 1500 && year <= 2100 ? year : null,
+    title: title ? title.slice(0, 400) : null,
+    doi: doiInText,
+  };
+}
+
+export function readParsedCitations(raw: unknown): ParsedCitation[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((c): c is ParsedCitation => Boolean(c && typeof c === "object" && typeof (c as ParsedCitation).text === "string" && typeof (c as ParsedCitation).kind === "string"));
+}
+
+const STOP = new Set(["the", "a", "an", "of", "and", "in", "on", "for", "to", "with", "its", "their", "at", "by", "from"]);
+function titleTokens(s: string): Set<string> {
+  return new Set(
+    normaliseForMatch(s)
+      .replace(/[^a-z0-9\s]/g, " ")
+      .split(/\s+/)
+      .filter((w) => w.length > 1 && !STOP.has(w)),
+  );
+}
+
+/** Token overlap of two titles (0 to 1): Jaccard over their content words. */
+export function titleSimilarity(a: string, b: string): number {
+  const x = titleTokens(a);
+  const y = titleTokens(b);
+  if (!x.size || !y.size) return 0;
+  let both = 0;
+  for (const w of x) if (y.has(w)) both++;
+  return both / (x.size + y.size - both);
+}
+
+/**
+ * Whether an OpenAlex work IS the cited work (never just a similar one): the
+ * same DOI; or a near-identical title (0.85) with a matching year when both
+ * have one; or a close title (0.7) with the same year. Either way the cited
+ * author's surname must be among the work's authors (with no author, the year
+ * must agree), or a review of the book would pass as the book.
+ */
+export function workMatches(c: ParsedCitation, w: { doi: string; title: string; year: number | null; authors: string }): boolean {
+  if (c.doi && w.doi && c.doi.toLowerCase() === w.doi.toLowerCase()) return true;
+  if (!c.title) return false;
+  const sim = titleSimilarity(c.title, w.title);
+  // The cited author must be the work's author: a title alone matches the book's REVIEWS too (seen live:
+  // "There Was a Country" matched a CHOICE review, the Universal Declaration someone's chapter on it).
+  const surnames = c.authors
+    .toLowerCase()
+    .split(/[;,&]|\band\b/)
+    .map((s) => s.trim().split(/\s+/)[0])
+    .filter((s) => s && s.length > 2);
+  const shared = surnames.some((s) => w.authors.toLowerCase().includes(s));
+  if (surnames.length && !shared) return false;
+  // With no author to compare (a body, a report), the year must agree as well.
+  if (!surnames.length && (c.year === null || w.year === null || Math.abs(c.year - w.year) > 1)) return false;
+  const yearOk = c.year === null || w.year === null || Math.abs(c.year - w.year) <= 1;
+  if (sim >= 0.85 && yearOk) return true;
+  return sim >= 0.7 && c.year !== null && w.year === c.year;
+}
+
+// ─── Step 4: the client's chapters as starting versions ─────────────────────
+
+/** A client chapter whose free voice scan finds this many banned constructions per 1,000 words reads as AI-written: Rework is suggested to the COO. */
+export const REWORK_SUGGEST_RATE = 3;
+
+export function voiceRate(findings: number, words: number): number {
+  return words > 0 ? Math.round((findings / words) * 1000 * 10) / 10 : 0;
+}
+
+/**
+ * Which confirmed client file starts which chapter: a kept file of the
+ * student's own work holding exactly ONE chapter, in Word. A file holding
+ * several chapters is not split (its headings are not reliable enough to cut
+ * on): a note asks for one file per chapter.
+ */
+export function clientChapterFiles(files: readonly MaterialFile[]): { byChapter: Map<number, string>; notes: string[] } {
+  const byChapter = new Map<number, string>();
+  const notes: string[] = [];
+  for (const f of usableFiles(files)) {
+    if (f.kind !== "EXISTING_CHAPTERS" || !f.chapters.length) continue;
+    if (f.chapters.length > 1) {
+      notes.push(`${f.fileName} holds Chapters ${f.chapters.join(", ")}: ask the client for one Word file per chapter to start from them.`);
+      continue;
+    }
+    if (!/\.docx$/i.test(f.fileName)) {
+      notes.push(`${f.fileName} is not a Word file, so Chapter ${f.chapters[0]} cannot start from it: ask the client for the .docx.`);
+      continue;
+    }
+    if (!byChapter.has(f.chapters[0])) byChapter.set(f.chapters[0], f.fileId);
+  }
+  return { byChapter, notes };
+}
+
+// ─── Step 5: the client's guide in the chapters ─────────────────────────────
+
+export const GUIDE_BRIEF_TEXT = {
+  heading: "The client's department guide (confirmed by EduCraft):",
+  precedence:
+    "Where these rules differ from the general instructions above on structure, headings, length or citation, follow these rules: they are the student's own department's. They never override the rules on verified sources, no invented citations and the voice of the writing.",
+} as const;
+
+/** The lines a chapter's brief carries from the confirmed guide (empty when there is no guide). */
+export function guideBriefLines(rules: readonly { topic: string; rule: string }[]): string[] {
+  const kept = rules.filter((r) => r.rule.trim().length > 0 && r.rule.length <= 400).slice(0, 30);
+  if (!kept.length) return [];
+  return [GUIDE_BRIEF_TEXT.heading, ...kept.map((r) => `- ${r.rule}`), GUIDE_BRIEF_TEXT.precedence];
+}

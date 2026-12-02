@@ -4,10 +4,10 @@ import * as React from "react";
 import { LuCircleCheck, LuFileSearch, LuLoaderCircle, LuRefreshCw, LuTriangleAlert } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import { FormSection } from "@/components/forms/FormSection";
-import { KIND_LABEL, applyUseChoices, combineFacts, type DossierView, type MaterialFile } from "@/lib/client-material/rules";
+import { KIND_LABEL, REWORK_SUGGEST_RATE, applyUseChoices, clientChapterFiles, combineFacts, type DossierView, type MaterialFile } from "@/lib/client-material/rules";
 import { cn, formatDateTime } from "@/lib/utils";
 
-export type MaterialAction = "read_material" | "confirm_material";
+export type MaterialAction = "read_material" | "confirm_material" | "rework";
 
 const chapterWord = (list: number[]) => (list.length === 1 ? `Chapter ${list[0]}` : `Chapters ${list.join(", ")}`);
 
@@ -24,12 +24,18 @@ export function ClientMaterialSection({
   busy,
   onRead,
   onConfirm,
+  imported = [],
+  onRework,
 }: {
   material: DossierView;
   locked: boolean;
   busy: string | null;
   onRead: () => void;
   onConfirm: (use: Record<string, boolean>) => void;
+  /** Chapters already imported from the client's files, with their voice rate. */
+  imported?: { chapter: number; voiceRate: number | null }[];
+  /** The COO's Rework of an imported chapter (rewritten from the client's text, never replaced). */
+  onRework?: (chapter: number) => void;
 }) {
   const [use, setUse] = React.useState<Record<string, boolean>>(() => Object.fromEntries(material.files.map((f) => [f.fileId, f.use])));
   // A new reading replaces the ticks with its own.
@@ -45,6 +51,8 @@ export function ClientMaterialSection({
   const confirmed = material.status === "CONFIRMED" && !changed;
   const plan = facts ? Object.entries(facts.chapterTitles).sort(([a], [b]) => Number(a) - Number(b)) : [];
   const fileWord = material.fileCount === 1 ? "file" : `${material.fileCount} files`;
+  const starts = clientChapterFiles(files);
+  const startList = [...starts.byChapter.keys()].sort((a, b) => a - b);
 
   return (
     <FormSection
@@ -140,7 +148,21 @@ export function ClientMaterialSection({
                 </ul>
               </Fact>
             ) : null}
-            {facts.existingChapters.length ? <Fact label="Already written">{chapterWord(facts.existingChapters)}</Fact> : null}
+            {facts.existingChapters.length ? (
+              <Fact label="Already written">
+                {chapterWord(facts.existingChapters)}
+                {startList.length ? (
+                  <span className="block text-xs text-muted-foreground">
+                    {chapterWord(startList)} will start from the client&apos;s own text: checked like any chapter, never written again from scratch.
+                  </span>
+                ) : null}
+                {starts.notes.map((n) => (
+                  <span key={n} className="block text-xs text-muted-foreground">
+                    {n}
+                  </span>
+                ))}
+              </Fact>
+            ) : null}
             {facts.citations.length ? (
               <Fact label="Works cited">
                 <details>
@@ -166,6 +188,33 @@ export function ClientMaterialSection({
               </Fact>
             ) : null}
           </dl>
+
+          {imported.length ? (
+            <div className="space-y-2">
+              <p className="meta-label">Started from the client&apos;s own text</p>
+              <ul className="space-y-2">
+                {imported.map((c) => {
+                  const suggest = c.voiceRate !== null && c.voiceRate >= REWORK_SUGGEST_RATE;
+                  return (
+                    <li key={c.chapter} className={cn("flex flex-wrap items-center justify-between gap-3 rounded-2xl p-3", suggest ? "bg-gold/10" : "bg-zone")}>
+                      <span className="text-sm text-foreground">
+                        Chapter {c.chapter}
+                        <span className="block text-xs text-muted-foreground">
+                          {c.voiceRate === null ? "Voice not scanned" : `${c.voiceRate} banned constructions per 1,000 words`}
+                          {suggest ? ": it reads as AI-written, Rework is suggested" : ""}
+                        </span>
+                      </span>
+                      {onRework ? (
+                        <Button type="button" variant="outline" size="sm" disabled={busy !== null} onClick={() => onRework(c.chapter)}>
+                          {busy === "rework" ? "Asking…" : `Rework Chapter ${c.chapter}`}
+                        </Button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : null}
 
           {facts.notes.length ? (
             <ul className="space-y-1 rounded-2xl bg-gold/10 p-4 text-sm text-foreground">

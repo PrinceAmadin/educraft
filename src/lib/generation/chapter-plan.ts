@@ -139,6 +139,10 @@ export const GENERATION_TEXT = {
   replyWithText: REPLY_WITH_TEXT,
   /** D8: a chapter re-generated after the quality gate carries the previous version's failures at the end of its brief. */
   qualityFailuresHeading: "QUALITY CHECK FAILURES IN THE PREVIOUS VERSION OF THIS CHAPTER",
+  /** Step 4 (2 Dec 2026): the COO's Rework of a chapter the client wrote themselves. */
+  reworkHeading: "THE CLIENT'S OWN CHAPTER: REWORK IT, DO NOT REPLACE IT",
+  reworkIntro: (chapter: number) =>
+    `The student already wrote Chapter ${chapter}; their supervisor has seen it. Rework it rather than writing a new chapter: keep its structure and section order, its argument and findings, its aim, objectives and research questions word for word, and every source it cites (cite them as it does). Fix what the quality check found, write it in the voice these instructions ask for, and develop thin sections; never add a source that is not on the verified list or in this text. The chapter as the student wrote it:`,
   qualityFailuresIntro: (chapter: number) => `The previous version of Chapter ${chapter} failed these checks. Write the chapter so that none of them happens again:`,
   planIntro: "CHAPTER PLAN (from the planning step; write to it)",
   writtenSoFar: (chapter: number) => `CHAPTER ${chapter} TEXT WRITTEN SO FAR`,
@@ -212,6 +216,10 @@ export interface BriefInput {
    * in the department's own prompt block exactly as it always has.
    */
   wordTarget?: number | null;
+  /** Step 5 (2 Dec 2026): the confirmed client guide's lines (guideBriefLines), ranked above the general instructions. */
+  guideLines?: string[];
+  /** Step 4: the client's own chapter, when the COO asks for it to be reworked (GENERATION_TEXT.reworkIntro). */
+  reworkBase?: string | null;
   /**
    * Undergraduate unless the order says otherwise. Postgraduate work gets the founder's
    * benchmarking rule: every finding measured against a published standard value or percentage,
@@ -247,6 +255,8 @@ export function buildChapterBrief(b: BriefInput): string {
   lines.push("", "Supervisor's table of contents:", b.supervisorToc?.trim() || GENERATION_TEXT.noToc);
   lines.push("", "Special instructions from the client:", b.specialInstructions?.trim() || GENERATION_TEXT.noInstructions);
   lines.push("", GENERATION_TEXT.outputFormat);
+  if (b.guideLines?.length) lines.push("", ...b.guideLines);
+  if (b.reworkBase?.trim()) lines.push("", GENERATION_TEXT.reworkHeading, GENERATION_TEXT.reworkIntro(b.chapter), "", b.reworkBase.trim());
   const failures = (b.qualityFailures ?? []).map((f) => f.trim()).filter(Boolean);
   if (failures.length) lines.push("", GENERATION_TEXT.qualityFailuresHeading, GENERATION_TEXT.qualityFailuresIntro(b.chapter), ...failures.map((f) => `- ${f}`));
   return lines.join("\n");

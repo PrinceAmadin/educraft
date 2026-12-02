@@ -27,6 +27,9 @@ import { ModeLockedError, ModeStateError } from "@/lib/services/mode-errors";
 import { writeProjectNote } from "@/lib/services/operations/project-ops";
 import type { Actor } from "@/lib/services/operations/actor";
 import {
+  CITATION_PARSE_BATCH,
+  CITATION_PARSE_TEXT,
+  CITATION_TOOL_SCHEMA,
   CLIENT_MATERIAL_CATEGORIES,
   CLIENT_MATERIAL_TEXT,
   MATERIAL_TOOL_SCHEMA,
@@ -34,12 +37,16 @@ import {
   MAX_MATERIAL_PDF_BYTES,
   MAX_MATERIAL_PDF_PAGES,
   applyUseChoices,
+  clientChapterFiles,
   combineFacts,
+  parsedFromReply,
+  readParsedCitations,
   readStoredFiles,
   readingFromReply,
   textForReading,
   unreadFile,
   type DossierFacts,
+  type ParsedCitation,
   type MaterialFile,
   type MaterialOrder,
 } from "@/lib/client-material/rules";
@@ -320,6 +327,8 @@ export async function confirmClientMaterial(idOrCode: string, use: Record<string
         : "Client's material confirmed: none of the files is used.",
     });
   }, TX);
+  // Research that already exists takes the client's works now (a new run seeds them before its search).
+  waitUntil(import("@/lib/services/research-client-seed").then((m) => m.seedExistingJob(project.id)));
 }
 
 // ─── For the objectives and the card ────────────────────────────────────────
@@ -341,4 +350,73 @@ export async function clientMaterialSettled(tx: Tx | typeof db, projectDbId: str
   if (!count) return true;
   const d = await tx.projectDossier.findUnique({ where: { projectId: projectDbId }, select: { status: true } });
   return d?.status === "CONFIRMED";
+}
+
+// ─── Step 3: the client's citations, parsed once ────────────────────────────
+
+/**
+ * The confirmed citations, sorted by kind and parsed (one Sonnet call per 60;
+ * cached on the dossier, re-parsed only when the confirmed list changed). A
+ * batch that fails falls back to the pure guess, so a citation is never lost.
+ */
+export async function parsedClientCitations(projectDbId: string): Promise<ParsedCitation[]> {
+  const d = await db.projectDossier.findUnique({ where: { projectId: projectDbId }, select: { status: true, files: true, parsedCitations: true } });
+  if (!d || d.status !== "CONFIRMED") return [];
+  const texts = combineFacts(readStoredFiles(d.files)).citations.map((c) => c.text);
+  if (!texts.length) return [];
+  const cached = readParsedCitations(d.parsedCitations);
+  if (cached.length === texts.length && cached.every((c, i) => c.text === texts[i])) return cached;
+
+  const out: ParsedCitation[] = [];
+  for (let i = 0; i < texts.length; i += CITATION_PARSE_BATCH) {
+    const batch = texts.slice(i, i + CITATION_PARSE_BATCH);
+    let rows: Record<string, unknown>[] = [];
+    try {
+      const reply = await callClaudeForJson<{ citations?: unknown }>({
+        system: CITATION_PARSE_TEXT.system,
+        user: CITATION_PARSE_TEXT.user(batch),
+        toolName: "record_citations",
+        toolDescription: CITATION_PARSE_TEXT.tool,
+        inputSchema: CITATION_TOOL_SCHEMA as unknown as Record<string, unknown>,
+        maxTokens: 16_000,
+        timeoutMs: CALL_TIMEOUT_MS,
+        usage: { projectId: projectDbId, subsystem: USAGE.subsystem, step: "client_citations" },
+      });
+      rows = Array.isArray(reply.citations) ? (reply.citations as Record<string, unknown>[]) : [];
+    } catch (error) {
+      console.error("[client material] citations could not be sorted; using the plain guess", projectDbId, error);
+    }
+    const byIndex = new Map(rows.map((r) => [Number(r.index), r]));
+    batch.forEach((text, j) => out.push(parsedFromReply(text, byIndex.get(j + 1))));
+  }
+  await db.projectDossier
+    .updateMany({ where: { projectId: projectDbId, status: "CONFIRMED" }, data: { parsedCitations: out as unknown as Prisma.InputJsonValue } })
+    .catch(() => undefined);
+  return out;
+}
+
+// ─── Step 4: the client's chapters ───────────────────────────────────────────
+
+/** Chapter number → the confirmed client file that starts it (one-chapter Word files only). */
+export async function clientChapterMap(projectDbId: string, client: Tx | typeof db = db): Promise<Map<number, string>> {
+  const d = await client.projectDossier.findUnique({ where: { projectId: projectDbId }, select: { status: true, files: true } });
+  if (!d || d.status !== "CONFIRMED") return new Map();
+  return clientChapterFiles(readStoredFiles(d.files)).byChapter;
+}
+
+/** The bytes of a client file (Word), or null when it cannot be opened. */
+export async function clientFileBytes(projectDbId: string, fileId: string): Promise<{ fileName: string; bytes: Uint8Array } | null> {
+  const f = await db.projectFile.findFirst({
+    where: { id: fileId, projectId: projectDbId, ...CLIENT_FILE_WHERE },
+    select: { fileName: true, fileUrl: true, storage: true, blobPathname: true },
+  });
+  if (!f) return null;
+  const bytes = await bytesOf(f).catch(() => null);
+  return bytes ? { fileName: f.fileName, bytes } : null;
+}
+
+/** The confirmed guide's rules, for the chapter briefs (empty when none). */
+export async function confirmedGuideRules(projectDbId: string, client: Tx | typeof db = db): Promise<{ topic: string; rule: string }[]> {
+  const facts = await confirmedClientFacts(projectDbId, client);
+  return facts?.guideRules.map((r) => ({ topic: r.topic, rule: r.rule })) ?? [];
 }

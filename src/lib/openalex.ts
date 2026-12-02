@@ -147,3 +147,49 @@ export async function searchWorks(
     return [];
   }
 }
+
+/**
+ * One work by its DOI (a client's citation that carries one), or null. Never
+ * throws: a failed lookup leaves the citation as the client gave it.
+ */
+export async function lookupWorkByDoi(doi: string): Promise<OpenAlexWork | null> {
+  const params = new URLSearchParams({ select: SELECT_FIELDS, mailto: contactEmail() });
+  const key = apiKey();
+  if (key) params.set("api_key", key);
+  try {
+    const res = await fetch(`${OPENALEX_BASE_URL}/works/doi:${encodeURIComponent(doi.toLowerCase())}?${params.toString()}`, { signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) return null;
+    return toWork(await res.json().catch(() => null));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Works whose TITLE matches (any year, any type): the candidates a client's
+ * citation is compared against (workMatches decides; nothing here is kept on
+ * its own). Never throws.
+ */
+export async function searchWorksByTitle(title: string, perPage = 5): Promise<OpenAlexWork[]> {
+  const clean = title.replace(/[,:;|"()[\]{}]/g, " ").replace(/\s+/g, " ").trim().slice(0, 250);
+  if (clean.length < 6) return [];
+  const params = new URLSearchParams({
+    filter: `title.search:${clean},has_doi:true,is_retracted:false`,
+    "per-page": String(perPage),
+    select: SELECT_FIELDS,
+    mailto: contactEmail(),
+  });
+  const key = apiKey();
+  if (key) params.set("api_key", key);
+  try {
+    const res = await fetch(`${OPENALEX_BASE_URL}/works?${params.toString()}`, { signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) {
+      console.error(`[openalex] title lookup failed: ${res.status}`);
+      return [];
+    }
+    const json = await res.json().catch(() => null);
+    return (json?.results ?? []).map(toWork).filter((w: OpenAlexWork | null): w is OpenAlexWork => Boolean(w));
+  } catch {
+    return [];
+  }
+}

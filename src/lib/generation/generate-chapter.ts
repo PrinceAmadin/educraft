@@ -42,6 +42,8 @@ import { CHAPTER_REVIEW_TEXT } from "@/lib/chapter-review";
 import { chapterTextHash } from "@/lib/quality/chapter-hash";
 import { chapterWordTarget, hasOwnLengthTarget, parsePageRequirement } from "@/lib/degree-level";
 import { expectedChapters, isPartialChapterOrder } from "@/lib/deliverables";
+import { confirmedGuideRules } from "@/lib/services/client-material";
+import { guideBriefLines } from "@/lib/client-material/rules";
 import {
   PART_SEPARATOR,
   PLAN_TOOL,
@@ -228,6 +230,16 @@ export async function startChapterGeneration(input: StartChapterInput) {
         partial: isPartialChapterOrder(project.service?.serviceCode),
       })
     : null;
+  // Steps 4 and 5 of "understand the client's material" (2 Dec 2026): the confirmed guide's rules ride in
+  // every chapter's brief; a client's own chapter that the COO sends back to be written is reworked from
+  // its text, never replaced by a new one.
+  const [guideRules, prior] = await Promise.all([
+    confirmedGuideRules(project.id),
+    input.replace
+      ? db.generationCheckpoint.findUnique({ where: { projectId_chapterNumber: { projectId: project.id, chapterNumber: chapter } }, select: { clientFileId: true, fullOutput: true } })
+      : Promise.resolve(null),
+  ]);
+  const reworkBase = prior?.clientFileId ? (prior.fullOutput ?? null) : null;
   const briefText = buildChapterBrief({
     chapter,
     projectTitle: title,
@@ -244,6 +256,8 @@ export async function startChapterGeneration(input: StartChapterInput) {
     qualityFailures: input.qualityFailures,
     wordTarget,
     degreeLevel: level,
+    guideLines: guideBriefLines(guideRules),
+    reworkBase,
   });
   const promptMeta = {
     department: assembled.department,
@@ -356,6 +370,8 @@ export async function startChapterGeneration(input: StartChapterInput) {
           lastProgressAt: new Date(),
           // Chapter gate: an automatic rewrite counts on from the text it replaces; anything a person asks for starts again at 0.
           gateRewriteNo: input.gateRewrite ? (existing?.gateRewriteNo ?? 0) + 1 : 0,
+          // A reworked client chapter stays the client's: never rewritten automatically.
+          ...(prior?.clientFileId ? { clientFileId: prior.clientFileId } : {}),
           ...(attachments.length ? { attachments: attachments as unknown as Prisma.InputJsonValue } : {}),
         },
         select: SNAPSHOT_SELECT,

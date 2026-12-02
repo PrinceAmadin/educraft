@@ -1,5 +1,6 @@
 import type { Prisma, ReferenceClassification } from "@prisma/client";
 import { db } from "@/lib/db";
+import { seedClientReferences } from "@/lib/services/research-client-seed";
 import { referenceCeiling, researchTargetFor, type DegreeLevel } from "@/lib/degree-level";
 import { callClaudeForJson, AnthropicError } from "@/lib/anthropic";
 import { resolveOpenAccessPdf } from "@/lib/unpaywall";
@@ -612,6 +613,11 @@ async function advanceFindingCandidates(job: Job, ctx: ProjectContext): Promise<
       data: { projectAnalysis: analysis as unknown as Prisma.InputJsonValue },
     });
   }
+  // The client's own citations come first (2 Dec 2026): seeded once, pinned.
+  if (!job.clientSeededAt) {
+    await seedClientReferences(job);
+    return { job: await db.researchJob.findUniqueOrThrow({ where: { id: job.id } }), done: false };
+  }
   const fetchedSoFar = await candidatesFetchedThisRound(job.id, job.replacementRound);
 
   let roundTarget: number;
@@ -818,9 +824,11 @@ async function advanceClassifying(job: Job, ctx: ProjectContext): Promise<Advanc
 
   // Everything this attempt imported is classified — decide.
   const active = await db.reference.findMany({
-    where: { researchJobId: job.id, status: { in: ["IMPORTED", "KEPT"] } },
+    where: { researchJobId: job.id, status: { in: ["IMPORTED", "KEPT"] }, fromClient: false },
     select: { id: true, status: true, classification: true, citedByCount: true },
   });
+  // The client's own works (seeded, pinned): never trimmed, but they count toward the target.
+  const clientKept = await db.reference.count({ where: { researchJobId: job.id, status: "KEPT", fromClient: true } });
 
   const isKeeper = (c: ReferenceClassification | null) => c === "CORE" || c === "CLOSELY_RELATED";
   const allKeepers = active.filter((r) => isKeeper(r.classification));
@@ -830,7 +838,7 @@ async function advanceClassifying(job: Job, ctx: ProjectContext): Promise<Advanc
       Number(b.classification === "CORE") - Number(a.classification === "CORE") ||
       (b.citedByCount ?? 0) - (a.citedByCount ?? 0)
   );
-  const cap = referenceCeiling(job.targetCount);
+  const cap = Math.max(referenceCeiling(job.targetCount) - clientKept, 0);
   const keeperIds = ranked.slice(0, cap).map((r) => r.id);
   const trimmedIds = ranked.slice(cap).map((r) => r.id);
   // TANGENTIAL and IRRELEVANT are never kept — so the final set is always
@@ -848,7 +856,7 @@ async function advanceClassifying(job: Job, ctx: ProjectContext): Promise<Advanc
     db.reference.updateMany({ where: { id: { in: keeperIds } }, data: { status: "KEPT" } }),
   ];
 
-  const enough = keeperIds.length >= job.targetCount;
+  const enough = keeperIds.length + clientKept >= job.targetCount;
   const outOfRounds = job.replacementRound >= MAX_REPLACEMENT_ROUNDS;
 
   if (!enough && !outOfRounds) {
@@ -868,7 +876,7 @@ async function advanceClassifying(job: Job, ctx: ProjectContext): Promise<Advanc
     return { job: updated, done: false };
   }
 
-  if (keeperIds.length < minUsable(job)) {
+  if (keeperIds.length + clientKept < minUsable(job)) {
     await db.$transaction([
       ...settle,
       db.researchJob.update({
@@ -1036,9 +1044,10 @@ async function advanceCurating(job: Job, ctx: ProjectContext): Promise<AdvanceRe
   }
 
   const kept = await db.reference.findMany({
-    where: { researchJobId: job.id, status: "KEPT" },
+    where: { researchJobId: job.id, status: "KEPT", fromClient: false },
     select: { id: true, title: true, year: true, journal: true, abstract: true, classification: true, classificationReason: true },
   });
+  const clientKept = await db.reference.count({ where: { researchJobId: job.id, status: "KEPT", fromClient: true } });
   if (kept.length === 0) {
     const next = await db.researchJob.update({ where: { id: job.id }, data: { status: "UPLOADING_DRIVE" } });
     return { job: next, done: false };
@@ -1051,7 +1060,7 @@ async function advanceCurating(job: Job, ctx: ProjectContext): Promise<AdvanceRe
 
   // Safety cap: never drop below the job's own target. Demote greedily by
   // category priority (guard > broad > generic > cluster) until the floor.
-  const floor = minUsable(job);
+  const floor = Math.max(minUsable(job) - clientKept, 0);
   const room = Math.max(kept.length - floor, 0);
   const ordered = [...flagged].sort((a, b) => (CATEGORY_PRIORITY[a.category] - CATEGORY_PRIORITY[b.category]));
   const toDemote = ordered.slice(0, room);

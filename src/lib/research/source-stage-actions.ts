@@ -29,7 +29,7 @@ import { MAX_STAGE_FAILURES, scheduleSourceStage } from "./source-stage-runner";
 import { CheckRunningError, requestObjectivesCheck, takeCheckLease } from "./objectives-check";
 import { DOSSIER_BLOCK_LINE } from "@/lib/client-material/rules";
 import { clientMaterialSettled } from "@/lib/services/client-material";
-import { BRIEF_CARD_SELECT, buildBriefView, isQuietRun, modeMismatchLine, objectivesModeMismatch, type BriefView } from "./source-stage-view";
+import { CLIENT_SOURCE_POINT, CLIENT_SOURCE_POINT_TEXT, BRIEF_CARD_SELECT, buildBriefView, isQuietRun, modeMismatchLine, objectivesModeMismatch, type BriefView } from "./source-stage-view";
 
 type Tx = Prisma.TransactionClient;
 const TX = { timeout: 20_000, maxWait: 10_000 } as const;
@@ -572,7 +572,7 @@ export async function getApprovedBrief(client: Tx | typeof db, projectDbId: stri
   if (!check.ok) throw new ModeNotApprovedError("The approved objectives are not valid; reopen the mode card and fix them.");
   const points = readPoints(b.points);
   const text = new Map(points.map((p) => [p.index, p.text]));
-  const sources = b.sources.map((s) => ({ ...s, point: text.get(s.pointIndex) ?? "" }));
+  const sources = b.sources.map((s) => ({ ...s, point: text.get(s.pointIndex) ?? (s.pointIndex === CLIENT_SOURCE_POINT ? CLIENT_SOURCE_POINT_TEXT : "") }));
   const supported = new Set(sources.map((s) => s.pointIndex));
   return {
     aim: b.aim && validateAim(b.aim, rules).ok ? b.aim : null,

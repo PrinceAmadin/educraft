@@ -30,6 +30,10 @@ export function isQuietRun(b: { status: SourceStageStatus; lockedUntil: Date | n
   return now - b.updatedAt.getTime() >= STAGE_QUIET_MS;
 }
 
+/** The point index and label of the cases the client's own chapters cite (source-stage.ts CLIENT_POINT_INDEX). */
+export const CLIENT_SOURCE_POINT = -1;
+export const CLIENT_SOURCE_POINT_TEXT = "Cited in the client's own chapter";
+
 export const BRIEF_CARD_SELECT = {
   id: true,
   status: true,
@@ -166,6 +170,7 @@ export interface BriefView {
 }
 
 const ORIGIN_LABEL: Record<SourceOrigin, string> = {
+  CLIENT: "Client's own chapter",
   WEB: "Open web",
   SUPREME_COURT: "Supreme Court record",
   HANSARD: ARCHIVE_SOURCES.HANSARD.label,
@@ -300,6 +305,9 @@ export function buildBriefView(
     searches: p.searches,
     sources: sources.filter((s) => s.pointIndex === p.index),
   }));
+  // The cases the client's own chapters cite (2 Dec 2026) answer no search point: they show as their own group.
+  const fromClient = sources.filter((s) => s.pointIndex === CLIENT_SOURCE_POINT);
+  if (fromClient.length) pointViews.unshift({ index: CLIENT_SOURCE_POINT, text: CLIENT_SOURCE_POINT_TEXT, outcome: "FOUND", note: null, searches: 0, sources: fromClient });
   const ready = b.status === "READY";
   const rules = { fromClient: b.objectivesFromClient };
   const check = validateObjectives(b.objectives, rules);
