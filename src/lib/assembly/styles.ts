@@ -199,7 +199,8 @@ export function reportStyles(opts: { footnotes?: boolean; profile?: FormatProfil
         name: STYLE.tableText.name,
         basedOn: "Normal",
         next: STYLE.tableText.id,
-        run: { ...run },
+        // A journal paper sets its table text at the caption size (9pt), as the accepted papers do; a report keeps the body size.
+        run: "columns" in p && p.columns ? { ...captionRun } : { ...run },
         paragraph: { alignment: AlignmentType.LEFT, spacing: SINGLE, indent: { left: 0, firstLine: 0 } },
       },
       // R3: hanging indent, 0.5 inch.

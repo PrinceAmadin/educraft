@@ -74,7 +74,7 @@ export const PAPER_TEXT = {
       p.technical
         ? "4. Write formal, concise engineering prose in British English."
         : "4. Write formal academic prose suited to the discipline, in British English. Where the template speaks of design calculations, simulations or prototypes, read it as the study's own method, data and analysis: a survey, an experiment, a case study, a legal or textual analysis, whatever the report actually did.",
-      "5. Cite author-date only, as the template shows. Every work you cite must be in the plan's reference list, and every entry there must be copied from the report's own reference list: never add a work the report does not list, and never change a title, a year or an author.",
+      "5. Cite author-date only, as the template shows: (Pozar, 2012), (Holma and Toskala, 2010), (Onwuka et al., 2018) for three or more authors, several works as (Friis, 1944; Pozar, 2012), and Pozar (2012) when the author is the subject of the sentence. Write \"and\" between two authors, never \"&\". Every work you cite must be in the plan's reference list, and every entry there must be copied from the report's own reference list: never add a work the report does not list, and never change a title, a year or an author.",
       "6. Figures: carry a figure only when its picture marker, [IMAGE: ... | WxH], appears in the report text below. Copy that marker exactly, on its own line, and put the caption on the next line. When a figure the paper needs has no marker (the report came as a PDF, or the figure was drawn in Word), write a placeholder instead and EduCraft's specialist inserts the picture.",
       "7. Never use report-dependent wording: no chapter numbers, no \"this project\", \"the project report\", \"final year project\", \"previous chapter\" or \"the student\". The paper stands on its own.",
       "8. Every number in the paper must be a number the report states, or a value you derive from the report's own numbers in a calculation you show. Never round a reported value to a different figure than the report gives, and never estimate one.",
@@ -87,7 +87,7 @@ export const PAPER_TEXT = {
     "[H2] Title — a major section, the exact planned title, without a number.",
     "[H3] Title — a sub-section, in Title Case, without a letter.",
     "Paragraphs as plain text separated by a blank line. *Asterisks* for italics; every *et al.* in italics.",
-    "Never write that something \"remains one of the…\", \"remains a major/key/significant…\" or \"continues to be a major…\": reviewers read it as machine-written. State the fact with its figure and source.",
+    "Never use \"remains\" or \"remain\" as a linking verb: not \"remains one of the…\", \"remains a major…\", \"remains difficult…\", \"remains limited…\", \"remains unclear…\", nor \"continues to be a major…\". Reviewers read every one of them as machine-written. Write \"is\" or \"are\", or better, state the fact with its figure and source.",
     "Equations: [EQ] the equation in plain Unicode (n = N / (1 + N e²)) | n [/EQ], numbered 1, 2, 3 through the whole paper. In the text always write Eq. (1), or Eqs. (2) and (3), with the parentheses: never \"Equation 1\" or \"Eq. 1\". Define every symbol in the sentence after it.",
     "Tables: a line \"Table n: Caption\", then a pipe table with a header row and a |---| row, then \"Source: …\" on the next line when the data came from somewhere other than the study itself. Number tables 1, 2, 3 through the paper.",
     "A figure from the report: the [IMAGE: … | WxH] marker copied exactly on its own line, then \"Figure n: Caption (source)\" on the next line.",
@@ -111,7 +111,7 @@ export const PAPER_TEXT = {
           ]
         : []),
       `Aim for about ${p.target.toLocaleString("en-GB")} words of body across the five sections (each between 200 and 2,000), an abstract of ${ABSTRACT_BAND.min}-${ABSTRACT_BAND.max} words and ${KEYWORD_BAND.min}-${KEYWORD_BAND.max} keywords.`,
-      "List in \"references\" every work the paper will cite, each copied from the report's own reference list: authors as \"Surname, I.; Surname, I.\", the year, the full title, the journal or publisher, and the DOI when the report gives one.",
+      "List in \"references\" every work the paper will cite, each copied from the report's own reference list: authors as \"Surname, I.; Surname, I.\" (every author the report names; \"et al.\" only where the report itself stops), the year, the full title, and in \"venue\" the journal with its volume, issue and pages as the report gives them (\"Nigerian Journal of Technology, 37(1), 240-248\") or, for a book, \"4th ed. Hoboken: John Wiley and Sons\"; the DOI when the report gives one.",
       "List in \"figures\" the report's own figures the paper carries: usually 3 to 6 for a paper with results (schematics, block diagrams, simulated or measured responses, charts of the findings), fewer only when the report has none the paper discusses. Each picture in the report is a line [IMAGE: … | WxH] with its caption just below it: copy that marker line exactly, write the caption as the paper will print it, and give the section (1 to 5) that shows and discusses it.",
       "Call record_paper_plan now.",
     ].join("\n"),

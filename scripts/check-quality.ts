@@ -281,10 +281,13 @@ const replaceOnce = (s: string, a: string | RegExp, b: string) => {
   check("scan: an opener is not flagged mid-sentence", !hit("Traders said that in recent times prices rose. Sales rose too.", "opener", "MINOR"));
   check("scan: promotional words", hit("The groundbreaking system raised sales.", "promotional") && hit("It played a pivotal role in sales.", "promotional"));
   check("scan: the \"remains one of the\" claim fails anywhere in a sentence (founder, 2 Dec 2026)", hit("Major depressive disorder remains one of the leading contributors to disability (World Health Organization, 2025).", "promotional") && hit("Unemployment continues to be a major challenge in Lagos.", "promotional") && hit("Corruption remained a major obstacle to reform.", "promotional"));
-  check("scan: ordinary uses of remain are left alone", !hit("The question remains unanswered in the literature.", "promotional") && !hit("It remains unclear whether the policy worked.", "promotional"));
+  check("scan: remains as a linking verb fails too (founder, 3 Dec 2026)", hit("Antidepressant response remains difficult to predict.", "promotional") && hit("It remains unclear whether the policy worked.", "promotional") && hit("Such models remain limited in Africa.", "promotional"));
+  check("scan: the noun and the idioms are left alone", !hit("The remains of the colonial fort were surveyed in 2019.", "promotional") && !hit("Whether the reform works remains to be seen in later data.", "promotional") && !hit("What remains is a narrow set of cases.", "promotional"));
   {
     const fx = (t: string) => fixMechanicalVoice(t).text;
     check("fix: remains → is, remain → are, will remain → will be", fx("Depression remains one of the leading causes.") === "Depression is one of the leading causes." && fx("Malaria and typhoid remain a major concern.") === "Malaria and typhoid are a major concern." && fx("Malaria will remain a major concern.") === "Malaria will be a major concern.");
+    check("fix: every linking remains is rewritten", fx("Antidepressant response remains difficult to predict, a limitation.") === "Antidepressant response is difficult to predict, a limitation." && fx("Such models remain limited.") === "Such models are limited." && fx("Results may remain unstable.") === "Results may be unstable.");
+    check("fix: the noun and the idioms are kept", fx("The remains of the fort were found.") === "The remains of the fort were found." && fx("This remains to be seen.") === "This remains to be seen.");
     check("fix: past tense and negatives are left for the scan", fx("Corruption remained a major obstacle.") === "Corruption remained a major obstacle." && fx("It does not remain a major threat.") === "It does not remain a major threat.");
   }
   check("scan: cutting-edge allowed with a citation", !hit("The cutting-edge scanner raised yield (Okafor, 2020).", "promotional"));

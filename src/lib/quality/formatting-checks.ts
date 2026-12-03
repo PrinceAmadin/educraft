@@ -808,8 +808,11 @@ export function runFormattingChecks(
     }
     return issues;
   };
-  push("S2", headingSpacing("before", "S2"), "No space before any heading.");
-  push("S3", headingSpacing("after", "S3"), "No space after any heading.");
+  // A journal paper spaces its headings and paragraphs, as the founder's accepted papers do (3 Dec 2026):
+  // "no space before or after" is the double-spaced report's rule, and a paper set that way reads as one block.
+  const journalSpacingNa = "A journal paper spaces its headings and paragraphs, as the accepted papers do.";
+  push("S2", headingSpacing("before", "S2"), { pass: "No space before any heading.", na: journalSpacingNa }, { na: publication });
+  push("S3", headingSpacing("after", "S3"), { pass: "No space after any heading.", na: journalSpacingNa }, { na: publication });
   push(
     "S4",
     headingSpacing("line", "S4"),
@@ -839,7 +842,7 @@ export function runFormattingChecks(
           fail("S5", "A paragraph has space before or after it.", locate(p)),
         );
     }
-    push("S5", issues, "No extra space before or after any paragraph.");
+    push("S5", issues, { pass: "No extra space before or after any paragraph.", na: journalSpacingNa }, { na: publication });
   }
 
   // ── MG1–MG4 margins ──────────────────────────────────────────────────────
@@ -1075,7 +1078,7 @@ export function runFormattingChecks(
         issues.push(
           fail("P1", "A paragraph has a first-line indent.", locate(p)),
         );
-    push("P1", issues, "No first-line indents.");
+    push("P1", issues, { pass: "No first-line indents.", na: "A journal paper indents each paragraph after a section's first, as the accepted papers do." }, { na: publication });
   }
   {
     const dash = /\p{L}[\s ]*[—–][\s ]*\p{L}/u;

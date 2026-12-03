@@ -31,9 +31,13 @@ import { Packer } from "docx";
 import JSZip from "jszip";
 
 import {
+  JOURNAL_LAYOUT,
   MAX_COLUMN_TABLE_COLUMNS,
   buildPublicationDocument,
   fitsInColumn,
+  journalAuthors,
+  journalCitations,
+  journalReference,
 } from "../src/lib/assembly/assemble-publication";
 import { AssemblyError } from "../src/lib/assembly/errors";
 import {
@@ -784,7 +788,7 @@ void (async () => {
   );
   check(
     "the abstract and keywords are in the front block",
-    xml.includes("ABSTRACT") && xml.includes("Keywords"),
+    xml.includes("ABSTRACT: ") && xml.includes("KEYWORDS: "),
   );
 
   // Numbering runs through the paper, not per chapter: I..V once each, Table 1 and 2, Figure 1,
@@ -812,9 +816,10 @@ void (async () => {
   );
   check(
     "tables and figures are numbered straight through",
-    xml.includes("Table 1:") &&
-      xml.includes("Table 2:") &&
-      xml.includes("Figure 1:"),
+    xml.includes("Table 1.") &&
+      xml.includes("Table 2.") &&
+      xml.includes("Figure 1.") &&
+      !xml.includes("Table 1:"),
   );
   check(
     "the paper has no CHAPTER heading anywhere",
@@ -822,6 +827,39 @@ void (async () => {
   );
 
   check("the reference list closes the paper", xml.includes("REFERENCES"));
+
+  // The founder's accepted papers (3 Dec 2026): spaced paragraphs, column-sized figures, captions with
+  // a full stop, a numbered [1] reference list in their own form, "and" in citations, no DOI links.
+  check("paragraphs are spaced (6pt after the body text)", xml.includes(`w:after="${JOURNAL_LAYOUT.body.after}"`));
+  check("major headings have space above them", xml.includes(`w:before="${JOURNAL_LAYOUT.major.before}"`));
+  {
+    // A picture the report set at the full 6.25 inch page width (600 px), as EC-00035's were: it has to
+    // come out inside its 3.4 inch column, with its shape kept.
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+    const input = publicationInput();
+    input.chapters = [{ number: 1, text: `${input.chapters[0].text}\n\n[IMAGE: word/media/wide.png | 600x364]\nFigure 9: A picture set at the full page width` }];
+    input.media = new Map([["word/media/wide.png", { data: new Uint8Array(png), type: "png" as const }]]);
+    const built = await Packer.toBuffer(buildPublicationDocument(input).doc);
+    const body = await (await JSZip.loadAsync(built)).file("word/document.xml")!.async("string");
+    const extents = [...body.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"/g)].map((m) => [Number(m[1]) / 914400, Number(m[2]) / 914400]);
+    check("a full-page-width picture comes out inside its column", extents.length === 1 && extents[0][0] <= 3.43, extents.map(([w, h]) => `${w.toFixed(2)}x${h.toFixed(2)}in`).join(", "));
+    check("its shape is kept", extents.length === 1 && Math.abs(extents[0][0] / extents[0][1] - 600 / 364) < 0.02);
+    check("its caption reads Figure N. with a full stop", /Figure \d+\. A picture set at the full page width\./.test(body));
+  }
+  const numberingXml = await zip.file("word/numbering.xml")?.async("string") ?? "";
+  check("the reference list is numbered [1], [2]", numberingXml.includes('w:val="[%1]"'));
+  check("no DOI link is printed in the reference list", !/REFERENCES[\s\S]*doi\.org/.test(xml));
+  check("in-text citations say and, not &", journalCitations("(Holma & Toskala, 2010) and Lee & Park (2019)") === "(Holma and Toskala, 2010) and Lee and Park (2019)");
+  check("a company name in prose keeps its &", journalCitations("Johnson & Johnson sells it.") === "Johnson & Johnson sells it.");
+  check("authors: two joined by and", journalAuthors("Holma, H.; Toskala, A.") === "Holma, H. and Toskala, A.");
+  check("authors: several joined by semicolons, the last by and", journalAuthors("Cho, Y. J.; Kim, K. H.; Park, S. O.") === "Cho, Y. J.; Kim, K. H. and Park, S. O.");
+  check("authors: the report's et al. is kept once, never as '& et al.'", journalAuthors("Collins, G. S.; Liu, X.; & et al.") === "Collins, G. S.; Liu, X. et al.");
+  {
+    const segs = journalReference({ title: "A survey of cellular signal boosters", proposedTitle: "", authors: "Onwuka, E. N.; Aibinu, A. M.", year: 2018, journal: "Nigerian Journal of Technology, 37(1), 240-248", doi: "10.4314/njt.v37i1.31" });
+    const text = segs.map((x) => x.text).join("");
+    check("a reference reads in the accepted papers' form", text === "Onwuka, E. N. and Aibinu, A. M. (2018). A survey of cellular signal boosters. Nigerian Journal of Technology, 37(1), 240-248.", text);
+    check("only the journal name is italic", segs.filter((x) => x.italics).map((x) => x.text).join("|") === "Nigerian Journal of Technology");
+  }
   check(
     "only the works it cites are listed",
     report.references.listed === 3 && report.references.leftOut === 1,

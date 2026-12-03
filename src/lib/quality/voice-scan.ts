@@ -97,7 +97,19 @@ export const PROMOTIONAL: readonly { phrase: string; pattern: RegExp; allowCited
 const REMAINS_TAIL =
   "(?:one of the|among the|an? (?:major|key|significant|critical|serious|pressing|persistent|global|leading|central|crucial|fundamental|growing|considerable|notable|important|enduring|ongoing|essential|integral|primary|prominent|dominant|formidable|perennial|recurring|daunting|veritable|substantial|vital)|the (?:most|leading|single|main|primary|biggest|greatest|largest|dominant|principal))\\b";
 export const REMAINS_CLAIM = new RegExp(`\\b(?:remains?|remained|remaining|continues? to (?:be|remain)|continued to (?:be|remain)) ${REMAINS_TAIL}`, "i");
-export const REMAINS_PHRASES: readonly { phrase: string; pattern: RegExp }[] = [{ phrase: "remains one of the / remains a major", pattern: REMAINS_CLAIM }];
+/**
+ * 3 Dec 2026, founder: "remains" as a linking verb is banned outright, not only the "remains one of
+ * the" claim. "Antidepressant response remains difficult to predict" read as machine-written in the
+ * first HQ journal paper. Present tense only (the past tense narrates events); the noun ("the remains
+ * of the city"), "what / nothing / little remains" and "remains to be seen / done" (an idiom with
+ * nothing to swap) are not linking uses.
+ */
+const NOT_LINKING_BEFORE = "(?<!\\b(?:the|its|their|his|her|human|mortal|skeletal|fossil|fossilised|archaeological|these|those|what|nothing|little|much|all that|that which)\\s)";
+export const REMAINS_LINK = new RegExp(`${NOT_LINKING_BEFORE}\\b(?:remains|remain)\\b(?!\\s+(?:to be|of)\\b)(?=\\s+\\S)`, "i");
+export const REMAINS_PHRASES: readonly { phrase: string; pattern: RegExp }[] = [
+  { phrase: "remains one of the / remains a major", pattern: REMAINS_CLAIM },
+  { phrase: "remains (as a linking verb)", pattern: REMAINS_LINK },
+];
 
 /** §2.3 transition words; the scan applies the section's rules to them. */
 export const TRANSITION_WORDS: readonly string[] = ["Firstly", "Secondly", "Thirdly", "Moreover", "Furthermore", "Additionally", "In addition", "Besides", "What is more"];
@@ -252,7 +264,7 @@ export function scanVoice(paragraphs: ProseParagraph[]): VoiceFinding[] {
           out.push(finding(p, s, "promotional", "MAJOR"));
           break;
         }
-        if (REMAINS_CLAIM.test(bare)) out.push(finding(p, s, "promotional", "MAJOR"));
+        if (REMAINS_CLAIM.test(bare) || REMAINS_LINK.test(bare)) out.push(finding(p, s, "promotional", "MAJOR"));
         const meta = META_PHRASES.find((m) => m.pattern.test(bare));
         if (meta && !OUTLINE_SECTION.test(p.section ?? "")) out.push(finding(p, s, "meta", "MAJOR"));
         if (FIRST_PERSON.test(bare)) out.push(finding(p, s, "first_person", "MAJOR"));
@@ -297,6 +309,8 @@ export function scanVoice(paragraphs: ProseParagraph[]): VoiceFinding[] {
 const NEWLINE = String.fromCharCode(10);
 // After "not", "never", "does" and the like the verb cannot be swapped ("does not remain a major …"): the scan keeps those.
 const REMAINS_FIX = new RegExp(`\\b(will|would|may|might|could|should|must|can|to)?(\\s*)(?<!\\b(?:not|never|does|do|did|cannot)\\s)\\b(remains|remain|continues to (?:be|remain)|continue to (?:be|remain)) (?=${REMAINS_TAIL})`, "gi");
+// Every other present-tense linking use (3 Dec 2026): "remains difficult" -> "is difficult", "remain limited" -> "are limited".
+const REMAINS_LINK_FIX = new RegExp(`\\b(will|would|may|might|could|should|must|can|to)?(\\s*)(?<!\\b(?:not|never|does|do|did|cannot)\\s)${NOT_LINKING_BEFORE}\\b(remains|remain)\\b(?!\\s+(?:to be|of)\\b)(?= \\S)`, "gi");
 function fixRemains(line: string): { line: string; fixed: number } {
   let fixed = 0;
   const out = line.replace(REMAINS_FIX, (whole, modal: string | undefined, gap: string, verb: string) => {
@@ -309,7 +323,14 @@ function fixRemains(line: string): { line: string; fixed: number } {
     const cased = verb[0] === verb[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to;
     return `${modal ?? ""}${gap}${cased} `;
   });
-  return { line: out, fixed };
+  const out2 = out.replace(REMAINS_LINK_FIX, (whole, modal: string | undefined, gap: string, verb: string) => {
+    const v = verb.toLowerCase();
+    const to = modal ? "be" : v === "remains" ? "is" : "are";
+    fixed++;
+    const cased = verb[0] === verb[0].toUpperCase() ? to[0].toUpperCase() + to.slice(1) : to;
+    return `${modal ?? ""}${gap}${cased}`;
+  });
+  return { line: out2, fixed };
 }
 export function fixMechanicalVoice(text: string): { text: string; fixed: number } {
   let fixed = 0;

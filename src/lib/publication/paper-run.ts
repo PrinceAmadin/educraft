@@ -411,7 +411,10 @@ const BUILD_SELECT = {
 async function paperInput(run: PaperRun): Promise<AssemblyInput> {
   const plan = run.plan as unknown as PaperPlan;
   const project = await db.project.findUniqueOrThrow({ where: { id: run.projectId }, select: BUILD_SELECT });
-  const text = run.fullOutput ?? "";
+  // The banned constructions are fixed at build time too, so a paper written before a rule changed
+  // (EC-00035's "remains", 3 Dec 2026) comes out clean the next time it is downloaded, with no Claude call.
+  const text = fixMechanicalVoice(run.fullOutput ?? "").text;
+  const abstract = fixMechanicalVoice(plan.abstract ?? "").text;
   return {
     projectCode: project.projectId,
     title: plan.title,
@@ -427,8 +430,9 @@ async function paperInput(run: PaperRun): Promise<AssemblyInput> {
     mode: null,
     section: null,
     documentFormat: "PUBLICATION",
-    paper: { authors: plan.authors, affiliation: plan.affiliation, correspondingEmail: plan.correspondingEmail, abstract: plan.abstract, keywords: plan.keywords },
-    // The founder's template is author-date (Pozar, 2012), so the paper is APA whatever the report used.
+    paper: { authors: plan.authors, affiliation: plan.affiliation, correspondingEmail: plan.correspondingEmail, abstract, keywords: plan.keywords },
+    // Author-date in the text (Pozar, 2012); the reference list is built in the accepted papers' own
+    // form by the journal builder (journalReference), whatever style the report used.
     referencingStyle: "APA_7TH",
     citationPlacement: "NOT_APPLICABLE",
     thematicTitles: { chapter3: null, chapter4: null },

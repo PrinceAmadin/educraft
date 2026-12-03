@@ -580,13 +580,18 @@ export function equationTable(equations: { text: string; number: string }[], ctx
 
 // ─── Tables (T1-T8) ──────────────────────────────────────────────────────────
 
-/** "Table 4.1: Title" with a colon, whatever separator the model used; numbered here when it had none. */
-function tableCaptionText(caption: string | null, label: string, kind: "Table" | "Figure"): { text: string; generated: boolean } {
+/**
+ * "Table 4.1: Title" with a colon, whatever separator the model used; numbered here when it had none.
+ * A journal paper writes "Table 1. Title." instead, as the founder's accepted papers do (`journal`).
+ */
+export function tableCaptionText(caption: string | null, label: string, kind: "Table" | "Figure", journal = false): { text: string; generated: boolean } {
   const re = new RegExp(`^\\**\\s*${kind === "Table" ? "Table" : "Fig(?:ure|\\.)?"}\\s+(\\d+(?:\\.\\d+)?)\\s*[:.\\-–—]?\\s*(.*?)\\s*\\**$`, "i");
   const m = caption ? re.exec(caption.trim()) : null;
-  if (m) return { text: `${kind} ${m[1]}: ${m[2]}`.trim().replace(/:\s*$/, ""), generated: false };
+  const shape = (n: string, title: string) =>
+    journal ? `${kind} ${n}.${title ? ` ${title.replace(/[.:;,\s]+$/, "")}.` : ""}` : `${kind} ${n}${title ? `: ${title}` : ""}`;
+  if (m) return { text: shape(m[1], m[2].trim()), generated: false };
   const title = (caption ?? "").replace(/^\**|\**$/g, "").trim();
-  return { text: `${kind} ${label}${title ? `: ${title}` : ""}`, generated: true };
+  return { text: shape(label, title), generated: true };
 }
 
 const isNumeric = (s: string) => /^[\s(]*[-−+]?[\d.,]+%?\**[)\s]*$/.test(s) || /^[\d.,]+\s*\([\d.,]+%?\)$/.test(s);
@@ -614,7 +619,8 @@ function columnWidths(rows: string[][], columns: number, within: number): number
 }
 
 export function dataTable(block: Extract<Block, { kind: "table" }>, label: string, ctx: Ctx, chapterReport: ChapterReport): (Paragraph | Table)[] {
-  const caption = tableCaptionText(block.caption, label, "Table");
+  const journal = Boolean(ctx.format.columns);
+  const caption = tableCaptionText(block.caption, label, "Table", journal);
   if (caption.generated) chapterReport.warnings.push(`Table ${label} had no caption; one was added.`);
   const threeLine = ctx.format.threeLineTables;
   const width = Math.max(1, block.header.length, ...block.rows.map((r) => r.length));
@@ -636,6 +642,8 @@ export function dataTable(block: Extract<Block, { kind: "table" }>, label: strin
           alignment: col > 0 && (header || isNumeric(text)) ? AlignmentType.CENTER : AlignmentType.LEFT,
           keepNext: keepTogether && !lastRow,
           keepLines: true,
+          // A journal table breathes a little inside each cell, as the founder's papers do.
+          ...(journal ? { spacing: { before: 40, after: 40 } } : {}),
           children: runsFor(text, ctx, { inTable: true, bold: header }),
         }),
       ],
@@ -658,10 +666,25 @@ export function dataTable(block: Extract<Block, { kind: "table" }>, label: strin
   });
 
   const out: (Paragraph | Table)[] = [
-    new Paragraph({ style: STYLE.tableCaption.id, keepNext: true, children: runsFor(caption.text, ctx, { bold: true }) }),
+    new Paragraph({
+      style: STYLE.tableCaption.id,
+      keepNext: true,
+      ...(journal ? { spacing: { before: 160, after: 60 } } : {}),
+      children: runsFor(caption.text, ctx, { bold: true }),
+    }),
     table,
   ];
-  if (block.source) out.push(new Paragraph({ alignment: AlignmentType.LEFT, children: runsFor(`Source: ${block.source}`, ctx) }));
+  if (block.source) {
+    out.push(
+      new Paragraph({
+        alignment: journal ? AlignmentType.CENTER : AlignmentType.LEFT,
+        ...(journal ? { spacing: { before: 40, after: 160 } } : {}),
+        children: runsFor(`Source: ${block.source}`, ctx, { inTable: journal }),
+      }),
+    );
+  } else if (journal) {
+    out.push(new Paragraph({ spacing: { before: 0, after: 120 }, children: [] }));
+  }
   return out;
 }
 

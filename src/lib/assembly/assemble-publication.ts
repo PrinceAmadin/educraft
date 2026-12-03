@@ -25,7 +25,7 @@
  *      Columns -> Apply to: this section.
  */
 
-import { ColumnBreak, Document, HeadingLevel, Paragraph, SectionType, Table, TextRun, type ISectionOptions } from "docx";
+import { AlignmentType, ColumnBreak, Document, HeadingLevel, ImageRun, LevelFormat, Paragraph, SectionType, Table, TextRun, type ISectionOptions } from "docx";
 
 import {
   blank,
@@ -33,12 +33,11 @@ import {
   centred,
   dataTable,
   equationTable,
-  figureBlock,
   formatFor,
   plain,
   profileFor,
-  referencesPages,
   runsFor,
+  tableCaptionText,
   type AssemblyInput,
   type AssemblyReport,
   type ChapterReport,
@@ -47,14 +46,19 @@ import {
 import { AssemblyError } from "./errors";
 import { PUBLICATION_COLUMN_WIDTH, equationNumberText, type FormatProfile } from "./format-profile";
 import { parseChapter, type Block } from "./parse-chapter";
-import { reportStyles } from "./styles";
-import { findPlaceholders, properNounsFrom, renumberEquationRefs } from "./text-rules";
+import { STYLE, reportStyles } from "./styles";
+import type { DocReference } from "@/lib/research-references-doc";
+import { citedReferences, findPlaceholders, properNounsFrom, renumberEquationRefs } from "./text-rules";
 
 /** Every sentence this builder writes, for the founder to read in one place. */
 export const PUBLICATION_ASSEMBLY_TEXT = {
   correspondingAuthor: "Corresponding author",
   abstractHeading: "ABSTRACT",
-  keywordsLabel: "Keywords",
+  abstractLabel: "ABSTRACT: ",
+  keywordsLabel: "KEYWORDS: ",
+  referencesHeading: "REFERENCES",
+  pictureMissing: (n: number) => `Figure ${n}: the picture could not be loaded, so a placeholder stands in its place.`,
+  noCaption: (n: number) => `Figure ${n} had no caption; one was made.`,
   noPaperDetails: "This paper has no title block yet: it needs its authors, institution, abstract and keywords.",
   noSections: "This paper has no sections written yet.",
   notAPublication: "This document is not a journal paper, so it cannot be built as one.",
@@ -104,39 +108,187 @@ function pubSection(p: FormatProfile, columns: 1 | 2, children: ISectionOptions[
   };
 }
 
+/**
+ * The founder's accepted journal papers (Pubilication papers/, Sept 2026), measured from their Word
+ * files: what every paragraph kind carries, in twips. A paper set with 0 before and 0 after everywhere
+ * reads as one block (the first HQ paper, EC-00035, 3 Dec 2026), so every kind states its own.
+ */
+export const JOURNAL_LAYOUT = {
+  title: { after: 160 },
+  authorLine: { after: 40 },
+  affiliation: { after: 40 },
+  frontGap: { after: 160 },
+  abstract: { before: 0, after: 120 },
+  keywords: { before: 0, after: 200 },
+  major: { before: 240, after: 120 },
+  subhead: { before: 160, after: 80 },
+  body: { before: 0, after: 120 },
+  /** Every paragraph after a section's first is indented 0.2 inch, as the accepted papers set them. */
+  paragraphIndent: 288,
+  listItem: { before: 0, after: 60 },
+  picture: { before: 80, after: 40 },
+  figureCaption: { before: 20, after: 140 },
+  reference: { before: 0, after: 60 },
+  /** The accepted papers hold every figure inside its column, 2.3 to 3.8 inches wide. */
+  figureMaxWidthPx: 320,
+  figureMaxHeightPx: 300,
+  /** [1], [2] hanging 0.3 inch, as the accepted papers number their reference lists. */
+  referenceIndent: 432,
+} as const;
+
+const REFERENCE_NUMBERING = "journal-references";
+
 /** The title, the authors, the institution, the corresponding author, the abstract, the keywords. */
 function frontBlock(input: AssemblyInput, ctx: Ctx): Paragraph[] {
   const paper = input.paper;
   if (!paper) throw new AssemblyError(PUBLICATION_ASSEMBLY_TEXT.noPaperDetails, 409, "PAPER_DETAILS_MISSING");
   const p = ctx.format;
+  const L = JOURNAL_LAYOUT;
   const sized = (text: string, half: number, extra: { bold?: boolean; italics?: boolean } = {}) =>
     new TextRun({ text, size: half, sizeComplexScript: half, color: "000000", ...extra });
+  const line = (children: (TextRun | ReturnType<typeof runsFor>[number])[], spacing: { before?: number; after?: number }) =>
+    new Paragraph({ alignment: AlignmentType.CENTER, spacing, children });
 
   const out: Paragraph[] = [
-    centred([sized(input.title?.trim() || input.projectCode, p.titleSize, { bold: true })]),
-    blank(),
-    centred([sized(paper.authors.join(", "), p.size)]),
-    centred([sized(paper.affiliation, p.affiliationSize, { italics: true })]),
+    line([sized(input.title?.trim() || input.projectCode, p.titleSize, { bold: true })], L.title),
+    line([sized(paper.authors.join(", "), p.size)], L.authorLine),
+    line([sized(paper.affiliation, p.affiliationSize, { italics: true })], L.affiliation),
   ];
   if (paper.correspondingEmail?.trim()) {
-    out.push(centred([sized(`${PUBLICATION_ASSEMBLY_TEXT.correspondingAuthor}: ${paper.correspondingEmail.trim()}`, p.affiliationSize)]));
+    out.push(line([sized(`${PUBLICATION_ASSEMBLY_TEXT.correspondingAuthor}: ${paper.correspondingEmail.trim()}`, p.affiliationSize, { italics: true })], L.affiliation));
   }
-  out.push(blank());
-  // The abstract heading is not a numbered major heading - I. INTRODUCTION is the first of those -
-  // so it is a bold centred line rather than a Heading 1.
-  out.push(centred([plain(PUBLICATION_ASSEMBLY_TEXT.abstractHeading, { bold: true })]));
-  out.push(new Paragraph({ children: runsFor(paper.abstract, ctx, { prose: true }) }));
+  out.push(new Paragraph({ spacing: L.frontGap, children: [] }));
+  // ABSTRACT: and KEYWORDS: run in, bold, on justified paragraphs, as the accepted papers set them.
+  out.push(
+    new Paragraph({
+      alignment: AlignmentType.JUSTIFIED,
+      spacing: L.abstract,
+      children: [plain(PUBLICATION_ASSEMBLY_TEXT.abstractLabel, { bold: true }), ...runsFor(journalCitations(paper.abstract), ctx, { prose: true })],
+    }),
+  );
   if (paper.keywords.length) {
     out.push(
       new Paragraph({
-        children: [
-          plain(`${PUBLICATION_ASSEMBLY_TEXT.keywordsLabel}: `, { bold: true, italics: true }),
-          ...runsFor(paper.keywords.join(", "), ctx),
-        ],
+        alignment: AlignmentType.JUSTIFIED,
+        spacing: L.keywords,
+        children: [plain(PUBLICATION_ASSEMBLY_TEXT.keywordsLabel, { bold: true }), ...runsFor(paper.keywords.join(", "), ctx)],
       }),
     );
   }
   return out;
+}
+
+/**
+ * In-text citations the way the accepted papers write them: "(Holma and Toskala, 2010)", never "&".
+ * Only an ampersand between two author names before a year inside parentheses is touched, so a
+ * company name such as "Johnson & Johnson" in running prose is left as written.
+ */
+export function journalCitations(text: string): string {
+  return text.replace(/\(([^()]*?\d{4}[a-z]?[^()]*)\)/g, (whole: string, inner: string) =>
+    inner.includes("&") ? `(${inner.replace(/\s*&\s*/g, " and ")})` : whole,
+  ).replace(/\b(\p{Lu}[\p{L}'\-]+)\s*&\s*(\p{Lu}[\p{L}'\-]+)\s*\((\d{4}[a-z]?)\)/gu, "$1 and $2 ($3)");
+}
+
+/** A figure inside its column: scaled to fit, its shape kept, captioned "Figure 1. Caption." below. */
+function journalFigure(block: Extract<Block, { kind: "figure" }>, n: number, ctx: Ctx, report: ChapterReport): Paragraph[] {
+  const L = JOURNAL_LAYOUT;
+  const description = /\[FIGURE PLACEHOLDER:\s*([^\]]*)\]/i.exec(block.placeholder)?.[1]?.trim() ?? "";
+  const caption = tableCaptionText(block.caption ?? (description || null), String(n), "Figure", true);
+  if (!block.caption) report.warnings.push(PUBLICATION_ASSEMBLY_TEXT.noCaption(n));
+  const picture = block.image ? ctx.media?.get(block.image.key) : undefined;
+  if (block.image && !picture) report.warnings.push(PUBLICATION_ASSEMBLY_TEXT.pictureMissing(n));
+  let figure: Paragraph;
+  if (picture && block.image) {
+    const w = Math.max(1, block.image.width);
+    const h = Math.max(1, block.image.height);
+    const scale = Math.min(1, L.figureMaxWidthPx / w, L.figureMaxHeightPx / h);
+    figure = new Paragraph({
+      alignment: AlignmentType.CENTER,
+      keepNext: true,
+      spacing: L.picture,
+      children: [new ImageRun({ type: picture.type, data: picture.data, transformation: { width: Math.round(w * scale), height: Math.round(h * scale) } })],
+    });
+  } else {
+    figure = new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, spacing: L.picture, children: [plain(block.image ? "[FIGURE PLACEHOLDER: picture missing]" : block.placeholder)] });
+  }
+  const out = [figure, new Paragraph({ style: STYLE.figureCaption.id, spacing: L.figureCaption, children: runsFor(caption.text, ctx, { bold: true }) })];
+  if (block.source) out.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { before: 0, after: 140 }, children: runsFor(`Source: ${block.source}`, ctx, { inTable: true }) }));
+  return out;
+}
+
+/** "Pozar, D. M." / "Holma, H. and Toskala, A." / "Cho, Y. J.; Kim, K. H. and Park, S. O." */
+export function journalAuthors(authors: string | null): string {
+  const raw = (authors ?? "").split(/\s*;\s*/).map((a) => a.trim()).filter(Boolean);
+  const etAl = raw.some((a) => /^(?:&\s*)?et\.?\s*al\.?$/i.test(a) || /\bet\.?\s*al\.?$/i.test(a));
+  const names = raw
+    .map((a) => a.replace(/^&\s*/, "").replace(/,?\s*(?:&\s*)?et\.?\s*al\.?$/i, "").trim())
+    .filter((a) => a && !/^et\.?\s*al\.?$/i.test(a));
+  if (!names.length) return "";
+  if (etAl) return `${names.join("; ")} et al.`;
+  if (names.length === 1) return names[0];
+  return `${names.slice(0, -1).join("; ")} and ${names[names.length - 1]}`;
+}
+
+/** "Journal Name, 7(1), 56-60" split into the name (italic) and its volume and pages (plain). */
+function venueParts(venue: string | null): { name: string; rest: string } | null {
+  const v = (venue ?? "").replace(/\s+/g, " ").replace(/\s*https?:\/\/\S+/g, "").replace(/[.\s]+$/, "").trim();
+  if (!v) return null;
+  const m = /^(.*?)(,\s*(?:\d|vol\.?|pp\.?|[A-Z]?\d).*)$/i.exec(v);
+  return m && m[1].trim() ? { name: m[1].trim(), rest: m[2] } : { name: v, rest: "" };
+}
+
+const stopAfter = (s: string) => (/[.?!]$/.test(s) ? s : `${s}.`);
+
+/**
+ * One entry of the reference list in the accepted papers' form:
+ * "Holma, H. and Toskala, A. (2010). WCDMA for UMTS. *Journal*, 7(1), 56-60." No DOI link: none of
+ * the accepted papers prints one.
+ */
+export function journalReference(r: DocReference): { text: string; italics?: boolean }[] {
+  const authors = journalAuthors(r.authors);
+  const year = r.year ? String(r.year) : "n.d.";
+  const title = stopAfter((r.title ?? r.proposedTitle ?? "").replace(/\s+/g, " ").trim());
+  const venue = venueParts(r.journal);
+  const head = authors ? `${authors} (${year}). ` : `(${year}). `;
+  const segs: { text: string; italics?: boolean }[] = [];
+  const at = head.indexOf("et al.");
+  if (at >= 0) segs.push({ text: head.slice(0, at) }, { text: "et al.", italics: true }, { text: head.slice(at + 6) });
+  else segs.push({ text: head });
+  segs.push({ text: `${title} ` });
+  if (venue) segs.push({ text: venue.name, italics: true }, { text: `${venue.rest}.` });
+  return segs;
+}
+
+function journalReferences(input: AssemblyInput, ctx: Ctx): Paragraph[] {
+  // Only the works the paper cites (in its sections or its abstract), as before: an uncited entry is a
+  // reviewer's first complaint.
+  const texts = [...input.chapters.map((c) => journalCitations(c.text)), journalCitations(input.paper?.abstract ?? "")];
+  const { cited, uncited, unmatched } = citedReferences(input.references, texts);
+  const seen = new Set<string>();
+  const refs = cited
+    .filter((r) => {
+      const key = `${(r.title ?? r.proposedTitle ?? "").toLowerCase().replace(/\W+/g, "")}|${r.year ?? ""}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => (a.authors ?? a.title ?? "").localeCompare(b.authors ?? b.title ?? "", "en", { sensitivity: "base" }));
+  ctx.report.references = { style: input.referencingStyle, listedAs: input.referencingStyle, listed: refs.length, leftOut: uncited.length, unmatchedCitations: unmatched };
+  if (!refs.length) return [];
+  return [
+    new Paragraph({ heading: HeadingLevel.HEADING_1, spacing: JOURNAL_LAYOUT.major, children: [plain(PUBLICATION_ASSEMBLY_TEXT.referencesHeading, { bold: true })] }),
+    ...refs.map((r) => {
+      const segs = journalReference(r);
+      ctx.report.etAl += segs.filter((s) => s.italics && s.text === "et al.").length;
+      return new Paragraph({
+        style: STYLE.reference.id,
+        alignment: AlignmentType.JUSTIFIED,
+        spacing: JOURNAL_LAYOUT.reference,
+        numbering: { reference: REFERENCE_NUMBERING, level: 0 },
+        children: segs.map((s) => new TextRun({ text: s.text, ...(s.italics ? { italics: true } : {}) })),
+      });
+    }),
+  ];
 }
 
 /** What a run of content is: the two-column body, or one float laid across the page. */
@@ -161,6 +313,8 @@ function paperFlows(input: AssemblyInput, ctx: Ctx): Flow[] {
 
   let major = 0;
   let subhead = 0;
+  // The first paragraph under a heading, a table or a figure starts flush; the ones after it are indented.
+  let indentNext = false;
   let equationNo = 0;
   let tableNo = 0;
   let figureNo = 0;
@@ -199,7 +353,8 @@ function paperFlows(input: AssemblyInput, ctx: Ctx): Flow[] {
             const text = `${majorNumber(major)}. ${block.text.toUpperCase()}`;
             if (text !== block.text) ctx.report.headingsRecased++;
             sectionReport.title = text;
-            add(new Paragraph({ heading: HeadingLevel.HEADING_1, children: [plain(text, { bold: true })] }));
+            add(new Paragraph({ heading: HeadingLevel.HEADING_1, spacing: JOURNAL_LAYOUT.major, children: [plain(text, { bold: true })] }));
+            indentNext = false;
           } else {
             // A lettered subhead: left, Title Case, bold italic.
             subhead++;
@@ -208,21 +363,33 @@ function paperFlows(input: AssemblyInput, ctx: Ctx): Flow[] {
             add(
               new Paragraph({
                 heading: HeadingLevel.HEADING_3,
+                spacing: JOURNAL_LAYOUT.subhead,
                 children: [plain(`${subheadLetter(subhead)}. ${cased}`, { bold: true, italics: true })],
               }),
             );
+            indentNext = false;
           }
           break;
         }
         case "paragraph":
-          add(new Paragraph({ children: runsFor(renumberEquationRefs(block.text, numberMap), ctx, { prose: true }) }));
+          add(
+            new Paragraph({
+              alignment: AlignmentType.JUSTIFIED,
+              spacing: JOURNAL_LAYOUT.body,
+              ...(indentNext ? { indent: { firstLine: JOURNAL_LAYOUT.paragraphIndent } } : {}),
+              children: runsFor(journalCitations(renumberEquationRefs(block.text, numberMap)), ctx, { prose: true }),
+            }),
+          );
+          indentNext = true;
           break;
         case "list":
           for (const item of block.items) {
             add(
               new Paragraph({
                 indent: { left: 360, hanging: 360 },
-                children: [plain(`${item.marker} `), ...runsFor(renumberEquationRefs(item.text, numberMap), ctx, { prose: true })],
+                alignment: AlignmentType.JUSTIFIED,
+                spacing: JOURNAL_LAYOUT.listItem,
+                children: [plain(`${item.marker} `), ...runsFor(journalCitations(renumberEquationRefs(item.text, numberMap)), ctx, { prose: true })],
               }),
             );
           }
@@ -246,12 +413,14 @@ function paperFlows(input: AssemblyInput, ctx: Ctx): Flow[] {
           const width = fitsInColumn(block) ? "column" : "page";
           if (width === "page") sectionReport.warnings.push(PUBLICATION_ASSEMBLY_TEXT.wideTable(String(tableNo)));
           for (const item of dataTable(block, String(tableNo), ctx, sectionReport)) add(item, width);
+          indentNext = false;
           break;
         }
         case "figure":
           figureNo++;
           sectionReport.figures++;
-          for (const item of figureBlock(block, String(figureNo), ctx, sectionReport)) add(item);
+          for (const item of journalFigure(block, figureNo, ctx, sectionReport)) add(item);
+          indentNext = false;
           break;
         case "endnotes":
           // A paper cites author-date in the text; there are no notes to place.
@@ -261,8 +430,8 @@ function paperFlows(input: AssemblyInput, ctx: Ctx): Flow[] {
     }
   }
 
-  // The reference list closes the paper inside the columns, with no page break before it.
-  for (const item of referencesPages(input, ctx, new Set(), { pageBreak: false })) add(item);
+  // The reference list closes the paper inside the columns, numbered [1], [2] as the accepted papers do.
+  for (const item of journalReferences(input, ctx)) add(item);
   return flows.filter((f) => f.items.length > 0);
 }
 
@@ -316,6 +485,22 @@ export function buildPublicationDocument(input: AssemblyInput): { doc: Document;
     creator: "EduCraft",
     title: input.title ?? input.projectCode,
     styles: reportStyles({ profile: format }),
+    numbering: {
+      config: [
+        {
+          reference: REFERENCE_NUMBERING,
+          levels: [
+            {
+              level: 0,
+              format: LevelFormat.DECIMAL,
+              text: "[%1]",
+              alignment: AlignmentType.LEFT,
+              style: { paragraph: { indent: { left: JOURNAL_LAYOUT.referenceIndent, hanging: JOURNAL_LAYOUT.referenceIndent } } },
+            },
+          ],
+        },
+      ],
+    },
     sections,
   });
   return { doc, report };
