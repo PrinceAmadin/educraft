@@ -1283,7 +1283,9 @@ export function runFormattingChecks(
         issues.push(
           fail("T1", "The table's header row does not repeat.", where),
         );
+      // A journal table may run on into the next column (its rows still cannot split, its header repeats).
       if (
+        !publication &&
         rows.length - 1 <= 40 &&
         rows
           .slice(0, -1)

@@ -626,7 +626,10 @@ export function dataTable(block: Extract<Block, { kind: "table" }>, label: strin
   const width = Math.max(1, block.header.length, ...block.rows.map((r) => r.length));
   const within = ctx.format.columns ? PUBLICATION_COLUMN_WIDTH : ctx.format.textWidth;
   const colWidths = columnWidths([block.header, ...block.rows], width, within);
-  const keepTogether = block.rows.length <= 40;
+  // A report keeps a table of 40 rows or fewer on one page. A journal table may continue into the next
+  // column under its repeated header row, as the accepted papers' tables do: held whole, a tall table
+  // jumped to the next page and left a hole under the text (EC-00035, 3 Dec 2026).
+  const keepTogether = !journal && block.rows.length <= 40;
 
   const cell = (text: string, col: number, header: boolean, lastRow: boolean) =>
     new TableCell({
@@ -641,7 +644,10 @@ export function dataTable(block: Extract<Block, { kind: "table" }>, label: strin
           style: STYLE.tableText.id,
           alignment: col > 0 && (header || isNumeric(text)) ? AlignmentType.CENTER : AlignmentType.LEFT,
           // A journal table's source line stays with its last row (EC-00035's Table 3 lost it to the next column).
-          keepNext: keepTogether && (!lastRow || (journal && Boolean(block.source))),
+          keepNext: keepTogether
+            ? !lastRow
+            : // A journal table: its header row stays with the first row, its last row with its source line.
+              journal && ((header && !lastRow) || (lastRow && Boolean(block.source))),
           keepLines: true,
           // A journal table breathes a little inside each cell, as the founder's papers do.
           ...(journal ? { spacing: { before: 40, after: 40 } } : {}),
