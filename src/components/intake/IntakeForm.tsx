@@ -95,7 +95,7 @@ const STEP_FIELDS: Record<IntakeTemplate, Record<string, (keyof IntakeSubmitInpu
   },
   academic_publication: {
     personal: ["fullName", "phone", "email", "universityId", "department", "level", "referralCode"],
-    source: ["projectTitle", "attachments", "specialInstructions", "clientDeadline"],
+    source: ["projectTitle", "attachments", "specialInstructions", "clientDeadline", "isExpressDelivery"],
     review: ["agreeTerms"],
   },
   career_cv: {
@@ -608,6 +608,7 @@ function PublicationSourceStep({ service }: { service: ServiceProp }) {
       </div>
 
       <DeadlineField />
+      <ExpressField service={service} />
     </div>
   );
 }
