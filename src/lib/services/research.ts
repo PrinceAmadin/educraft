@@ -2,6 +2,7 @@ import type { Prisma, ReferenceClassification } from "@prisma/client";
 import { isPublicationService } from "@/lib/publication-pricing";
 import { db } from "@/lib/db";
 import { seedClientReferences } from "@/lib/services/research-client-seed";
+import { listFrom } from "@/lib/research/source-policy";
 import { referenceCeiling, researchTargetFor, type DegreeLevel } from "@/lib/degree-level";
 import { callClaudeForJson, AnthropicError } from "@/lib/anthropic";
 import { resolveOpenAccessPdf } from "@/lib/unpaywall";
@@ -318,9 +319,9 @@ Reason like a supervisor about the whole title, then write the four fields concr
     });
     return {
       goal: (result.goal ?? "").trim(),
-      components: (result.components ?? []).map((s) => s.trim()).filter(Boolean),
-      subproblems: (result.subproblems ?? []).map((s) => s.trim()).filter(Boolean),
-      offTopicGuards: (result.offTopicGuards ?? []).map((s) => s.trim()).filter(Boolean),
+      components: strings(listFrom(result.components, "components")),
+      subproblems: strings(listFrom(result.subproblems, "subproblems")),
+      offTopicGuards: strings(listFrom(result.offTopicGuards, "offTopicGuards")),
     };
   } catch (error) {
     if (error instanceof AnthropicError) throw new ResearchError(error.message);
@@ -400,7 +401,10 @@ Mark a query "foundational" when it should find older, highly-cited landmark pap
       maxTokens: 1024,
       usage: { projectId: ctx.id, subsystem: "research_pipeline", step: "write_search_queries" },
     });
-    queries = result.queries ?? [];
+    // A list sent as a JSON string (seen live on EC-00034) used to read as no queries at all.
+    queries = listFrom(result.queries, "queries").map((q) =>
+      typeof q === "string" ? { query: q } : (q as { query: string; foundational?: boolean }),
+    );
   } catch (error) {
     if (error instanceof AnthropicError) throw new ResearchError(error.message);
     throw error;
@@ -409,12 +413,17 @@ Mark a query "foundational" when it should find older, highly-cited landmark pap
   const used = new Set(previous.map((q) => titleKey(q.replace(FOUNDATIONAL_PREFIX, ""))));
   const fresh: string[] = [];
   for (const q of queries) {
-    const text = q.query?.trim();
+    const text = typeof q?.query === "string" ? q.query.trim() : "";
     if (!text) continue;
     const key = titleKey(text);
     if (!key || used.has(key)) continue;
     used.add(key);
     fresh.push(q.foundational ? `${FOUNDATIONAL_PREFIX}${text}` : text);
+  }
+  // The FIRST batch can never be empty for a real topic: treat it as a bad reply and let the runner
+  // retry the step, instead of marking the queries exhausted and failing the run without a search.
+  if (previous.length === 0 && fresh.length === 0) {
+    throw new Error("The search-query reply held no usable queries; trying again.");
   }
   return fresh;
 }
@@ -490,7 +499,7 @@ Classify every reference listed, using its exact id.`;
       maxTokens: 4096,
       usage: { projectId: ctx.id, subsystem: "research_pipeline", step: "classify_references" },
     });
-    return result.classifications ?? [];
+    return listFrom(result.classifications, "classifications") as ClassificationResult[];
   } catch (error) {
     if (error instanceof AnthropicError) throw new ResearchError(error.message);
     throw error;
@@ -1030,8 +1039,8 @@ Be strict but conservative. Aim to demote maybe 5–15% of the set on a typical 
       usage: { projectId: ctx.id, subsystem: "research_pipeline", step: "curate_references" },
     });
     return {
-      demote: (result.demote ?? []).filter((d) => d.referenceId && d.reason && d.category),
-      gaps: (result.gaps ?? []).map((g) => g.trim()).filter(Boolean),
+      demote: (listFrom(result.demote, "demote") as typeof result.demote).filter((d) => d && d.referenceId && d.reason && d.category),
+      gaps: strings(listFrom(result.gaps, "gaps")),
     };
   } catch (error) {
     if (error instanceof AnthropicError) throw new ResearchError(error.message);
@@ -1242,11 +1251,11 @@ export async function computeSupervisorGrouping(
     // double-shows a reference or shows one that isn't in the kept set.
     const validIds = new Set(kept.map((r) => r.id));
     const seen = new Set<string>();
-    const groups = (result.groups ?? [])
+    const groups = (listFrom(result.groups, "groups") as typeof result.groups)
       .filter((g) => Number.isInteger(g.subproblemIndex) && g.subproblemIndex >= 0 && g.subproblemIndex < analysis.subproblems.length)
       .map((g) => ({
         subproblemIndex: g.subproblemIndex,
-        referenceIds: (g.referenceIds ?? []).filter((id) => {
+        referenceIds: (listFrom(g.referenceIds, "referenceIds") as string[]).filter((id) => {
           if (!validIds.has(id) || seen.has(id)) return false;
           seen.add(id);
           return true;
@@ -1363,4 +1372,9 @@ async function advanceUploadingDrive(job: Job, ctx: ProjectContext): Promise<Adv
     }
   }
   return { job: next, done: true };
+}
+
+/** The non-empty, trimmed strings of a list read from a tool reply. */
+function strings(list: unknown[]): string[] {
+  return list.filter((v): v is string => typeof v === "string").map((v) => v.trim()).filter(Boolean);
 }
