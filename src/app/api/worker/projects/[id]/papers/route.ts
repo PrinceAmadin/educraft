@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { badRequest, requireWorker, serverError } from "@/lib/api";
+import { auth } from "@/lib/auth";
+import { showsAiBalance } from "@/lib/rbac";
+import { getCreditBalance } from "@/lib/services/ai-usage";
 import { db } from "@/lib/db";
 import { resolveGenerationProject } from "@/lib/generation/generate-chapter";
 import { projectNotFound } from "@/lib/generation/route-helpers";
@@ -11,16 +14,28 @@ export const runtime = "nodejs";
 // The first slice of a run (the plan, often a first part) runs in this invocation's background.
 export const maxDuration = 300;
 
-/** GET: the papers of the specialist's own publication order, without Claude costs. */
+/**
+ * GET: the papers of the specialist's own publication order. Claude costs and the credit left are
+ * shown only to a login that may see the Claude balance (the founder and the CFO holding a worker
+ * record); every other specialist gets the same card without them.
+ */
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
   const guard = await requireWorker();
   if (!guard.ok) return guard.response;
   try {
     const project = await resolveGenerationProject(params.id, guard.workerId);
     if (!project) return projectNotFound();
-    const views = await paperViews(project.id, { restartStalled: true });
+    const session = await auth();
+    const showCost = showsAiBalance(session?.user?.role);
+    const [views, balance] = await Promise.all([
+      paperViews(project.id, { restartStalled: true }),
+      showCost ? getCreditBalance().catch(() => null) : Promise.resolve(null),
+    ]);
+    const credit = balance?.configured
+      ? { remainingUsd: balance.remainingUsd, remainingNaira: balance.remainingNaira, percentRemaining: balance.percentRemaining, level: balance.level }
+      : null;
     return NextResponse.json(
-      { ...views, papers: views.papers.map((p) => ({ ...p, costNaira: 0 })) },
+      { ...views, papers: showCost ? views.papers : views.papers.map((p) => ({ ...p, costNaira: 0 })), showCost, credit },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {

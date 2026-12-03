@@ -48,9 +48,13 @@ export const PAPERS_CARD_TEXT = {
     confirmLabel: "Write it",
   }),
   askCoo: "To write this paper again, ask the COO.",
+  credit: (c: { remainingNaira: number; remainingUsd: number; percentRemaining: number }) =>
+    `Claude credit left: ₦${Math.round(c.remainingNaira).toLocaleString("en-NG")} ($${c.remainingUsd.toFixed(2)}, ${c.percentRemaining}%). A paper costs about ₦500 to ₦1,000.`,
+  creditUnset: "Claude credit left: not set. Enter the balance on Finance > AI usage to track it here.",
 } as const;
 
-type Response = { papers: PaperView[]; ordered: number };
+type Credit = { remainingUsd: number; remainingNaira: number; percentRemaining: number; level: "ok" | "low" | "critical" };
+type Response = { papers: PaperView[]; ordered: number; showCost?: boolean; credit?: Credit | null };
 
 const ACTIVE = new Set(["PENDING", "PLANNING", "WRITING"]);
 
@@ -92,7 +96,7 @@ function CheckRow({ check }: { check: PaperCheck }) {
   );
 }
 
-function PaperBlock({ view, endpoint, onChange, specialist }: { view: PaperView; endpoint: string; onChange: () => void; specialist: boolean }) {
+function PaperBlock({ view, endpoint, onChange, specialist, showCost }: { view: PaperView; endpoint: string; onChange: () => void; specialist: boolean; showCost: boolean }) {
   const confirm = useConfirm();
   const [focus, setFocus] = React.useState(view.requestedFocus ?? "");
   const [busy, setBusy] = React.useState<string | null>(null);
@@ -114,7 +118,7 @@ function PaperBlock({ view, endpoint, onChange, specialist }: { view: PaperView;
   }
 
   async function write(replace: boolean) {
-    const ok = await confirm(replace ? PAPERS_CARD_TEXT.confirmRewrite(n) : specialist ? PAPERS_CARD_TEXT.specialistConfirm(n) : PAPERS_CARD_TEXT.confirmWrite(n));
+    const ok = await confirm(replace ? PAPERS_CARD_TEXT.confirmRewrite(n) : specialist && !showCost ? PAPERS_CARD_TEXT.specialistConfirm(n) : PAPERS_CARD_TEXT.confirmWrite(n));
     if (ok) await post({ action: "start", paper: n, focus: focus.trim() || null, replace }, "write");
   }
 
@@ -269,6 +273,15 @@ export function PapersCard({ endpoint, specialist = false }: { endpoint: string;
         </div>
       </div>
       {error ? <p className="text-sm text-danger">{error}</p> : null}
+      {data?.showCost ? (
+        <p
+          className={`rounded-xl p-3 text-sm ${
+            data.credit?.level === "critical" ? "bg-danger/10 text-danger" : data.credit?.level === "low" ? "bg-gold/10 text-foreground" : "bg-zone text-foreground"
+          }`}
+        >
+          {data.credit ? PAPERS_CARD_TEXT.credit(data.credit) : PAPERS_CARD_TEXT.creditUnset}
+        </p>
+      ) : null}
       {!data && !error ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <LuLoaderCircle className="h-4 w-4 animate-spin" aria-hidden />
@@ -278,7 +291,7 @@ export function PapersCard({ endpoint, specialist = false }: { endpoint: string;
       {data ? (
         <div className="divide-y divide-border/60">
           {data.papers.map((p) => (
-            <PaperBlock key={`${p.paper}-${p.status}-${p.completedAt ?? ""}`} view={p} endpoint={endpoint} onChange={() => void load()} specialist={specialist} />
+            <PaperBlock key={`${p.paper}-${p.status}-${p.completedAt ?? ""}`} view={p} endpoint={endpoint} onChange={() => void load()} specialist={specialist} showCost={!specialist || Boolean(data.showCost)} />
           ))}
         </div>
       ) : null}
