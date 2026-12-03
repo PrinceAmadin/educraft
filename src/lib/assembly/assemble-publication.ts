@@ -25,7 +25,7 @@
  *      Columns -> Apply to: this section.
  */
 
-import { AlignmentType, ColumnBreak, Document, HeadingLevel, ImageRun, LevelFormat, Paragraph, SectionType, Table, TextRun, type ISectionOptions } from "docx";
+import { AlignmentType, Document, HeadingLevel, ImageRun, LevelFormat, Paragraph, SectionType, Table, TextRun, type ISectionOptions } from "docx";
 
 import {
   blank,
@@ -63,6 +63,7 @@ export const PUBLICATION_ASSEMBLY_TEXT = {
   noSections: "This paper has no sections written yet.",
   notAPublication: "This document is not a journal paper, so it cannot be built as one.",
   wideTable: (label: string) => `Table ${label} is too wide for a column, so it is laid across the page.`,
+  wideFigure: (n: number) => `Figure ${n} is wide, so it is laid across the page where it can be read.`,
   notesLeftOut: "The notes block in this section was left out: a paper cites its sources in the text.",
 } as const;
 
@@ -132,6 +133,13 @@ export const JOURNAL_LAYOUT = {
   /** The accepted papers hold every figure inside its column, 2.3 to 3.8 inches wide. */
   figureMaxWidthPx: 320,
   figureMaxHeightPx: 300,
+  /**
+   * A wide figure squeezed into a column cannot be read (EC-00035's PRISMA and architecture diagrams,
+   * 3 Dec 2026), so it is laid across the page instead, as journals do with two-column figures.
+   */
+  wideFigureMaxWidthPx: 624,
+  wideFigureMaxHeightPx: 336,
+  wideFigureRatio: 1.2,
   /** [1], [2] hanging 0.3 inch, as the accepted papers number their reference lists. */
   referenceIndent: 432,
 } as const;
@@ -189,9 +197,21 @@ export function journalCitations(text: string): string {
   ).replace(/\b(\p{Lu}[\p{L}'\-]+)\s*&\s*(\p{Lu}[\p{L}'\-]+)\s*\((\d{4}[a-z]?)\)/gu, "$1 and $2 ($3)");
 }
 
-/** A figure inside its column: scaled to fit, its shape kept, captioned "Figure 1. Caption." below. */
-function journalFigure(block: Extract<Block, { kind: "figure" }>, n: number, ctx: Ctx, report: ChapterReport): Paragraph[] {
+/**
+ * True when a figure's picture is wide (at least 1.2 times as wide as tall) and would have to shrink to
+ * fit a column: it then goes across the page. A tall or square picture, or a placeholder, stays in its column.
+ */
+export function figureSpansPage(block: Extract<Block, { kind: "figure" }>): boolean {
+  const img = block.image;
+  if (!img || img.width <= 0 || img.height <= 0) return false;
+  return img.width / img.height >= JOURNAL_LAYOUT.wideFigureRatio && img.width > JOURNAL_LAYOUT.figureMaxWidthPx;
+}
+
+/** A figure in its column or across the page: scaled to fit, its shape kept, captioned "Figure 1. Caption." below. */
+function journalFigure(block: Extract<Block, { kind: "figure" }>, n: number, ctx: Ctx, report: ChapterReport, across = false): Paragraph[] {
   const L = JOURNAL_LAYOUT;
+  const maxW = across ? L.wideFigureMaxWidthPx : L.figureMaxWidthPx;
+  const maxH = across ? L.wideFigureMaxHeightPx : L.figureMaxHeightPx;
   const description = /\[FIGURE PLACEHOLDER:\s*([^\]]*)\]/i.exec(block.placeholder)?.[1]?.trim() ?? "";
   const caption = tableCaptionText(block.caption ?? (description || null), String(n), "Figure", true);
   if (!block.caption) report.warnings.push(PUBLICATION_ASSEMBLY_TEXT.noCaption(n));
@@ -201,7 +221,7 @@ function journalFigure(block: Extract<Block, { kind: "figure" }>, n: number, ctx
   if (picture && block.image) {
     const w = Math.max(1, block.image.width);
     const h = Math.max(1, block.image.height);
-    const scale = Math.min(1, L.figureMaxWidthPx / w, L.figureMaxHeightPx / h);
+    const scale = Math.min(1, maxW / w, maxH / h);
     figure = new Paragraph({
       alignment: AlignmentType.CENTER,
       keepNext: true,
@@ -419,7 +439,9 @@ function paperFlows(input: AssemblyInput, ctx: Ctx): Flow[] {
         case "figure":
           figureNo++;
           sectionReport.figures++;
-          for (const item of journalFigure(block, figureNo, ctx, sectionReport)) add(item);
+          const across = figureSpansPage(block);
+          if (across) sectionReport.warnings.push(PUBLICATION_ASSEMBLY_TEXT.wideFigure(figureNo));
+          for (const item of journalFigure(block, figureNo, ctx, sectionReport, across)) add(item, across ? "page" : "column");
           indentNext = false;
           break;
         case "endnotes":
@@ -475,9 +497,9 @@ export function buildPublicationDocument(input: AssemblyInput): { doc: Document;
     const flow = flows[i];
     const columns: 1 | 2 = flow.width === "page" ? 1 : 2;
     const children = [...flow.items];
-    // Balance the columns where the body is about to be interrupted by a full-width float, so it
-    // does not leave a short left column against an empty right one.
-    if (columns === 2 && flows[i + 1]?.width === "page") children.push(new Paragraph({ children: [new ColumnBreak()] }));
+    // No column break before a full-width float: Word balances the two columns by itself at a continuous
+    // section break. A forced break did the opposite, ending the left column there and leaving the right
+    // one empty above the float (seen in Word on EC-00035, 3 Dec 2026: 9 pages became 11).
     sections.push(pubSection(format, columns, children as ISectionOptions["children"]));
   }
 

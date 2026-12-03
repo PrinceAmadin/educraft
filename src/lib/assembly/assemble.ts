@@ -640,7 +640,8 @@ export function dataTable(block: Extract<Block, { kind: "table" }>, label: strin
         new Paragraph({
           style: STYLE.tableText.id,
           alignment: col > 0 && (header || isNumeric(text)) ? AlignmentType.CENTER : AlignmentType.LEFT,
-          keepNext: keepTogether && !lastRow,
+          // A journal table's source line stays with its last row (EC-00035's Table 3 lost it to the next column).
+          keepNext: keepTogether && (!lastRow || (journal && Boolean(block.source))),
           keepLines: true,
           // A journal table breathes a little inside each cell, as the founder's papers do.
           ...(journal ? { spacing: { before: 40, after: 40 } } : {}),

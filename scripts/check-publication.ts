@@ -34,6 +34,7 @@ import {
   JOURNAL_LAYOUT,
   MAX_COLUMN_TABLE_COLUMNS,
   buildPublicationDocument,
+  figureSpansPage,
   fitsInColumn,
   journalAuthors,
   journalCitations,
@@ -769,8 +770,10 @@ void (async () => {
       sectPrs.length - 1,
   );
   check(
-    "the columns are balanced before the full-width float",
-    xml.includes('<w:br w:type="column"/>'),
+    // Word balances the columns at the continuous section break; a forced column break left the right
+    // column empty above the float (EC-00035 in Word, 3 Dec 2026).
+    "no forced column break before the full-width float (Word balances the columns itself)",
+    !xml.includes('<w:br w:type="column"/>'),
   );
 
   check(
@@ -833,18 +836,39 @@ void (async () => {
   check("paragraphs are spaced (6pt after the body text)", xml.includes(`w:after="${JOURNAL_LAYOUT.body.after}"`));
   check("major headings have space above them", xml.includes(`w:before="${JOURNAL_LAYOUT.major.before}"`));
   {
-    // A picture the report set at the full 6.25 inch page width (600 px), as EC-00035's were: it has to
-    // come out inside its 3.4 inch column, with its shape kept.
+    // A wide picture the report set at the full 6.25 inch page width (600 px), as EC-00035's were: in a
+    // 3.4 inch column it could not be read, so it goes across the page (3 Dec 2026). A tall one stays in
+    // its column.
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
     const input = publicationInput();
-    input.chapters = [{ number: 1, text: `${input.chapters[0].text}\n\n[IMAGE: word/media/wide.png | 600x364]\nFigure 9: A picture set at the full page width` }];
-    input.media = new Map([["word/media/wide.png", { data: new Uint8Array(png), type: "png" as const }]]);
+    input.chapters = [
+      {
+        number: 1,
+        text: `${input.chapters[0].text}\n\n[IMAGE: word/media/wide.png | 600x364]\nFigure 9: A picture set at the full page width\n\nThe chart below is tall.\n\n[IMAGE: word/media/tall.png | 300x500]\nFigure 10: A tall chart`,
+      },
+    ];
+    input.media = new Map([
+      ["word/media/wide.png", { data: new Uint8Array(png), type: "png" as const }],
+      ["word/media/tall.png", { data: new Uint8Array(png), type: "png" as const }],
+    ]);
     const built = await Packer.toBuffer(buildPublicationDocument(input).doc);
     const body = await (await JSZip.loadAsync(built)).file("word/document.xml")!.async("string");
     const extents = [...body.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"/g)].map((m) => [Number(m[1]) / 914400, Number(m[2]) / 914400]);
-    check("a full-page-width picture comes out inside its column", extents.length === 1 && extents[0][0] <= 3.43, extents.map(([w, h]) => `${w.toFixed(2)}x${h.toFixed(2)}in`).join(", "));
-    check("its shape is kept", extents.length === 1 && Math.abs(extents[0][0] / extents[0][1] - 600 / 364) < 0.02);
+    const shown = extents.map(([w, h]) => `${w.toFixed(2)}x${h.toFixed(2)}in`).join(", ");
+    check("a wide picture goes across the page, readable", extents.length === 2 && extents[0][0] >= 4 && extents[0][0] <= 6.5, shown);
+    check("its shape is kept", extents.length === 2 && Math.abs(extents[0][0] / extents[0][1] - 600 / 364) < 0.02);
+    check("a tall picture stays inside its column", extents.length === 2 && extents[1][0] <= 3.43, shown);
+    const picAt = body.indexOf("word/media") >= 0 ? body.indexOf("<wp:extent") : -1;
+    const sectBefore = [...body.slice(0, picAt).matchAll(/<w:cols[^>]*\/>|<w:cols[^>]*>/g)].pop()?.[0] ?? "";
+    const sectAfter = /<w:cols[^>]*\/?>/.exec(body.slice(picAt))?.[0] ?? "";
+    check("the wide picture sits in a one-column section between two-column ones", /w:num="2"/.test(sectBefore) && !/w:num="2"/.test(sectAfter), `${sectBefore} | ${sectAfter}`);
     check("its caption reads Figure N. with a full stop", /Figure \d+\. A picture set at the full page width\./.test(body));
+    const fig = (w: number, h: number) => ({ kind: "figure" as const, placeholder: "", caption: null, source: null, image: { key: "k", width: w, height: h } });
+    check(
+      "figureSpansPage: wide yes; square, tall, small or no picture no",
+      figureSpansPage(fig(600, 364)) && !figureSpansPage(fig(500, 480)) && !figureSpansPage(fig(300, 500)) && !figureSpansPage(fig(300, 120)) &&
+        !figureSpansPage({ kind: "figure", placeholder: "[FIGURE PLACEHOLDER: x]", caption: null, source: null }),
+    );
   }
   const numberingXml = await zip.file("word/numbering.xml")?.async("string") ?? "";
   check("the reference list is numbered [1], [2]", numberingXml.includes('w:val="[%1]"'));
