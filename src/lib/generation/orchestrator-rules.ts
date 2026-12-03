@@ -721,6 +721,8 @@ export function checkStart(f: StartFacts): StartVerdict {
   else if (!WORKING.has(f.projectStatus)) refusals.push(f.hasSpecialist ? ORCHESTRATOR_TEXT.refuse.notInProgress : ORCHESTRATOR_TEXT.refuse.noSpecialist);
   if (f.chapters.length === 0 || !f.chapters.every((n, i) => n === i + 1)) refusals.push(ORCHESTRATOR_TEXT.refuse.gaps(f.chapters));
   if (f.research.state === "RUNNING") refusals.push(ORCHESTRATOR_TEXT.refuse.researchRunning);
+  // A failed research run left too few sources to write from (EC-00034 started on 10): re-run it first.
+  if (f.research.state === "FAILED") refusals.push(ORCHESTRATOR_TEXT.refuse.researchFailed(f.research.kept));
   if (f.schedulerQuiet) refusals.push(ORCHESTRATOR_TEXT.refuse.schedulerQuiet);
   let needsConfirmation = false;
   if (f.research.state !== "RUNNING" && f.research.kept === 0) {
@@ -848,6 +850,8 @@ export const ORCHESTRATOR_TEXT = {
         ? "The order has no chapters."
         : `This order is for ${chapterList(chapters)}. Orders that do not run from Chapter 1 without a gap are written by the specialist, because each chapter is written from the ones before it.`,
     researchRunning: "The research is still running. Start once it has finished.",
+    researchFailed: (kept: number) =>
+      `The last research run failed with only ${kept} verified reference${kept === 1 ? "" : "s"}, too few to write a report from. Re-run the research, and start once it has passed.`,
     paused: "Generation is switched off in the settings. Nothing new starts until it is switched on.",
     schedulerQuiet: "The scheduler has not called HQ in the last 5 minutes, so a report would stop after its first chapter. Nothing can start until it is calling again.",
   },

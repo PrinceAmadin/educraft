@@ -293,6 +293,8 @@ check("walk: a one-chapter order goes straight to the gate", story(1, [1]) === "
   check("Start: refused without a specialist", checkStart({ ...start, projectStatus: "REQUIREMENTS_CONFIRMED", hasSpecialist: false }).refusals.includes(ORCHESTRATOR_TEXT.refuse.noSpecialist));
   check("Start: refused until the specialist has accepted", checkStart({ ...start, projectStatus: "ASSIGNED" }).refusals.includes(ORCHESTRATOR_TEXT.refuse.notInProgress));
   check("Start: refused while the research is running", checkStart({ ...start, research: { state: "RUNNING", kept: 0 } }).refusals.includes(ORCHESTRATOR_TEXT.refuse.researchRunning));
+  check("Start: refused when the research failed (EC-00034 started on 10 references)", checkStart({ ...start, research: { state: "FAILED", kept: 10 } }).refusals.includes(ORCHESTRATOR_TEXT.refuse.researchFailed(10)));
+  check("Start: refused again after Stop while the research is still failed", checkStart({ ...start, existing: "STOPPED", research: { state: "FAILED", kept: 10 } }).refusals.length === 1);
   check("Start: refused for a cancelled project", checkStart({ ...start, projectStatus: "CANCELLED" }).refusals.includes(ORCHESTRATOR_TEXT.refuse.closed));
   const gaps = checkStart({ ...start, chapters: [2, 4] });
   check("Start: an order with gaps is refused, with the reason", gaps.refusals.length === 1 && gaps.refusals[0].startsWith("This order is for Chapters 2 and 4."), gaps);

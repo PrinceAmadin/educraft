@@ -9,9 +9,9 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 /**
- * POST: Stop. Founder and COO only. Nothing new starts; the chapter being
- * written finishes, so nothing already paid for is lost. Start carries on
- * from the next chapter.
+ * POST: Stop. Founder and COO only. Nothing new starts, and every chapter being
+ * written stops after the part it is writing (that part is kept, since it is
+ * paid for). Start carries each chapter on from where it stopped.
  */
 export async function POST(_req: NextRequest, { params }: { params: { id: string } }) {
   const guard = await opsGuard(["COO"]);
