@@ -902,14 +902,14 @@ async function advanceClassifying(job: Job, ctx: ProjectContext): Promise<Advanc
           status: "FAILED_NEEDS_REVIEW",
           corePercent: pct(core),
           closelyRelatedPercent: pct(closelyRelated),
-          errorMessage: `Only ${keeperIds.length} relevant reference(s) found after ${MAX_REPLACEMENT_ROUNDS} replacement rounds — needs manual review.`,
+          errorMessage: `Only ${keeperIds.length + clientKept} relevant reference(s) (${clientKept} from the client's own chapter) found after ${MAX_REPLACEMENT_ROUNDS} replacement rounds — needs manual review.`,
         },
       }),
     ]);
     await ledgerRunFinished(job.projectId, job.id, "FAILED");
     await notifyOperations({
       title: "Research pipeline needs review",
-      message: `${ctx.projectId}: only ${keeperIds.length} relevant references after ${MAX_REPLACEMENT_ROUNDS} replacement rounds.`,
+      message: `${ctx.projectId}: only ${keeperIds.length + clientKept} relevant references (${clientKept} from the client's own chapter) after ${MAX_REPLACEMENT_ROUNDS} replacement rounds.`,
       type: "urgent",
       link: `/admin/research-requests`,
     });
