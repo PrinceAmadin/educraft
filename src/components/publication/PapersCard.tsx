@@ -41,6 +41,13 @@ export const PAPERS_CARD_TEXT = {
     s.failed ? `${s.failed} check(s) to fix before release, ${s.warned} to look at` : s.warned ? `All checks pass; ${s.warned} to look at` : "Every check passes",
   notes: "Notes from the build",
   loadError: "The papers could not be loaded.",
+  specialistIntro: "Press Write paper and EduCraft drafts the paper from the client's report (on the Brief tab). It takes about five to ten minutes and runs on the server, so you can leave the page. When it is written, download it, correct it in Word against the report, and upload your version under Documents.",
+  specialistConfirm: (n: number) => ({
+    title: `Write paper ${n} now?`,
+    description: "EduCraft drafts the paper from the client's report. It takes about five to ten minutes and runs on the server, so you can leave the page.",
+    confirmLabel: "Write it",
+  }),
+  askCoo: "To write this paper again, ask the COO.",
 } as const;
 
 type Response = { papers: PaperView[]; ordered: number };
@@ -85,7 +92,7 @@ function CheckRow({ check }: { check: PaperCheck }) {
   );
 }
 
-function PaperBlock({ view, endpoint, onChange }: { view: PaperView; endpoint: string; onChange: () => void }) {
+function PaperBlock({ view, endpoint, onChange, specialist }: { view: PaperView; endpoint: string; onChange: () => void; specialist: boolean }) {
   const confirm = useConfirm();
   const [focus, setFocus] = React.useState(view.requestedFocus ?? "");
   const [busy, setBusy] = React.useState<string | null>(null);
@@ -107,7 +114,7 @@ function PaperBlock({ view, endpoint, onChange }: { view: PaperView; endpoint: s
   }
 
   async function write(replace: boolean) {
-    const ok = await confirm(replace ? PAPERS_CARD_TEXT.confirmRewrite(n) : PAPERS_CARD_TEXT.confirmWrite(n));
+    const ok = await confirm(replace ? PAPERS_CARD_TEXT.confirmRewrite(n) : specialist ? PAPERS_CARD_TEXT.specialistConfirm(n) : PAPERS_CARD_TEXT.confirmWrite(n));
     if (ok) await post({ action: "start", paper: n, focus: focus.trim() || null, replace }, "write");
   }
 
@@ -191,7 +198,9 @@ function PaperBlock({ view, endpoint, onChange }: { view: PaperView; endpoint: s
         </div>
       ) : null}
 
-      {!running ? (
+      {!running && specialist && view.status !== "NOT_STARTED" ? <p className="text-sm text-muted-foreground">{PAPERS_CARD_TEXT.askCoo}</p> : null}
+
+      {!running && (!specialist || view.status === "NOT_STARTED") ? (
         <div className="space-y-3">
           <div className="space-y-1.5">
             <label htmlFor={`focus-${n}`} className="text-sm font-medium text-foreground">
@@ -220,7 +229,7 @@ function PaperBlock({ view, endpoint, onChange }: { view: PaperView; endpoint: s
 }
 
 /** The Papers tab of a publication order: write, follow, check and download each paper. */
-export function PapersCard({ endpoint }: { endpoint: string }) {
+export function PapersCard({ endpoint, specialist = false }: { endpoint: string; specialist?: boolean }) {
   const [data, setData] = React.useState<Response | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -256,7 +265,7 @@ export function PapersCard({ endpoint }: { endpoint: string }) {
         <LuFileText className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden />
         <div className="min-w-0">
           <h2 className="text-lg font-semibold text-foreground">{PAPERS_CARD_TEXT.heading}</h2>
-          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{PAPERS_CARD_TEXT.intro}</p>
+          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{specialist ? PAPERS_CARD_TEXT.specialistIntro : PAPERS_CARD_TEXT.intro}</p>
         </div>
       </div>
       {error ? <p className="text-sm text-danger">{error}</p> : null}
@@ -269,7 +278,7 @@ export function PapersCard({ endpoint }: { endpoint: string }) {
       {data ? (
         <div className="divide-y divide-border/60">
           {data.papers.map((p) => (
-            <PaperBlock key={`${p.paper}-${p.status}-${p.completedAt ?? ""}`} view={p} endpoint={endpoint} onChange={() => void load()} />
+            <PaperBlock key={`${p.paper}-${p.status}-${p.completedAt ?? ""}`} view={p} endpoint={endpoint} onChange={() => void load()} specialist={specialist} />
           ))}
         </div>
       ) : null}

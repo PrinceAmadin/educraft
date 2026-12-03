@@ -34,6 +34,7 @@ import { formatDate } from "@/lib/utils";
 import { WRITTEN_PAPERS_TEXT, writtenPapers } from "@/lib/publication/paper-list";
 import { deadlineView } from "@/lib/project-display";
 import { isPublicationService } from "@/lib/publication-pricing";
+import { PapersCard } from "@/components/publication/PapersCard";
 
 export const dynamic = "force-dynamic";
 
@@ -280,7 +281,7 @@ export default async function WorkerAssignmentPage({
             ),
           },
           ...(publication
-            ? []
+            ? [{ id: "papers", label: "Papers", content: <PapersCard endpoint={`${routeBase}/papers`} specialist /> }]
             : [
           {
             id: "research",
@@ -351,7 +352,11 @@ export default async function WorkerAssignmentPage({
                     </ul>
                   </section>
                 ) : null}
-                <WorkerDeliverablesPanel projectCode={project.projectId} deliverables={deliverables} />
+                <WorkerDeliverablesPanel
+                  projectCode={project.projectId}
+                  deliverables={deliverables}
+                  intro={publication ? WRITTEN_PAPERS_TEXT.uploadIntro : undefined}
+                />
                 {earlierLinks.length > 0 ? (
                   <FileGroup title="Earlier submissions (links)" files={earlierLinks} routeBase={routeBase} emptyHint="" />
                 ) : null}

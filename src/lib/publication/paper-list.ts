@@ -29,6 +29,7 @@ export const WRITTEN_PAPERS_TEXT = {
   heading: "Papers to correct",
   intro: "Each paper below was drafted from the client's report and checked by EduCraft. Download it, correct it in Word against the report, and upload your version to the matching paper under Documents.",
   download: "Download .docx",
+  uploadIntro: "Upload your corrected version of each paper (.docx) here, once you have corrected EduCraft's draft from the Papers tab in Word. EduCraft reviews it and releases it to the client, or sends it back with a note.",
   briefHeading: "How a publication paper is made",
-  briefBody: "There is no research step. The paper is written from the report the client sent (below), and every source it cites comes from that report's own reference list. EduCraft drafts each paper from the report; it then appears under Documents for you to correct in Word against the report and upload.",
+  briefBody: "There is no research step. The paper is written from the report the client sent (below), and every source it cites comes from that report's own reference list. Press Write paper on the Papers tab and EduCraft drafts the paper from the report. Then download it, correct it in Word against the report, and upload your version under Documents.",
 } as const;

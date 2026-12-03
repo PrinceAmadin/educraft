@@ -89,15 +89,20 @@ function versionLabel(v: WorkerVersion, reviewed: boolean): string {
 export function WorkerDeliverablesPanel({
   projectCode,
   deliverables,
+  intro,
 }: {
   projectCode: string;
   deliverables: WorkerDeliverable[];
+  /** Replaces the chapter wording, e.g. for a publication order's papers. */
+  intro?: string;
 }) {
   const reviewed = deliverables.some((d) => d.review);
   return (
     <div className="space-y-8">
       <p className="text-sm text-muted-foreground">
-        {reviewed
+        {intro
+          ? intro
+          : reviewed
           ? "Each chapter arrives here as an AI draft. Download it, review and correct it in Word, and upload your version (.docx). The COO approves it or returns it with correction notes. The complete report is built from the approved chapters."
           : "Upload each chapter as it is ready. EduCraft reviews it and releases it to the client, or sends it back with a note. The complete document goes to the quality check."}
       </p>
