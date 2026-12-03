@@ -33,6 +33,7 @@ import { LuInbox } from "react-icons/lu";
 import { formatDate } from "@/lib/utils";
 import { WRITTEN_PAPERS_TEXT, writtenPapers } from "@/lib/publication/paper-list";
 import { deadlineView } from "@/lib/project-display";
+import { isPublicationService } from "@/lib/publication-pricing";
 
 export const dynamic = "force-dynamic";
 
@@ -76,6 +77,8 @@ export default async function WorkerAssignmentPage({
   const earlierLinks = project.files.filter((f) => f.category === "from_worker" && !f.deliverableId);
   const showRevisionFeedback = project.status === "REVISION_NEEDED" && project.qaNotes;
   const routeBase = `/api/worker/projects/${encodeURIComponent(project.projectId)}`;
+  // A publication paper is written from an existing report that already holds every source: no research step.
+  const publication = isPublicationService(project.service.serviceCode);
   // D4: the report waits here for the client's data; the worker checks it (and may add their own).
   // D5: Mode 5 projects get their dataset fetched from the World Bank and the CBN once Chapter 3 is written.
   // D6: the report's live dashboard (null for anything that is not a written report).
@@ -260,6 +263,12 @@ export default async function WorkerAssignmentPage({
                     ) : null}
                   </section>
                 ) : null}
+                {publication ? (
+                  <section className="surface p-4">
+                    <h2 className="text-sm font-semibold text-foreground">{WRITTEN_PAPERS_TEXT.briefHeading}</h2>
+                    <p className="mt-2 max-w-3xl text-sm text-muted-foreground">{WRITTEN_PAPERS_TEXT.briefBody}</p>
+                  </section>
+                ) : null}
                 <FileGroup title="From client" files={clientFiles} routeBase={routeBase} emptyHint="No files from the client." />
                 {project.qaNotes && !showRevisionFeedback ? (
                   <section className="surface p-4">
@@ -270,6 +279,9 @@ export default async function WorkerAssignmentPage({
               </div>
             ),
           },
+          ...(publication
+            ? []
+            : [
           {
             id: "research",
             label: "Research",
@@ -280,6 +292,7 @@ export default async function WorkerAssignmentPage({
               </div>
             ),
           },
+              ]),
           ...(dashboard
             ? [
                 {

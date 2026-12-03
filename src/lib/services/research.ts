@@ -1,4 +1,5 @@
 import type { Prisma, ReferenceClassification } from "@prisma/client";
+import { isPublicationService } from "@/lib/publication-pricing";
 import { db } from "@/lib/db";
 import { seedClientReferences } from "@/lib/services/research-client-seed";
 import { referenceCeiling, researchTargetFor, type DegreeLevel } from "@/lib/degree-level";
@@ -18,6 +19,10 @@ import { ledgerRunFinished } from "@/lib/services/operations/research-ledger";
 import { claimRun, getRerunState, releaseClaim } from "@/lib/services/research-runs";
 
 export class ResearchError extends Error {}
+
+/** Why a publication order never searches for papers: its sources are the report's own. */
+export const PUBLICATION_NO_RESEARCH =
+  "A publication paper is written from the existing report, and every source it cites comes from that report's own reference list, so there is no research to run.";
 
 /*
  * OpenAlex-native pipeline:
@@ -97,10 +102,13 @@ async function loadProjectContext(workerId: string | null, idOrCode: string): Pr
       projectId: true,
       projectTitle: true,
       degreeLevel: true,
+      service: { select: { serviceCode: true } },
       client: { select: { department: true, university: { select: { name: true } } } },
     },
   });
   if (!project) throw new ResearchError(workerId ? "Assignment not found" : "Project not found");
+  // A publication paper is written from an existing report, which already holds every source it cites.
+  if (isPublicationService(project.service.serviceCode)) throw new ResearchError(PUBLICATION_NO_RESEARCH);
   if (!project.projectTitle) throw new ResearchError("This project needs a title before research can run");
 
   return {

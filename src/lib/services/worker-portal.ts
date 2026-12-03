@@ -203,7 +203,7 @@ const assignmentSelect = {
   qaStatus: true,
   qaNotes: true,
   revisionCount: true,
-  service: { select: { serviceName: true, estimatedDays: true } },
+  service: { select: { serviceName: true, serviceCode: true, estimatedDays: true } },
   // No phone or email: workers never contact clients directly.
   client: {
     select: {
