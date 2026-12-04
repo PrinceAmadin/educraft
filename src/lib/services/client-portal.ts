@@ -1,4 +1,5 @@
 import type { ProjectStatus } from "@prisma/client";
+import { isFinishedWork } from "@/lib/deliverables";
 import { db } from "@/lib/db";
 import type { ClientScope } from "@/lib/api";
 import {
@@ -507,6 +508,7 @@ export async function getClientDocuments(projectDbId: string): Promise<ClientDoc
         orderBy: { sortOrder: "asc" },
         select: {
           id: true,
+          key: true,
           title: true,
           kind: true,
           access: true,
@@ -531,7 +533,7 @@ export async function getClientDocuments(projectDbId: string): Promise<ClientDoc
     return {
       id: d.id,
       title: d.title,
-      isFinal: d.kind === "FINAL",
+      isFinal: isFinishedWork(d),
       state: gate.state === "hidden" ? "not-ready" : gate.state,
       lockReason: gate.state === "locked" ? gate.reason : null,
       current: versions[0] ?? null,

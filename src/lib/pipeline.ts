@@ -245,9 +245,11 @@ export function toCandidate(project: {
   };
 }
 
-/** True when a complete document was uploaded but no version of it has been released. */
+/**
+ * True when a part of the finished work was uploaded but no version of it has been released: the
+ * complete document, or any one of a publication order's papers. With one complete document this is
+ * the same answer it always gave.
+ */
 export function finalAwaitingRelease(finals: { versions: { releaseNo: number | null }[] }[]): boolean {
-  const uploaded = finals.some((d) => d.versions.length > 0);
-  const released = finals.some((d) => d.versions.some((v) => v.releaseNo != null));
-  return uploaded && !released;
+  return finals.some((d) => d.versions.length > 0 && !d.versions.some((v) => v.releaseNo != null));
 }

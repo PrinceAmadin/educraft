@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { FINISHED_WORK_WHERE } from "@/lib/deliverables";
 import { db } from "@/lib/db";
 import { workerLeg } from "@/lib/finance/commission-config";
 import {
@@ -70,11 +71,13 @@ async function loadProject(idOrCode: string): Promise<ProjectRow> {
 async function gatherFacts(project: ProjectRow): Promise<{ facts: RefundFacts; releasedChapters: number[] }> {
   const review = await projectReviewState(project.id);
   const releasedChapters = review.approved;
-  const finalDeliverable = await db.projectDeliverable.findFirst({
-    where: { projectId: project.id, kind: "FINAL", archivedAt: null },
+  // The finished work: the complete document, or every paper of a publication order.
+  const finishedParts = await db.projectDeliverable.findMany({
+    where: { projectId: project.id, ...FINISHED_WORK_WHERE, archivedAt: null },
     select: { status: true },
   });
-  const completeReleased = ["DELIVERED", "COMPLETED"].includes(project.status) || finalDeliverable?.status === "RELEASED";
+  const completeReleased =
+    ["DELIVERED", "COMPLETED"].includes(project.status) || (finishedParts.length > 0 && finishedParts.every((d) => d.status === "RELEASED"));
   const orch = await db.orchestratorRun.findUnique({ where: { projectId: project.id }, select: { status: true } }).catch(() => null);
   const workStarted =
     STARTED_STATUSES.has(project.status) || (await hasGenerationStarted(project.id)) || (orch != null && orch.status !== "QUEUED") || releasedChapters.length > 0 || completeReleased;

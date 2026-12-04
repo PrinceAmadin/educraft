@@ -34,6 +34,7 @@ import { formatDate } from "@/lib/utils";
 import { WRITTEN_PAPERS_TEXT, writtenPapers } from "@/lib/publication/paper-list";
 import { deadlineView } from "@/lib/project-display";
 import { isPublicationService } from "@/lib/publication-pricing";
+import { isFinishedWork } from "@/lib/deliverables";
 import { PapersCard } from "@/components/publication/PapersCard";
 
 export const dynamic = "force-dynamic";
@@ -135,7 +136,7 @@ export default async function WorkerAssignmentPage({
       versions: d.versions,
       canSubmit: open,
       closedReason,
-      goesToQa: !chapterReview && d.kind === "FINAL" && (project.status === "IN_PROGRESS" || project.status === "REVISION_NEEDED"),
+      goesToQa: !chapterReview && isFinishedWork(d) && (project.status === "IN_PROGRESS" || project.status === "REVISION_NEEDED"),
       review: d.review,
       chapter: d.chapter,
       aiText: d.aiText,

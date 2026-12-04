@@ -26,6 +26,7 @@ import { humanSize, type UploadedRef } from "@/lib/files/upload-client";
 import { ACCESS_LABELS, DELIVERABLE_ACCESS } from "@/lib/validations/deliverables";
 import { documentReadyMessage, greetingName, waLink } from "@/lib/whatsapp";
 import { CHAPTER_REVIEW_TEXT, type ChapterReviewState } from "@/lib/chapter-review";
+import { isFinishedWork } from "@/lib/deliverables";
 import { ReadbackSummary } from "@/components/projects/documents/ReadbackSummary";
 import { ChapterCheckResult } from "@/components/projects/documents/ChapterCheckResult";
 import { cn, formatDate } from "@/lib/utils";
@@ -97,7 +98,8 @@ export function DeliverableReviewCard({
     : d.review
       ? { label: CHAPTER_REVIEW_TEXT.state[d.review.state], tone: REVIEW_TONE[d.review.state] }
       : STATUS[d.status];
-  const isFinal = d.kind === "FINAL";
+  // The finished work (the complete document, or a publication order's paper) is released only after QA.
+  const isFinal = isFinishedWork(d);
   const stale = isFinal && pending ? pending.staleChapters : [];
   const releaseBlocked = (isFinal && !canReleaseFinal) || stale.length > 0;
 

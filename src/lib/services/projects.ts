@@ -1,4 +1,5 @@
 import { Prisma, type ProjectStatus } from "@prisma/client";
+import { FINISHED_WORK_WHERE } from "@/lib/deliverables";
 import { waitUntil } from "@vercel/functions";
 import { db } from "@/lib/db";
 import { sqlTable } from "@/lib/db-schema";
@@ -270,7 +271,7 @@ const detailInclude = {
   payments: { orderBy: { date: "desc" } },
   // For the delivery guard (see toCandidate): has a complete document been uploaded, and released?
   deliverables: {
-    where: { kind: "FINAL", archivedAt: null },
+    where: { ...FINISHED_WORK_WHERE, archivedAt: null },
     select: { versions: { select: { releaseNo: true } } },
   },
   // For the correction-limit guard and the data-pause guard (see toCandidate).
@@ -400,7 +401,7 @@ export async function transitionProject(
       files: { where: { category: "from_worker" }, select: { id: true } },
       _count: { select: { files: true, correctionRounds: true, pauses: { where: { status: { in: ["OPEN", "SUBMITTED"] } } } } },
       deliverables: {
-        where: { kind: "FINAL", archivedAt: null },
+        where: { ...FINISHED_WORK_WHERE, archivedAt: null },
         select: { versions: { select: { releaseNo: true } } },
       },
       qaReview: { select: { autoSubmittedAt: true, recallWindowExpiresAt: true, recalledAt: true } },
@@ -550,12 +551,12 @@ export async function transitionProject(
       // D8 recall: the report the quality gate submitted comes back out of the queue.
       if (recalled) {
         await tx.deliverableVersion.updateMany({
-          where: { status: "SUBMITTED", deliverable: { projectId: project.id, kind: "FINAL" } },
+          where: { status: "SUBMITTED", deliverable: { projectId: project.id, ...FINISHED_WORK_WHERE } },
           data: { status: "RETURNED", reviewNote: note?.trim() || "Recalled from QA by the specialist.", reviewedById: changedById, reviewedAt: now },
         });
-        const earlier = await tx.deliverableVersion.count({ where: { status: "RETURNED", reviewNote: { not: null }, deliverable: { projectId: project.id, kind: "FINAL" }, NOT: { reviewedAt: now } } });
+        const earlier = await tx.deliverableVersion.count({ where: { status: "RETURNED", reviewNote: { not: null }, deliverable: { projectId: project.id, ...FINISHED_WORK_WHERE }, NOT: { reviewedAt: now } } });
         await tx.projectDeliverable.updateMany({
-          where: { projectId: project.id, kind: "FINAL", status: "IN_REVIEW" },
+          where: { projectId: project.id, ...FINISHED_WORK_WHERE, status: "IN_REVIEW" },
           data: { status: earlier > 0 ? "CHANGES_REQUESTED" : "NOT_STARTED" },
         });
         await tx.qaReview.update({ where: { projectId: project.id }, data: { recalledAt: now, recalledById: changedById } });
@@ -563,7 +564,7 @@ export async function transitionProject(
       // A revision sends the uploaded complete document back to the worker with the note.
       if (to === "REVISION_NEEDED") {
         const returned = await tx.deliverableVersion.updateMany({
-          where: { status: "SUBMITTED", deliverable: { projectId: project.id, kind: "FINAL" } },
+          where: { status: "SUBMITTED", deliverable: { projectId: project.id, ...FINISHED_WORK_WHERE } },
           data: {
             status: "RETURNED",
             reviewNote: note?.trim() || "Returned by the quality check.",
@@ -573,7 +574,7 @@ export async function transitionProject(
         });
         if (returned.count > 0) {
           await tx.projectDeliverable.updateMany({
-            where: { projectId: project.id, kind: "FINAL", status: "IN_REVIEW" },
+            where: { projectId: project.id, ...FINISHED_WORK_WHERE, status: "IN_REVIEW" },
             data: { status: "CHANGES_REQUESTED" },
           });
         }
@@ -1092,16 +1093,17 @@ export async function deliverIfFinalReleased(projectDbId: string): Promise<boole
       select: {
         status: true,
         deliverables: {
-          where: { kind: "FINAL", archivedAt: null },
+          where: { ...FINISHED_WORK_WHERE, archivedAt: null },
           select: { versions: { where: { releaseNo: { not: null } }, select: { id: true }, take: 1 } },
         },
       },
     });
     if (!project || project.status !== "BALANCE_VERIFIED") return false;
-    if (!project.deliverables.some((d) => d.versions.length > 0)) return false;
+    // Every part of the finished work released: the complete document, or every paper of a publication order.
+    if (!project.deliverables.length || !project.deliverables.every((d) => d.versions.length > 0)) return false;
     await transitionProject(projectDbId, "DELIVERED", {
       changedById: null,
-      note: "Delivered: balance paid and the complete document released",
+      note: "Delivered: balance paid and the finished work released",
     });
     return true;
   } catch (error) {

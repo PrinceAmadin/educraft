@@ -9,6 +9,8 @@
  *   npm run check:publication
  */
 
+import { isFinishedWork } from "../src/lib/deliverables";
+import { finalAwaitingRelease } from "../src/lib/pipeline";
 import {
   COLUMN_GAP,
   ENGINEERING_PROFILE,
@@ -1091,6 +1093,17 @@ void (async () => {
     "a paper with no sections written is refused",
     refusal({ ...publicationInput(), chapters: [] }) === "NO_SECTIONS",
   );
+
+  // A publication order's papers are its finished work (EC-00035 stayed at "Writing" with its paper
+  // released, 4 Dec 2026): they move the project into QA, wait for QA before release, and delivery waits
+  // for every one of them.
+  check("a paper is finished work", isFinishedWork({ kind: "OTHER", key: "paper2" }));
+  check("the complete document is finished work", isFinishedWork({ kind: "FINAL", key: "final" }));
+  check("a chapter, the proposal slot or another extra is not", !isFinishedWork({ kind: "CHAPTER", key: "ch1" }) && !isFinishedWork({ kind: "OTHER", key: "slides" }) && !isFinishedWork({ kind: "OTHER", key: "paperwork" }));
+  const r = (n: number | null) => ({ releaseNo: n });
+  check("delivery waits while any uploaded paper is unreleased", finalAwaitingRelease([{ versions: [r(1)] }, { versions: [r(null)] }]));
+  check("delivery is open once every uploaded paper is released", !finalAwaitingRelease([{ versions: [r(1)] }, { versions: [r(2)] }]));
+  check("one complete document: the old answer (uploaded, not released, waits)", finalAwaitingRelease([{ versions: [r(null)] }]) && !finalAwaitingRelease([{ versions: [r(null), r(1)] }]) && !finalAwaitingRelease([{ versions: [] }]));
 
   if (failures.length) {
     console.error(

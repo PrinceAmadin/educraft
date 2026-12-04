@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { FINISHED_WORK_WHERE, isFinishedWork } from "@/lib/deliverables";
 import { Prisma, type DeliverableAccess, type ProjectStatus } from "@prisma/client";
 import { db } from "@/lib/db";
 import { sqlTable } from "@/lib/db-schema";
@@ -459,7 +460,7 @@ export async function submitVersion(input: {
 
   const deliverable = await db.projectDeliverable.findFirst({
     where: { id: input.deliverableId, projectId: project.id, archivedAt: null },
-    select: { id: true, kind: true, title: true, chapter: true },
+    select: { id: true, key: true, kind: true, title: true, chapter: true },
   });
   if (!deliverable) throw new DeliverableError("That document isn't part of this project", 404);
   const underReview = await chapterReviewApplies(project.id);
@@ -514,9 +515,10 @@ export async function submitVersion(input: {
     return { versionId, movedToQa: false };
   }
 
-  // The complete document is the one the quality check reviews.
+  // The finished work is what the quality check reviews: the complete document, or - for a publication
+  // order - its papers, once every paper ordered has been uploaded.
   let movedToQa = false;
-  if (deliverable.kind === "FINAL" && FINAL_TO_QA_STATUSES.includes(project.status)) {
+  if (isFinishedWork(deliverable) && FINAL_TO_QA_STATUSES.includes(project.status) && (await finishedWorkAllUploaded(project.id))) {
     await transitionProject(project.id, "SUBMITTED", { changedById: input.userId, note: note ?? undefined });
     movedToQa = true;
   } else {
@@ -677,6 +679,7 @@ export async function reviewVersion(input: {
       deliverable: {
         select: {
           id: true,
+          key: true,
           kind: true,
           chapter: true,
           title: true,
@@ -729,8 +732,13 @@ export async function reviewVersion(input: {
   }
 
   if (deliverable.archivedAt) throw new DeliverableError("Restore this document before releasing it.");
-  if (deliverable.kind === "FINAL" && !QA_PASSED_STATUSES.includes(project.status)) {
-    throw new DeliverableError("The complete document can be released once it has passed the quality check.", 409);
+  if (isFinishedWork(deliverable) && !QA_PASSED_STATUSES.includes(project.status)) {
+    throw new DeliverableError(
+      deliverable.kind === "FINAL"
+        ? "The complete document can be released once it has passed the quality check."
+        : `${deliverable.title} can be released once it has passed the quality check.`,
+      409,
+    );
   }
 
   // Chapter review: releasing a chapter of a generated report is the COO's approval of the specialist's
@@ -769,7 +777,7 @@ export async function reviewVersion(input: {
     if (stale.length) throw new DeliverableError(CHAPTER_REVIEW_TEXT.finalStale(stale), 409, "BUILT_FROM_STALE", { staleChapters: stale });
   }
 
-  const isFinal = deliverable.kind === "FINAL";
+  const isFinal = isFinishedWork(deliverable);
   const releaseNo = await db.$transaction(
     async (tx) => {
       await tx.$queryRaw`SELECT id FROM ${sqlTable("ProjectDeliverable")} WHERE id = ${deliverable.id} FOR UPDATE`;
@@ -1035,7 +1043,7 @@ const TO_REVIEW: Prisma.DeliverableVersionWhereInput = {
   status: "SUBMITTED",
   deliverable: { archivedAt: null },
   NOT: [
-    { deliverable: { kind: "FINAL", project: { status: { in: ["SUBMITTED", "IN_QA_REVIEW", "REVISION_NEEDED"] } } } },
+    { deliverable: { ...FINISHED_WORK_WHERE, project: { status: { in: ["SUBMITTED", "IN_QA_REVIEW", "REVISION_NEEDED"] } } } },
     { submittedByRole: "SYSTEM", deliverable: { kind: "CHAPTER" } },
   ],
 };
@@ -1069,4 +1077,13 @@ export async function listVersionsToReview(take = 50): Promise<ReviewQueueRow[]>
 
 export async function countVersionsToReview(): Promise<number> {
   return db.deliverableVersion.count({ where: TO_REVIEW });
+}
+
+/** Every part of the finished work has an upload (or a release): the complete document, or every paper ordered. */
+async function finishedWorkAllUploaded(projectDbId: string): Promise<boolean> {
+  const parts = await db.projectDeliverable.findMany({
+    where: { projectId: projectDbId, archivedAt: null, ...FINISHED_WORK_WHERE },
+    select: { versions: { where: { status: { in: ["SUBMITTED", "RELEASED"] } }, select: { id: true }, take: 1 } },
+  });
+  return parts.length > 0 && parts.every((p) => p.versions.length > 0);
 }

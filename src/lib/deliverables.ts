@@ -1,5 +1,21 @@
 import { CHAPTER_SERVICE_CODE, normalizeChapters } from "@/lib/chapter-pricing";
+import type { Prisma } from "@prisma/client";
 import { PUBLICATION_SERVICE_CODE, normalizePaperCount } from "@/lib/publication-pricing";
+
+/**
+ * The finished work: what the quality check reviews and what delivery waits for. For most orders it is
+ * the one complete document (kind FINAL); a publication order has no complete document, its papers ARE
+ * the finished work (keys paper1, paper2 ..., kind OTHER, only ever made for PUB). Without this, a
+ * paper never moved its project into QA, so EC-00035 sat at "Writing" on the client's page with its
+ * paper written, checked and released (4 Dec 2026).
+ */
+export const FINISHED_WORK_WHERE = {
+  OR: [{ kind: "FINAL" }, { kind: "OTHER", key: { startsWith: "paper" } }],
+} satisfies Prisma.ProjectDeliverableWhereInput;
+
+export function isFinishedWork(d: { kind: string; key: string }): boolean {
+  return d.kind === "FINAL" || (d.kind === "OTHER" && /^paper\d+$/.test(d.key));
+}
 
 /**
  * What each service hands the client, and when the client may download each
