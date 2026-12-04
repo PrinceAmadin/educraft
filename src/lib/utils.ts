@@ -1,3 +1,4 @@
+import { callName } from "@/lib/call-name";
 import { type ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
 
@@ -61,10 +62,13 @@ export function timeAgo(value: Date | string | number, now: Date = new Date()) {
   return `${Math.floor(months / 12)}y ago`;
 }
 
-/** First name for greetings. "Prince Amadin" → "Prince". */
-export function firstName(name: string | null | undefined, fallback = "there") {
-  const first = name?.trim().split(/\s+/)[0];
-  return first && first.length > 0 ? first : fallback;
+/**
+ * The name to greet someone by: what they asked to be called (`preferredName`),
+ * else the last word of the full name ("Amadin Prince" -> "Prince"). See
+ * src/lib/call-name.ts for why it is not simply the first word.
+ */
+export function firstName(name: string | null | undefined, fallback = "there", preferredName?: string | null) {
+  return callName(name, preferredName, fallback);
 }
 
 /**

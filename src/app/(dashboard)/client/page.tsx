@@ -8,6 +8,9 @@ import { listClientProjectCards, type ClientCardGroup, type ClientProjectCard } 
 import { PageHeader } from "@/components/shared/PageHeader";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { cn, formatDate, formatNaira } from "@/lib/utils";
+import { preferredNameFor } from "@/lib/services/call-name";
+import { callName } from "@/lib/call-name";
+import { CallNamePrompt } from "@/components/account/CallNamePrompt";
 
 export const metadata: Metadata = { title: "My projects" };
 export const dynamic = "force-dynamic";
@@ -30,7 +33,7 @@ export default async function ClientHomePage() {
   const scope = await getClientScope();
   if (!scope) redirect("/client/login");
 
-  const [client, cards] = await Promise.all([
+  const [client, cards, preferredName] = await Promise.all([
     // One record per person; if older duplicates are still linked, the oldest is theirs.
     db.client.findFirst({
       where: { id: { in: scope.clientIds } },
@@ -38,12 +41,13 @@ export default async function ClientHomePage() {
       select: { clientId: true, fullName: true },
     }),
     listClientProjectCards(scope),
+    preferredNameFor(scope.userId),
   ]);
 
   return (
     <div className="space-y-8">
       <PageHeader
-        title={`Welcome, ${client?.fullName.split(/\s+/)[0] ?? "there"}`}
+        title={`Welcome, ${callName(client?.fullName, preferredName)}`}
         description={
           client ? (
             <>
@@ -52,6 +56,7 @@ export default async function ClientHomePage() {
           ) : undefined
         }
       />
+      {preferredName ? null : <CallNamePrompt current={null} />}
 
       {cards.length === 0 ? (
         <EmptyState

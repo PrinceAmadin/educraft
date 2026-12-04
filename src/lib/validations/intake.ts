@@ -5,6 +5,8 @@ import { DataRequirement, ProjectType, ReferencingStyle } from "@prisma/client";
 import { phoneSchema } from "@/lib/validations/clients";
 import { PAGE_REQUIREMENT_MESSAGE, parsePageRequirement } from "@/lib/degree-level";
 import { INTAKE_MODE_ANSWERS } from "@/lib/constants";
+import { PREFERRED_NAME_MAX, validatePreferredName } from "@/lib/call-name";
+import { INTAKE_ACCOUNT_TEXT, INTAKE_PASSWORD_MAX, INTAKE_PASSWORD_MIN } from "@/lib/intake-account";
 
 const projectTypeValues = Object.values(ProjectType) as [ProjectType, ...ProjectType[]];
 const referencingValues = Object.values(ReferencingStyle) as [ReferencingStyle, ...ReferencingStyle[]];
@@ -135,7 +137,21 @@ export const intakeSubmitSchema = z
     fullName: z.string().trim().min(2, "Enter your full name").max(120),
     phone: phoneSchema,
     // Required: it is where the client's dashboard sign-in code is sent.
-    email: z.string().trim().min(1, "Enter your email, we send your sign-in code there").email("Enter a valid email").max(160),
+    email: z.string().trim().min(1, "Enter your email, you will sign in with it").email("Enter a valid email").max(160),
+    /** "What should we call you?" — names are typed in both orders, so we ask. */
+    preferredName: z
+      .string()
+      .trim()
+      .min(1, "Tell us what to call you")
+      .max(PREFERRED_NAME_MAX)
+      .refine((v) => validatePreferredName(v).ok, "Use letters only (a hyphen or apostrophe is fine)"),
+    /**
+     * A NEW client's dashboard password (only when nobody has used this email).
+     * The server re-checks which case applies and hashes it; it is never stored
+     * in plain text, not even on the pending payment.
+     */
+    password: z.string().max(INTAKE_PASSWORD_MAX).optional().or(z.literal("")),
+    passwordConfirm: z.string().max(INTAKE_PASSWORD_MAX).optional().or(z.literal("")),
     linkedin: z.string().trim().max(200).optional().or(z.literal("")),
     address: z.string().trim().max(300).optional().or(z.literal("")),
     universityId: z.string().optional().or(z.literal("")),
@@ -215,6 +231,13 @@ export const intakeSubmitSchema = z
     const require = (field: string, ok: boolean, message: string) => {
       if (!ok) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [field], message });
     };
+
+    if (v.password && v.password !== v.passwordConfirm) {
+      require("passwordConfirm", false, INTAKE_ACCOUNT_TEXT.mismatch);
+    }
+    if (v.password && v.password.length < INTAKE_PASSWORD_MIN) {
+      require("password", false, INTAKE_ACCOUNT_TEXT.tooShort);
+    }
 
     // Every EduCraft client is tied to a university.
     require("universityId", Boolean(v.universityId), "Select your university");

@@ -100,10 +100,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         await touchSignIn(user.id);
 
         // The email is the person: client orders placed with it join this login
-        // (see account-links.ts). Staff never hold client orders.
-        if (!isStaffRole(user.role)) {
-          await linkClientOrders(user.id, user.email);
-        }
+        // (see account-links.ts), an executive's included since 4 Dec 2026.
+        await linkClientOrders(user.id, user.email);
 
         // An executive's record names them (Team & Roles edits it); then the
         // explicit display name; then the role profile's own name; the email
@@ -168,9 +166,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (!target || !target.isActive) return null;
 
         await touchSignIn(target.id);
-        if (!isStaffRole(target.role)) {
-          await linkClientOrders(target.id, target.email);
-        }
+        await linkClientOrders(target.id, target.email);
 
         const name =
           target.execProfile?.fullName ??
@@ -229,9 +225,9 @@ export function portalsForUser(
   const primary = primaryPortal(role);
   const found = (["worker", "ambassador", "client"] as const).filter((p) => has[p]);
   // An executive who is also an ambassador or worker (the Head of Growth kept
-  // his own referral link) keeps that dashboard behind the switcher; staff
-  // never hold client orders, so `client` is ignored for them.
-  if (!primary) return isStaffRole(role) ? found.filter((p) => p !== "client") : [];
+  // his own referral link) keeps that dashboard behind the switcher, and since
+  // 4 Dec 2026 their own client orders too.
+  if (!primary) return isStaffRole(role) ? found : [];
   return [primary, ...found.filter((p) => p !== primary)];
 }
 

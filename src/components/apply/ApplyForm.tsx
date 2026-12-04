@@ -13,6 +13,7 @@ import { StepShell } from "@/components/forms/StepShell";
 import { OTHER_UNIVERSITY, UniversityCombobox, type UniversityOption } from "@/components/forms/UniversityCombobox";
 import { ACADEMIC_LEVELS, NIGERIAN_BANKS } from "@/lib/constants";
 import { ambassadorApplicationSchema, type AmbassadorApplicationInput } from "@/lib/validations/application";
+import { CALL_NAME_TEXT } from "@/lib/call-name";
 
 const STEPS = [
   { id: "about", label: "About you" },
@@ -23,7 +24,7 @@ const STEPS = [
 
 /** Fields that belong to each page, used to validate a page before moving on. */
 const STEP_FIELDS: (keyof AmbassadorApplicationInput)[][] = [
-  ["fullName", "phone"],
+  ["fullName", "preferredName", "phone"],
   ["email", "password", "confirmPassword"],
   ["universityId", "otherUniversity", "department", "level"],
   ["bankName", "accountNumber", "accountName", "agreeTerms", "emailCode"],
@@ -61,6 +62,7 @@ export function ApplyForm({
     mode: "onBlur",
     defaultValues: {
       fullName: "",
+      preferredName: "",
       phone: "",
       email: "",
       password: "",
@@ -168,6 +170,15 @@ export function ApplyForm({
               <div className="grid grid-cols-1 gap-x-5 gap-y-5 sm:grid-cols-2">
                 <Field label="Full name" required htmlFor="a-name" error={errors.fullName?.message}>
                   <Input id="a-name" autoComplete="name" {...register("fullName")} />
+                </Field>
+                <Field
+                  label={CALL_NAME_TEXT.label}
+                  required
+                  htmlFor="a-callname"
+                  error={errors.preferredName?.message}
+                  hint={CALL_NAME_TEXT.hint}
+                >
+                  <Input id="a-callname" autoComplete="given-name" maxLength={60} {...register("preferredName")} />
                 </Field>
                 <Field label="WhatsApp number" required htmlFor="a-phone" error={errors.phone?.message}>
                   <Input id="a-phone" inputMode="tel" autoComplete="tel" {...register("phone")} />

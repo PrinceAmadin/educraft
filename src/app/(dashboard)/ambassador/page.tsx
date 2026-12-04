@@ -24,6 +24,8 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { TourSection } from "@/components/ambassador/tour/TourSection";
 import { CadenceNotice } from "@/components/shared/CadenceNotice";
 import { firstName, formatNaira } from "@/lib/utils";
+import { preferredNameFor } from "@/lib/services/call-name";
+import { CallNamePrompt } from "@/components/account/CallNamePrompt";
 
 export const metadata: Metadata = { title: "My referrals" };
 export const dynamic = "force-dynamic";
@@ -49,10 +51,11 @@ export default async function AmbassadorDashboardPage() {
     );
   }
 
-  const [data, slotLink, tour] = await Promise.all([
+  const [data, slotLink, tour, preferredName] = await Promise.all([
     getAmbassadorDashboard(ambassador.id),
     getAmbassadorLink(ambassador.id),
     getTourStateForUser(session!.user.id),
+    preferredNameFor(session!.user.id),
   ]);
   const origin = originFromHeaders();
   // The ambassador shares their /EduCraftA/{slot} link, which sends clients
@@ -68,10 +71,11 @@ export default async function AmbassadorDashboardPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="font-display text-2xl font-bold tracking-tight text-foreground">
-          Welcome back, {firstName(data.fullName)}
+          Welcome back, {firstName(data.fullName, "there", preferredName)}
         </h1>
         <TierBadge tier={data.tier} />
       </div>
+      {preferredName ? null : <CallNamePrompt current={null} />}
 
       <CadenceNotice>Your commission is owed the moment someone you referred pays their downpayment, and paid out every Saturday to the bank account on your profile.</CadenceNotice>
 

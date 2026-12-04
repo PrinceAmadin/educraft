@@ -39,10 +39,18 @@ export default async function DashboardLayout({
   let appointedFlagger = false;
   if (isStaffRole(session.user.role)) {
     // An executive who is also an ambassador or worker keeps that dashboard.
+    // Their own client orders (placed with their login's email) join first.
+    if (session.user.email) await linkClientOrders(session.user.id, session.user.email).catch(() => {});
     const [profiles, linked] = await Promise.all([
       db.user.findUnique({
         where: { id: session.user.id },
-        select: { canFlagTestProjects: true, workerProfile: { select: { status: true } }, ambassadorProfile: { select: { status: true } } },
+        select: {
+          canFlagTestProjects: true,
+          isActive: true,
+          workerProfile: { select: { status: true } },
+          ambassadorProfile: { select: { status: true } },
+          _count: { select: { clientProfiles: true } },
+        },
       }),
       linkedAccountsFor(session.user.id),
     ]);
@@ -51,7 +59,7 @@ export default async function DashboardLayout({
     const extra = portalsForUser(session.user.role, {
       worker: profiles?.workerProfile ? isWorkerOpen(profiles.workerProfile.status) : false,
       ambassador: profiles?.ambassadorProfile ? profiles.ambassadorProfile.status === "Active" : false,
-      client: false,
+      client: (profiles?._count.clientProfiles ?? 0) > 0,
     });
     portals = ["admin", ...extra];
   } else if (isPersonRole(session.user.role)) {

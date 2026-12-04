@@ -34,6 +34,8 @@ import { AttachmentsField, UploadBusyContext } from "@/components/intake/Attachm
 import { VariantField, type ServiceVariantProp } from "@/components/intake/VariantField";
 import { ModeAnswerField } from "@/components/intake/ModeAnswerField";
 import { formatNaira } from "@/lib/utils";
+import { AccountFields, AccountStateContext, PreferredNameField, type AccountState } from "@/components/intake/AccountFields";
+import { INTAKE_ACCOUNT_TEXT, INTAKE_PASSWORD_MIN } from "@/lib/intake-account";
 
 interface ServiceProp {
   variants?: ServiceVariantProp[];
@@ -69,37 +71,37 @@ const DATA_OPTIONS = [
 
 const STEP_FIELDS: Record<IntakeTemplate, Record<string, (keyof IntakeSubmitInput)[]>> = {
   academic_fyp: {
-    personal: ["fullName", "phone", "email", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
+    personal: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
     project: ["projectTitle", "intakeModeAnswer", "supervisorName", "hodName", "projectType", "chapterCount", "referencingStyle", "dataRequirements", "minimumPages"],
     requirements: ["departmentOutline", "proposalNotes", "specialInstructions", "clientDeadline", "isExpressDelivery"],
     prelims: ["dedicationType", "dedicationDetails", "acknowledgmentDetails"],
     review: ["agreeTerms"],
   },
   academic_termpaper: {
-    personal: ["fullName", "phone", "email", "universityId", "department", "level", "referralCode"],
+    personal: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "universityId", "department", "level", "referralCode"],
     details: ["courseTitle", "courseCode", "projectTitle", "wordCount", "referencingStyle", "clientDeadline"],
     files: ["lecturerInstructions"],
     review: ["agreeTerms"],
   },
   academic_seminar: {
-    personal: ["fullName", "phone", "email", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
+    personal: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
     seminar: ["projectTitle", "supervisorName", "referencingStyle"],
     requirements: ["departmentOutline", "specialInstructions", "clientDeadline", "isExpressDelivery"],
     review: ["agreeTerms"],
   },
   academic_it: {
-    personal: ["fullName", "phone", "email", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
+    personal: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
     it: ["companyName", "companyAddress", "itDuration", "companyDepartment", "companySupervisor", "projectTitle"],
     files: ["specialInstructions", "clientDeadline"],
     review: ["agreeTerms"],
   },
   academic_publication: {
-    personal: ["fullName", "phone", "email", "universityId", "department", "level", "referralCode"],
+    personal: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "universityId", "department", "level", "referralCode"],
     source: ["projectTitle", "attachments", "specialInstructions", "clientDeadline", "isExpressDelivery"],
     review: ["agreeTerms"],
   },
   career_cv: {
-    contact: ["fullName", "phone", "email", "linkedin", "address", "universityId", "referralCode"],
+    contact: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "linkedin", "address", "universityId", "referralCode"],
     education: ["education"],
     experience: ["experience"],
     skills: ["skills", "certifications"],
@@ -107,14 +109,14 @@ const STEP_FIELDS: Record<IntakeTemplate, Record<string, (keyof IntakeSubmitInpu
     review: ["agreeTerms"],
   },
   design_presentation: {
-    personal: ["fullName", "phone", "email", "universityId", "referralCode"],
+    personal: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "universityId", "referralCode"],
     presentation: ["projectTitle", "purpose", "audience", "slideCount", "contentSource"],
     design: ["colorScheme", "designStyle"],
     files: ["specialInstructions", "clientDeadline", "isExpressDelivery"],
     review: ["agreeTerms"],
   },
   editing: {
-    personal: ["fullName", "phone", "email", "universityId", "referralCode"],
+    personal: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "universityId", "referralCode"],
     editing: ["editingType", "pageCount", "referencingStyle", "clientDeadline"],
     files: ["specialInstructions"],
     review: ["agreeTerms"],
@@ -144,6 +146,9 @@ export function IntakeForm({
   const steps = TEMPLATE_STEPS[template];
   const [step, setStep] = React.useState(0);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
+  // What the email is to us (new / has a login / ordered before): decides the login part of the details step.
+  const [account, setAccount] = React.useState<AccountState>({ kind: "unknown" });
+  const accountCtx = React.useMemo(() => ({ state: account, setState: setAccount }), [account]);
 
   const form = useForm<IntakeSubmitInput>({
     resolver: zodResolver(intakeSubmitSchema),
@@ -156,6 +161,9 @@ export function IntakeForm({
       papers: initialPapers,
       attachments: [],
       fullName: "",
+      preferredName: "",
+      password: "",
+      passwordConfirm: "",
       phone: "",
       email: "",
       linkedin: "",
@@ -251,7 +259,7 @@ export function IntakeForm({
     }
     const fields = STEP_FIELDS[template][stepId] ?? [];
     const fieldOk = await trigger(fields as never[], { shouldFocus: true });
-    const ok = requiredOk(fields) && fieldOk;
+    const ok = requiredOk(fields) && fieldOk && (!fields.includes("email") || accountOk());
     if (ok) {
       setStep((s) => Math.min(s + 1, steps.length - 1));
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -284,6 +292,37 @@ export function IntakeForm({
     return true;
   }
 
+  /**
+   * The login part of the details step: a new email needs its password, an email
+   * that ordered before needs its code step finished. The server checks again.
+   */
+  function accountOk(): boolean {
+    if (account.kind === "checking") {
+      setSubmitError(INTAKE_ACCOUNT_TEXT.checking);
+      return false;
+    }
+    if (account.kind === "returning" && !account.ready) {
+      setSubmitError(INTAKE_ACCOUNT_TEXT.needsAccount);
+      return false;
+    }
+    if (account.kind === "new") {
+      const pw = getValues("password") ?? "";
+      if (pw.length < INTAKE_PASSWORD_MIN) {
+        setError("password", { type: "required", message: INTAKE_ACCOUNT_TEXT.tooShort });
+        setFocus("password");
+        setSubmitError("Please complete the highlighted fields to continue.");
+        return false;
+      }
+      if (pw !== (getValues("passwordConfirm") ?? "")) {
+        setError("passwordConfirm", { type: "validate", message: INTAKE_ACCOUNT_TEXT.mismatch });
+        setFocus("passwordConfirm");
+        setSubmitError("Please complete the highlighted fields to continue.");
+        return false;
+      }
+    }
+    return true;
+  }
+
   /** The final button was pressed with something still wrong: go to it and say so. */
   function onInvalid(errors: Record<string, unknown>) {
     const at = steps.findIndex((s) => (STEP_FIELDS[template][s.id] ?? []).some((f) => errors[f as string]));
@@ -306,6 +345,11 @@ export function IntakeForm({
 
   const onSubmit = async (data: IntakeSubmitInput) => {
     setSubmitError(null);
+    if (!accountOk()) {
+      const at = steps.findIndex((s) => (STEP_FIELDS[template][s.id] ?? []).includes("email"));
+      if (at >= 0 && at !== step) setStep(at);
+      return;
+    }
     if (uploading) {
       setSubmitError("Please wait for your files to finish uploading.");
       return;
@@ -379,6 +423,7 @@ export function IntakeForm({
   const isSubmitting = form.formState.isSubmitting;
 
   return (
+    <AccountStateContext.Provider value={accountCtx}>
     <ProBonoContext.Provider value={Boolean(proBono)}>
     <UploadBusyContext.Provider value={setUploading}>
     <FormProvider {...form}>
@@ -440,6 +485,7 @@ export function IntakeForm({
     </FormProvider>
     </UploadBusyContext.Provider>
     </ProBonoContext.Provider>
+    </AccountStateContext.Provider>
   );
 }
 
@@ -727,12 +773,14 @@ function PersonalStep({
         <Field label="Full name" required htmlFor="fullName" error={errors.fullName?.message}>
           <Input id="fullName" autoComplete="name" {...register("fullName")} />
         </Field>
+        <PreferredNameField />
         <Field label="Phone (WhatsApp)" required htmlFor="phone" error={errors.phone?.message}>
           <Input id="phone" inputMode="tel" autoComplete="tel" {...register("phone")} />
         </Field>
-        <Field label="Email" required htmlFor="email" error={errors.email?.message} hint="We email your dashboard sign-in code here">
+        <Field label="Email" required htmlFor="email" error={errors.email?.message} hint="You'll sign in to your dashboard with this email">
           <Input id="email" type="email" inputMode="email" autoComplete="email" {...register("email")} />
         </Field>
+        <AccountFields />
         <UniversitySelect universities={universities} />
         {full ? (
           <Field label="Faculty" htmlFor="faculty">
@@ -1025,12 +1073,14 @@ function CvContactStep({ universities }: { universities: UniversityOption[] }) {
         <Field label="Full name" required htmlFor="fullName" error={errors.fullName?.message}>
           <Input id="fullName" autoComplete="name" {...register("fullName")} />
         </Field>
+        <PreferredNameField />
         <Field label="Phone (WhatsApp)" required htmlFor="phone" error={errors.phone?.message}>
           <Input id="phone" inputMode="tel" {...register("phone")} />
         </Field>
-        <Field label="Email" required htmlFor="email" error={errors.email?.message} hint="We email your dashboard sign-in code here">
+        <Field label="Email" required htmlFor="email" error={errors.email?.message} hint="You'll sign in to your dashboard with this email">
           <Input id="email" type="email" inputMode="email" {...register("email")} />
         </Field>
+        <AccountFields />
         <Field label="LinkedIn" htmlFor="linkedin" hint="Profile URL or handle">
           <Input id="linkedin" {...register("linkedin")} />
         </Field>

@@ -5,6 +5,7 @@ import { CronHealthCard } from "@/components/command-center/CronHealthCard";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { cronHealth } from "@/lib/services/finance/cron-health";
 import { firstName } from "@/lib/utils";
+import { preferredNameFor } from "@/lib/services/call-name";
 
 export const metadata: Metadata = { title: "Command Center" };
 export const dynamic = "force-dynamic";
@@ -17,7 +18,7 @@ export const dynamic = "force-dynamic";
  */
 export default async function AdminDashboardPage() {
   const session = await auth();
-  const greetingName = firstName(session?.user?.name, "there");
+  const greetingName = firstName(session?.user?.name, "there", await preferredNameFor(session?.user?.id));
   const now = Date.now();
   const crons = await cronHealth(new Date(now)).catch(() => []);
 

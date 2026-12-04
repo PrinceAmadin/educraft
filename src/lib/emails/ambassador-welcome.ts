@@ -1,5 +1,6 @@
 import { escapeHtml } from "@/lib/mailer";
 import { TOUR_TEXT } from "@/lib/ambassador-tour";
+import { callName } from "@/lib/call-name";
 
 /**
  * Sent when an admin approves an ambassador application: their slot ID, the
@@ -8,6 +9,8 @@ import { TOUR_TEXT } from "@/lib/ambassador-tour";
  */
 export function ambassadorWelcomeEmail(input: {
   fullName: string;
+  /** What they asked to be called; else the last word of the full name. */
+  preferredName?: string | null;
   slotCode: string;
   referralLink: string;
   loginUrl: string;
@@ -20,9 +23,9 @@ export function ambassadorWelcomeEmail(input: {
   /** True when a tutorial video is configured, so the tour really is waiting. */
   hasTour?: boolean;
 }): { subject: string; html: string; text: string } {
-  const first = input.fullName.trim().split(/\s+/)[0] || input.fullName;
+  const first = callName(input.fullName, input.preferredName, input.fullName);
   const subject = "Welcome to the EduCraft ambassador programme";
-  const slotLabel = `EduCraftA-${input.slotCode}`;
+  const slotLabel = /^EC[CS]A-/.test(input.slotCode) ? input.slotCode : `EduCraftA-${input.slotCode}`;
 
   // They agreed to this when they applied; saying it again is how it stays fair.
   const deadline = input.provisionalUntil

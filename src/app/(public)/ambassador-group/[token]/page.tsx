@@ -104,7 +104,7 @@ export default async function AmbassadorWelcomePage({ params }: { params: { toke
     <div className="mx-auto w-full max-w-2xl space-y-5 px-4 py-8 sm:py-12">
       <header>
         <h1 className="font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-          {T.heading(info.fullName)}
+          {T.heading(info.fullName, info.preferredName)}
         </h1>
         <p className="mt-2 max-w-[60ch] text-sm text-muted-foreground">{T.intro}</p>
       </header>

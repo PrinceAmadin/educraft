@@ -152,7 +152,8 @@ export interface ClientScope {
  */
 export async function getClientScope(): Promise<ClientScope | null> {
   const session = await auth();
-  if (!session?.user || !isPersonRole(session.user.role)) return null;
+  // Staff too (4 Dec 2026): an executive's own login holds the orders they place with its email.
+  if (!session?.user || !(isPersonRole(session.user.role) || isStaffRole(session.user.role))) return null;
   if (isClientSessionExpired(session.user)) return null;
   // The email is the person: orders placed with it since the last page join this
   // login first, so every client page and API sees them straight away.
@@ -176,9 +177,18 @@ export async function requireClientOrPreview(projectCode: string): Promise<
   { ok: true; scope: ClientScope } | { ok: false; response: NextResponse }
 > {
   const scope = await getClientScope();
-  if (scope) return { ok: true, scope };
   const session = await auth();
   const role = session?.user?.role;
+  // A member of staff with their own orders gets their own scope only for their
+  // own project; anyone else's goes through the preview check below.
+  if (scope && !isStaffRole(role)) return { ok: true, scope };
+  if (scope) {
+    const own = await db.project.findFirst({
+      where: { OR: [{ projectId: projectCode }, { id: projectCode }], clientId: { in: scope.clientIds } },
+      select: { id: true },
+    });
+    if (own) return { ok: true, scope };
+  }
   if (!session?.user || !isStaffRole(role) || !canCallAdminApi(role, `/api/admin/projects/${projectCode}`, "GET")) {
     return { ok: false, response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
   }

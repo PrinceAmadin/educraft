@@ -43,7 +43,7 @@ export function ApplicationReview({
   // After an approval: the pre-filled WhatsApp welcome for the HOG to send. We
   // try to open it automatically, but also show a one-tap link, because a
   // window.open after an await is blocked on many phones.
-  const [approved, setApproved] = React.useState<{ name: string; waUrl: string | null } | null>(null);
+  const [approved, setApproved] = React.useState<{ name: string; waUrl: string | null; ambassadorId: string | null } | null>(null);
 
   async function run(id: string, action: "approve" | "reject", body: unknown) {
     setBusy(id);
@@ -59,6 +59,7 @@ export function ApplicationReview({
         fullName?: string;
         ambassadorPhone?: string | null;
         welcomeMessage?: string;
+        ambassadorId?: string;
       } | null;
       if (!res.ok) {
         throw new Error(data?.error ?? "That action could not be completed.");
@@ -70,7 +71,7 @@ export function ApplicationReview({
         const num = data?.ambassadorPhone ? toWaNumber(data.ambassadorPhone) : null;
         const waUrl = num && data?.welcomeMessage ? waLink(num, data.welcomeMessage) : null;
         if (waUrl) window.open(waUrl, "_blank", "noopener"); // convenience on desktop; the panel link is the reliable path
-        setApproved({ name: data?.fullName ?? "the ambassador", waUrl });
+        setApproved({ name: data?.fullName ?? "the ambassador", waUrl, ambassadorId: data?.ambassadorId ?? null });
         setUniversityId("");
         router.refresh();
         return;
@@ -198,15 +199,25 @@ export function ApplicationReview({
           }
         }}
       >
-        <DialogContent className={modal?.action === "edit" ? "max-w-xl" : undefined}>
+        <DialogContent
+          className={modal?.action === "edit" ? "max-w-xl" : undefined}
+          // The welcome panel only closes with Done: a stray tap outside used to
+          // dismiss it before the WhatsApp message was sent.
+          onInteractOutside={(e) => {
+            if (approved) e.preventDefault();
+          }}
+          onEscapeKeyDown={(e) => {
+            if (approved) e.preventDefault();
+          }}
+        >
           {approved ? (
             <>
               <DialogHeader>
                 <DialogTitle>{approved.name} is now an ambassador</DialogTitle>
                 <DialogDescription>
                   Their welcome email has been sent. Now send them the WhatsApp welcome: it is already typed, with
-                  their ambassador link and their welcome page. You can change the wording on Settings &gt; Ambassador
-                  welcome.
+                  their ambassador link and their welcome page. Remember to tap send in WhatsApp. If it does not go
+                  out now, use &quot;Send WhatsApp welcome&quot; on their ambassador page at any time.
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-3">
@@ -222,11 +233,21 @@ export function ApplicationReview({
                   </a>
                 ) : (
                   <p className="text-sm text-muted-foreground">
-                    No valid WhatsApp number on file, so we couldn&apos;t open a chat. You can message them from their
-                    ambassador page.
+                    No valid WhatsApp number on file, so we couldn&apos;t open a chat. Open their ambassador page and use
+                    &quot;Send WhatsApp welcome&quot; to copy the message.
                   </p>
                 )}
-                <div className="flex justify-end">
+                <div className="flex items-center justify-between gap-3">
+                  {approved.ambassadorId ? (
+                    <a
+                      href={`/admin/ambassadors/${approved.ambassadorId}`}
+                      className="text-sm font-medium text-primary underline-offset-4 hover:underline"
+                    >
+                      Open their page
+                    </a>
+                  ) : (
+                    <span />
+                  )}
                   <Button
                     type="button"
                     variant="ghost"

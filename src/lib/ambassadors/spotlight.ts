@@ -1,3 +1,4 @@
+import { callName } from "@/lib/call-name";
 /**
  * WhatsApp-ready messages for the HOG (Phase 3 Sections 1 and 5). Pure, so
  * the Friday spotlight can be regenerated in the browser when the HOG picks a
@@ -6,13 +7,15 @@
 
 export interface SpotlightInput {
   fullName: string;
+  /** What they asked to be called, when they have said. */
+  preferredName?: string | null;
   school: string | null;
   thisWeek: number;
   thisMonth: number;
 }
 
-function firstName(fullName: string): string {
-  return fullName.trim().split(/\s+/)[0] ?? fullName;
+function firstName(fullName: string, preferredName?: string | null): string {
+  return callName(fullName, preferredName, fullName);
 }
 
 export function spotlightMessage(s: SpotlightInput): string {
@@ -21,7 +24,7 @@ export function spotlightMessage(s: SpotlightInput): string {
     s.thisWeek > 0
       ? `${s.thisWeek} new client${s.thisWeek === 1 ? "" : "s"} this week alone.`
       : "Keeping the momentum going this week.";
-  const month = `${firstName(s.fullName)} has now referred ${s.thisMonth} client${s.thisMonth === 1 ? "" : "s"} this month.`;
+  const month = `${firstName(s.fullName, s.preferredName)} has now referred ${s.thisMonth} client${s.thisMonth === 1 ? "" : "s"} this month.`;
   return `This week's spotlight: ${s.fullName}${school}! ${week} ${month} Show them some love. #EduCraftAmbassador`;
 }
 

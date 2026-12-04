@@ -107,7 +107,7 @@ expect(
 
 // Messages: plain text, no emoji.
 const emoji = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
-const spot = spotlightMessage({ fullName: "Faith Bello", school: "UNN", thisWeek: 4, thisMonth: 12 });
+const spot = spotlightMessage({ fullName: "Faith Bello", preferredName: "Faith", school: "UNN", thisWeek: 4, thisMonth: 12 });
 expect("spotlight message", spot, "This week's spotlight: Faith Bello from UNN! 4 new clients this week alone. Faith has now referred 12 clients this month. Show them some love. #EduCraftAmbassador");
 const board = leaderboardMessage("This month", [
   { rank: 1, fullName: "Faith Bello", school: "UNN", conversions: 12 },

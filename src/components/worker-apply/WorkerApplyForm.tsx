@@ -13,6 +13,7 @@ import { StepShell } from "@/components/forms/StepShell";
 import { TagInput } from "@/components/forms/TagInput";
 import { COMMON_SKILLS, COMMON_SPECIALTIES } from "@/lib/constants";
 import { workerRegistrationSchema } from "@/lib/validations/worker-application";
+import { CALL_NAME_TEXT } from "@/lib/call-name";
 
 /** Client-only extension — confirmPassword never leaves this form. */
 const formSchema = workerRegistrationSchema
@@ -33,7 +34,7 @@ const STEPS = [
 
 /** Fields that belong to each page, used to validate a page before moving on. */
 const STEP_FIELDS: (keyof FormValues)[][] = [
-  ["fullName", "phone", "email", "educationLevel"],
+  ["fullName", "preferredName", "phone", "email", "educationLevel"],
   ["specialties", "skills"],
   ["bankName", "accountNumber", "accountName"],
   ["password", "confirmPassword", "emailCode"],
@@ -61,6 +62,7 @@ export function WorkerApplyForm() {
     mode: "onBlur",
     defaultValues: {
       fullName: "",
+      preferredName: "",
       phone: "",
       email: "",
       educationLevel: "",
@@ -140,6 +142,15 @@ export function WorkerApplyForm() {
               <div className="grid grid-cols-1 gap-x-5 gap-y-5 sm:grid-cols-2">
                 <Field label="Full name" required htmlFor="w-name" error={errors.fullName?.message}>
                   <Input id="w-name" autoComplete="name" {...register("fullName")} />
+                </Field>
+                <Field
+                  label={CALL_NAME_TEXT.label}
+                  required
+                  htmlFor="w-callname"
+                  error={errors.preferredName?.message}
+                  hint={CALL_NAME_TEXT.hint}
+                >
+                  <Input id="w-callname" autoComplete="given-name" maxLength={60} {...register("preferredName")} />
                 </Field>
                 <Field label="Phone" required htmlFor="w-phone" error={errors.phone?.message}>
                   <Input id="w-phone" inputMode="tel" autoComplete="tel" {...register("phone")} />

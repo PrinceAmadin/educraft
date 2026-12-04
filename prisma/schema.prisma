@@ -51,6 +51,11 @@ model User {
   /// Client) carry their own fullName; staff accounts have no profile row,
   /// so without this the UI falls back to the email local-part.
   displayName         String?
+  /// What this person asked to be called ("What should we call you?"): a
+  /// greeting reads this first, because names are typed in both orders
+  /// ("Prince Amadin" and "Amadin Prince"). Null = not asked yet; greetings then
+  /// fall back to the last word of the full name (see src/lib/call-name.ts).
+  preferredName       String?
   phone               String?   @unique
   passwordHash        String
   role                UserRole
@@ -1678,6 +1683,10 @@ model PendingIntake {
   couponId          String?
   discountAmount    Float     @default(0)
   broughtByCouponId String?
+  /// bcrypt hash of the password a NEW client chose on the form, kept off the
+  /// JSON payload and applied when the webhook creates their login. Never the
+  /// plain password.
+  passwordHash      String?
   /// Set once the webhook has created the real Client + Project.
   resultProjectCode String?
   createdAt         DateTime  @default(now())

@@ -37,7 +37,7 @@ export default async function IntakeSuccessPage({
             downpaymentAmount: true,
             downpaymentStatus: true,
             service: { select: { serviceName: true, pricingModel: true } },
-            client: { select: { clientId: true } },
+            client: { select: { clientId: true, email: true, userId: true } },
           },
         })
       : Promise.resolve(null),
@@ -67,7 +67,7 @@ export default async function IntakeSuccessPage({
             <div className="rounded-2xl bg-zone p-4">
               <dt className="meta-label">Client ID</dt>
               <dd className="mt-1 font-mono text-xl font-bold tracking-tight text-foreground">{project.client.clientId}</dd>
-              <dd className="mt-1 text-xs text-muted-foreground">Yours for every order. Sign in with it or your email.</dd>
+              <dd className="mt-1 text-xs text-muted-foreground">Yours for every order.</dd>
             </div>
             <div className="rounded-2xl bg-zone p-4">
               <dt className="meta-label">Project ID</dt>
@@ -76,8 +76,17 @@ export default async function IntakeSuccessPage({
             </div>
           </dl>
           <p className="mt-4 w-full text-left text-sm text-muted-foreground">
-            Track this project, see its progress and pay from your dashboard. The first time, we email a 6-digit code to
-            the email you gave us so you can set your password.
+            {project.client.userId && project.client.email ? (
+              <>
+                Track this project, see its progress and pay from your dashboard. Sign in with your email{" "}
+                <span className="font-medium text-foreground">{project.client.email}</span> and your password.
+              </>
+            ) : (
+              <>
+                Track this project, see its progress and pay from your dashboard. The first time, we email a 6-digit
+                code to the email you gave us so you can set your password.
+              </>
+            )}
           </p>
 
           <div className="mt-6 w-full surface p-4 text-left text-sm">
@@ -145,7 +154,15 @@ export default async function IntakeSuccessPage({
 
           <div className="mt-6 flex flex-wrap justify-center gap-3">
             <Button asChild>
-              <Link href={`/client/login?id=${encodeURIComponent(project.client.clientId)}`}>Go to my dashboard</Link>
+              <Link
+                href={
+                  project.client.userId && project.client.email
+                    ? `/login?email=${encodeURIComponent(project.client.email)}&callbackUrl=${encodeURIComponent("/client")}`
+                    : `/client/login?id=${encodeURIComponent(project.client.clientId)}`
+                }
+              >
+                Go to my dashboard
+              </Link>
             </Button>
             <Button asChild variant="outline">
               <Link href="/intake">Start another project</Link>

@@ -5,6 +5,8 @@
  * the HQ contact settings (`getHqContact()`), never from a number typed here.
  */
 
+import { callName } from "@/lib/call-name";
+
 /**
  * A Nigerian phone number as WhatsApp wants it: "0803 123 4567", "+234 803…",
  * "234803…" -> "2348031234567". Null when it cannot be read as one.
@@ -27,11 +29,9 @@ export function educraftWaLink(whatsapp: string, message: string): string {
   return waLink(whatsapp, message);
 }
 
-/** "OYEWOLE Tunde" -> "Oyewole": a greeting shouldn't shout. */
-export function greetingName(fullName: string): string {
-  const word = fullName.trim().split(/\s+/)[0] ?? "";
-  if (!word) return "there";
-  return word === word.toUpperCase() ? word[0] + word.slice(1).toLowerCase() : word;
+/** The name a message greets someone by: their call name, else the last word of the full name ("OYEWOLE Tunde" -> "Tunde"). */
+export function greetingName(fullName: string, preferredName?: string | null): string {
+  return callName(fullName, preferredName);
 }
 
 /** The message an admin sends when a chapter or the complete document is on the client's dashboard. */

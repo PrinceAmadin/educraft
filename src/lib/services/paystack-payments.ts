@@ -249,12 +249,26 @@ export async function initializeIntakePayment(
     throw new PaystackPaymentError("That code leaves nothing to pay — message us and we'll set the order up for you");
   }
 
+  // A brand-new email must come with a password: hashed now, before Paystack,
+  // and kept off the JSON payload, so no plain password is ever stored.
+  let passwordHash: string | null;
+  try {
+    passwordHash = await passwordHashForNewLogin({ email: input.email, password: input.password });
+  } catch (error) {
+    if (error instanceof IntakeAccountError) throw new PaystackPaymentError(error.message);
+    throw error;
+  }
+  const storedForm: Partial<IntakeSubmitInput> = { ...input };
+  delete storedForm.password;
+  delete storedForm.passwordConfirm;
+
   const reference = `INTAKE-${crypto.randomUUID()}`;
   const pending = await db.pendingIntake.create({
     data: {
       serviceCode: input.serviceCode,
       template: input.template,
-      payload: input as unknown as Prisma.InputJsonValue,
+      payload: storedForm as unknown as Prisma.InputJsonValue,
+      passwordHash,
       reference,
       couponId,
       discountAmount,
@@ -632,6 +646,8 @@ async function processPendingIntake(
       // stops the replay resolving a code afresh and creating the project at a
       // price the client was never charged.
       created = await submitIntake(pending.payload as unknown as IntakeSubmitInput, {
+        // Always passed (null included), so a replay never asks for a password it was never given.
+        passwordHash: pending.passwordHash ?? null,
         lockedCoupon: {
           couponId: pending.couponId,
           discountAmount: pending.discountAmount,
@@ -848,6 +864,7 @@ export async function resyncPaystackReference(reference: string): Promise<Credit
 
 export { isReconciled, RECONCILED_STATUSES, type ReconciliationRow } from "@/lib/paystack-reconciliation";
 import { isReconciled, type ReconciliationRow } from "@/lib/paystack-reconciliation";
+import { IntakeAccountError, passwordHashForNewLogin } from "@/lib/services/intake-account";
 
 export interface PaystackReconciliation {
   rows: ReconciliationRow[];

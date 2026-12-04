@@ -18,7 +18,7 @@
 import { greetingName } from "@/lib/whatsapp";
 
 export const WELCOME_PLACEHOLDERS = [
-  { token: "{AMBASSADOR}", meaning: "Their first name" },
+  { token: "{AMBASSADOR}", meaning: "The name they asked us to call them (else the last word of their full name)" },
   { token: "{AMBASSADOR_LINK}", meaning: "Their own ambassador link, e.g. https://educraft-hq.vercel.app/EduCraftA/076" },
   { token: "{AMBASSADOR_ID}", meaning: "Their ambassador ID, e.g. EduCraftA-076" },
   { token: "{DASHBOARD}", meaning: "Where they sign in to their dashboard" },
@@ -53,8 +53,12 @@ export const DEFAULT_WELCOME_MESSAGE = [
 
 export interface WelcomeValues {
   fullName: string;
+  /** What they asked to be called, when they have said. */
+  preferredName?: string | null;
   /** e.g. "076" */
   slotCode: string;
+  /** Their link's path when it is not /EduCraftA/{slot} (a Core or Sub slot, or no slot). */
+  linkPath?: string;
   /** The live site's origin, no trailing slash. */
   siteUrl: string;
   /** The device-locked welcome page; null when it could not be minted (the dashboard stands in). */
@@ -62,7 +66,8 @@ export interface WelcomeValues {
 }
 
 export function ambassadorIdLabel(slotCode: string): string {
-  return `EduCraftA-${slotCode}`;
+  // Core and Sub slots ("ECCA-001", "ECSA-001-002") are already their own ID.
+  return /^EC[CS]A-/.test(slotCode) ? slotCode : `EduCraftA-${slotCode}`;
 }
 
 export function ambassadorLinkFor(siteUrl: string, slotCode: string): string {
@@ -73,8 +78,8 @@ export function ambassadorLinkFor(siteUrl: string, slotCode: string): string {
 export function fillWelcomeMessage(template: string, v: WelcomeValues): string {
   const dashboard = `${v.siteUrl}/ambassador`;
   const values: Record<string, string> = {
-    "{AMBASSADOR}": greetingName(v.fullName),
-    "{AMBASSADOR_LINK}": ambassadorLinkFor(v.siteUrl, v.slotCode),
+    "{AMBASSADOR}": greetingName(v.fullName, v.preferredName),
+    "{AMBASSADOR_LINK}": v.linkPath ? `${v.siteUrl}${v.linkPath}` : ambassadorLinkFor(v.siteUrl, v.slotCode),
     "{AMBASSADOR_ID}": ambassadorIdLabel(v.slotCode),
     "{DASHBOARD}": dashboard,
     "{WELCOME_PAGE}": v.welcomePageUrl ?? dashboard,
@@ -117,7 +122,8 @@ export const PREVIEW_VALUES: WelcomeValues = {
 /** Every sentence on the welcome page. */
 export const WELCOME_PAGE_TEXT = {
   metaTitle: "Welcome to EduCraft",
-  heading: (fullName: string | null) => (fullName ? `Welcome to EduCraft, ${greetingName(fullName)}` : "Welcome to EduCraft"),
+  heading: (fullName: string | null, preferredName?: string | null) =>
+    fullName ? `Welcome to EduCraft, ${greetingName(fullName, preferredName)}` : "Welcome to EduCraft",
   intro:
     "You are now an EduCraft ambassador. Here are the three things to do first: join the ambassador group, sign in to your dashboard, and learn how to share our promotional materials so every order is credited to you.",
 

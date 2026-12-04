@@ -121,13 +121,17 @@ export type GroupLinkState =
  * this is secret (the link is what they post publicly), so it is shown whether
  * or not this device holds the group button.
  */
-export async function welcomeInfoForGroupToken(token: string): Promise<{ fullName: string; slotCode: string | null } | null> {
+export async function welcomeInfoForGroupToken(token: string): Promise<{ fullName: string; preferredName: string | null; slotCode: string | null } | null> {
   const invite = await db.ambassadorGroupInvite.findUnique({
     where: { token },
-    select: { status: true, ambassador: { select: { fullName: true, legacySlotId: true } } },
+    select: { status: true, ambassador: { select: { fullName: true, legacySlotId: true, user: { select: { preferredName: true } } } } },
   });
   if (!invite || invite.status === "REVOKED") return null;
-  return { fullName: invite.ambassador.fullName, slotCode: invite.ambassador.legacySlotId };
+  return {
+    fullName: invite.ambassador.fullName,
+    preferredName: invite.ambassador.user?.preferredName ?? null,
+    slotCode: invite.ambassador.legacySlotId,
+  };
 }
 
 /** The invite's id for a token — needed to name its device cookie. */

@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { loginForEmail } from "@/lib/services/account-links";
+import { attachIntakeLogin, IntakeAccountError, passwordHashForNewLogin } from "@/lib/services/intake-account";
 import { nextId } from "@/lib/services/projects";
 import { ensureProjectReferral } from "@/lib/services/ambassador-platform/referrals";
 import type { SubmittedContact } from "@/lib/submitted-contact";
@@ -111,6 +112,13 @@ export interface SubmitIntakeOptions {
   /** A pro bono submission: no price, no payment, no referral, opens at DOWNPAYMENT_VERIFIED. */
   proBono?: { inviteId: string; reason: string | null };
   /**
+   * The bcrypt hash of a new client's password, already worked out when the
+   * pay-first payment started (the plain password is never stored). Null = no
+   * new login. Left out (direct submit, pro bono): worked out here from
+   * `input.password`, which a brand-new email must carry.
+   */
+  passwordHash?: string | null;
+  /**
    * A coupon already resolved and PRICED before the client paid (the pay-first
    * Paystack path). Passed through as it stands and never resolved again, so the
    * project is created at exactly the figure Paystack charged.
@@ -123,6 +131,18 @@ export async function submitIntake(
   options: SubmitIntakeOptions = {}
 ): Promise<IntakeResult> {
   const proBono = options.proBono ?? null;
+  // A brand-new email must come with a password (checked before anything is written).
+  let newLoginHash: string | null;
+  if (options.passwordHash !== undefined) {
+    newLoginHash = options.passwordHash;
+  } else {
+    try {
+      newLoginHash = await passwordHashForNewLogin({ email: input.email, password: input.password });
+    } catch (error) {
+      if (error instanceof IntakeAccountError) throw new IntakeError(error.message);
+      throw error;
+    }
+  }
   const service = await db.service.findFirst({
     where: { serviceCode: input.serviceCode, isActive: true },
     select: {
@@ -506,7 +526,7 @@ export async function submitIntake(
         dedupeKey: `created:${project.id}`,
       });
 
-      return { ...project, clientCode: client.clientId };
+      return { ...project, clientCode: client.clientId, clientDbId: client.id };
     },
     { timeout: 30_000 }
   );
@@ -536,6 +556,16 @@ export async function submitIntake(
       link: "/ambassador/referrals",
     });
   }
+
+  // Their login: made now if the form chose a password, else the order joins the
+  // login the email already has. Never fails the order.
+  await attachIntakeLogin({
+    clientDbId: created.clientDbId,
+    email: typedEmail,
+    fullName: input.fullName,
+    preferredName: input.preferredName,
+    passwordHash: newLoginHash,
+  });
 
   // No commission email here: anyone can submit this public form with a
   // referral code. The ambassador is emailed once the downpayment is verified

@@ -9,20 +9,16 @@ import { generateReferralCode, provisionalDeadline } from "@/lib/ambassador";
 import { isLegacyApplication, scoreApplication, type ApplicationScore } from "@/lib/ambassador-score";
 import { nextGeneralCode } from "@/lib/services/ambassador-roster";
 import { sendMail } from "@/lib/mailer";
-import { siteUrl } from "@/lib/site-url";
-import { ambassadorWelcomeEmail } from "@/lib/emails/ambassador-welcome";
 import { applicationRejectedEmail } from "@/lib/emails/application-decision";
 import { alertAmbassadorApplication } from "@/lib/services/team-alerts";
 import { findLoginForApplication, sendApplicationCode, verifyApplicationCode } from "@/lib/services/portal-otp";
-import { ensureGroupInvite } from "@/lib/services/ambassador-group";
-import { getWelcomeTemplate } from "@/lib/services/ambassador-welcome";
-import { fillWelcomeMessage } from "@/lib/ambassadors/welcome-message";
+import { buildAmbassadorWelcome, sendAmbassadorWelcomeEmail } from "@/lib/services/ambassador-welcome";
 import { claimSlotClicks } from "@/lib/click-tracking/record-click";
-import { getAmbassadorTourVideo } from "@/lib/services/settings";
 import { recountAmbassador } from "@/lib/services/ambassador-platform/conversions";
 import { creditForApproval, creditFromCard } from "@/lib/services/growth/recruit-credit";
 import type { SendFn } from "@/lib/services/client-otp";
 import type { AmbassadorApplicationInput, EditApplicationInput } from "@/lib/validations/application";
+import { recordPreferredName } from "@/lib/services/call-name";
 
 export class ApplicationError extends Error {
   constructor(
@@ -132,6 +128,8 @@ export async function submitApplication(
   // Like worker applications: the login exists from the start but stays
   // inactive (isActive: false blocks sign-in) until an admin approves. An
   // existing login is reused as it is (already active, password untouched).
+  // Someone already on EduCraft keeps the name they chose; a first answer is kept.
+  if (ownLogin) await recordPreferredName(ownLogin.userId, input.preferredName).catch(() => {});
   const application = await db.$transaction(async (tx) => {
     const user = ownLogin
       ? { id: ownLogin.userId }
@@ -139,6 +137,7 @@ export async function submitApplication(
           data: {
             email,
             displayName: input.fullName.trim(),
+            preferredName: input.preferredName?.trim() || null,
             passwordHash,
             role: "AMBASSADOR",
             isActive: false,
@@ -615,52 +614,21 @@ export async function approveApplication(
     console.error("[click-tracking] claiming slot clicks after approval failed", err)
   );
 
-  // The live site, never localhost: the links are opened on the applicant's phone.
-  const base = siteUrl();
-
-  // Their device-locked WhatsApp group link. A failure here must not undo the
-  // approval — the HOG can mint one later from the ambassador's page.
-  let groupInviteUrl: string | null = null;
-  try {
-    const token = await ensureGroupInvite(ambassador.id, reviewerId);
-    groupInviteUrl = `${base}/ambassador-group/${token}`;
-  } catch (err) {
-    console.error("[approveApplication] group invite failed:", err);
-  }
-
-  // Welcome email: slot ID, their client link, the group link, and how to sign
-  // in. A failed send never undoes the approval — the HOG can message them.
-  if (application.email) {
-    // Only promise the tour if one is actually configured.
-    const hasTour = Boolean((await getAmbassadorTourVideo()).videoUrl);
-    const mail = ambassadorWelcomeEmail({
-      fullName: application.fullName,
-      slotCode: claimed,
-      referralLink: `${base}/EduCraftA/${claimed}`,
-      // /ambassador, not /login: a worker who became an ambassador would
-      // otherwise land on their worker dashboard.
-      loginUrl: `${base}/ambassador`,
-      hasLogin: Boolean(application.userId),
-      provisionalUntil: ambassador.provisionalUntil,
-      groupInviteUrl,
-      hasTour,
-    });
-    const sent = await sendMail({ to: application.email, ...mail });
-    if (!sent.ok) console.error("[approveApplication] welcome email failed:", sent.error);
-  }
+  // The WhatsApp welcome and the welcome email, built exactly as the "Send
+  // WhatsApp welcome" button on their page builds them, so a resend is never a
+  // different message. Their device-locked welcome page is minted here; a
+  // failure there never undoes the approval (the button mints one later).
+  const welcome = await buildAmbassadorWelcome(ambassador.id, reviewerId);
+  const groupInviteUrl = welcome.welcomePageUrl;
+  const welcomeMessage = welcome.message;
+  // A failed send never undoes the approval — the HOG can resend it from their page.
+  await sendAmbassadorWelcomeEmail(welcome);
 
   await notifyAdmins({
     title: "Ambassador approved",
     message: `${application.fullName} is now an ambassador (slot ${claimed}).`,
     type: "success",
     link: `/admin/ambassadors/${ambassador.id}`,
-  });
-
-  const welcomeMessage = fillWelcomeMessage(await getWelcomeTemplate(), {
-    fullName: application.fullName,
-    slotCode: claimed,
-    siteUrl: base,
-    welcomePageUrl: groupInviteUrl,
   });
 
   return {

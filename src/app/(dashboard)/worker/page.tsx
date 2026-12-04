@@ -8,6 +8,8 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { CadenceNotice } from "@/components/shared/CadenceNotice";
 import { firstName, formatNaira } from "@/lib/utils";
+import { preferredNameFor } from "@/lib/services/call-name";
+import { CallNamePrompt } from "@/components/account/CallNamePrompt";
 
 export const metadata: Metadata = { title: "My work" };
 export const dynamic = "force-dynamic";
@@ -26,11 +28,15 @@ export default async function WorkerDashboardPage() {
     );
   }
 
-  const { name, stats, assignments } = await getWorkerDashboard(worker.id);
+  const [{ name, stats, assignments }, preferredName] = await Promise.all([
+    getWorkerDashboard(worker.id),
+    preferredNameFor(session!.user.id),
+  ]);
 
   return (
     <div className="space-y-10">
-      <PageHeader title={`Welcome back, ${firstName(name)}`} description="Here's what needs your attention." />
+      <PageHeader title={`Welcome back, ${firstName(name, "there", preferredName)}`} description="Here's what needs your attention." />
+      {preferredName ? null : <CallNamePrompt current={null} />}
 
       <CadenceNotice>Payments run on the last Friday of each month, to the bank account on your profile.</CadenceNotice>
 

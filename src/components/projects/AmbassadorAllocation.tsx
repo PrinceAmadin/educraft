@@ -19,6 +19,7 @@ import {
 import { COMMISSION_RATE_PRESETS } from "@/lib/commission";
 import type { AllocatableAmbassador } from "@/lib/services/ambassador-commission";
 import { cn, formatNaira } from "@/lib/utils";
+import { callName } from "@/lib/call-name";
 
 interface EmailStatus {
   sent: boolean;
@@ -239,7 +240,7 @@ export function EmailToggle({
   onChange: (v: boolean) => void;
   downpaymentVerified: boolean;
 }) {
-  const first = ambassador.name.split(" ")[0];
+  const first = callName(ambassador.name);
   if (!ambassador.email) {
     return (
       <p className="flex items-start gap-2 text-sm text-muted-foreground">

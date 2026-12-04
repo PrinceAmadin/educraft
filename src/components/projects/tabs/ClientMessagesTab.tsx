@@ -13,6 +13,7 @@ import { clientProjectPath } from "@/lib/services/client-notify";
 import { db } from "@/lib/db";
 import type { ProjectDetail } from "@/lib/services/projects";
 import type { ResearchSummary } from "@/lib/services/research-summary";
+import { callName } from "@/lib/call-name";
 
 /**
  * Everything the client sees from EduCraft, managed in one place: the message
@@ -43,7 +44,7 @@ export async function ClientMessagesTab({
       },
     }),
   ]);
-  const firstName = project.client.fullName.trim().split(/\s+/)[0] || "the client";
+  const firstName = callName(project.client.fullName, null, "the client");
   const wa = toWaNumber(project.client.phone);
 
   return (

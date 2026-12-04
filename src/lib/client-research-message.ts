@@ -1,4 +1,5 @@
 import type { ResearchSummary } from "@/lib/services/research-summary";
+import { callName } from "@/lib/call-name";
 
 export function greetingForHour(hour: number): string {
   if (hour < 12) return "Good morning";
@@ -33,15 +34,11 @@ export function buildClientResearchMessage(input: {
   supervisorUrl?: string | null;
   summary: ResearchSummary;
   greeting: string;
+  /** What the client asked to be called, when known. */
+  clientPreferredName?: string | null;
 }): string {
   const { summary: s, projectCode, greeting } = input;
-  const firstWord = input.clientFullName.trim().split(/\s+/)[0] ?? "";
-  // Names are often stored in capitals ("OYEWOLE"); a greeting shouldn't shout.
-  const firstName = firstWord
-    ? firstWord === firstWord.toUpperCase()
-      ? firstWord[0] + firstWord.slice(1).toLowerCase()
-      : firstWord
-    : "there";
+  const firstName = callName(input.clientFullName, input.clientPreferredName);
   const one = s.referenceOnly === 1;
 
   const lines: string[] = [

@@ -28,6 +28,7 @@ import { siteUrl } from "@/lib/site-url";
 import { AmbassadorControls } from "@/components/ambassadors/AmbassadorControls";
 import { ParentAssignment } from "@/components/ambassadors/ParentAssignment";
 import { MessageAmbassadorButton } from "@/components/ambassadors/MessageAmbassadorButton";
+import { SendWelcomeButton } from "@/components/ambassadors/SendWelcomeButton";
 import { EditAmbassadorDialog } from "@/components/ambassadors/EditAmbassadorDialog";
 import { DeleteAmbassadorButton } from "@/components/ambassadors/DeleteAmbassadorButton";
 import { auth } from "@/lib/auth";
@@ -148,6 +149,7 @@ export default async function AmbassadorDetailPage({
                 hasLogin: Boolean(ambassador.userId),
               }}
             />
+            <SendWelcomeButton ambassadorId={ambassador.id} />
             <MessageAmbassadorButton
               ambassadorId={ambassador.id}
               ambassadorName={ambassador.fullName}

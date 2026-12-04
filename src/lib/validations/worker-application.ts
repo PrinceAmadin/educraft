@@ -1,3 +1,4 @@
+import { PREFERRED_NAME_MAX, validatePreferredName } from "@/lib/call-name";
 import { z } from "zod";
 import { phoneSchema } from "@/lib/validations/clients";
 
@@ -10,6 +11,13 @@ const tagList = z
 /** Public self-registration submission — the worker sets their own password here. */
 export const workerRegistrationSchema = z.object({
   fullName: z.string().trim().min(2, "Enter your full name").max(120),
+    /** "What should we call you?" — names are typed in both orders, so we ask. */
+    preferredName: z
+      .string()
+      .trim()
+      .min(1, "Tell us what to call you")
+      .max(PREFERRED_NAME_MAX)
+      .refine((v) => validatePreferredName(v).ok, "Use letters only (a hyphen or apostrophe is fine)"),
   phone: phoneSchema,
   email: z.string().trim().min(1, "Enter your email").email("Enter a valid email").max(160),
   educationLevel: z.string().trim().max(80).optional().or(z.literal("")),

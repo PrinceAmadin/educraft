@@ -223,6 +223,7 @@ export async function getLeaderboard(view: LeaderboardView, now: Date = new Date
 export interface SpotlightCandidate {
   ambassadorId: string;
   fullName: string;
+  preferredName: string | null;
   school: string | null;
   tier: AmbassadorTier;
   thisWeek: number;
@@ -249,7 +250,7 @@ export async function weeklySpotlight(now: Date = new Date()): Promise<WeeklySpo
   const { start: mStart } = monthBounds(now);
   const since = new Date(Math.min(lastWeek.getTime(), mStart.getTime()));
   const [ambassadors, rows] = await Promise.all([
-    db.ambassador.findMany({ where: { status: { notIn: CLOSED } }, select: { id: true, fullName: true, tier: true, lifetimeConversions: true, university: { select: { abbreviation: true } } } }),
+    db.ambassador.findMany({ where: { status: { notIn: CLOSED } }, select: { id: true, fullName: true, tier: true, lifetimeConversions: true, university: { select: { abbreviation: true } }, user: { select: { preferredName: true } } } }),
     db.ambassadorReferral.findMany({
       where: { status: { not: "CANCELLED" }, OR: [{ submittedAt: { gte: since } }, { convertedAt: { gte: since } }] },
       select: { ambassadorId: true, status: true, submittedAt: true, convertedAt: true },
@@ -269,7 +270,7 @@ export async function weeklySpotlight(now: Date = new Date()): Promise<WeeklySpo
   const candidates: SpotlightCandidate[] = ambassadors
     .map((a) => {
       const s = stats.get(a.id) ?? { thisWeek: 0, lastWeek: 0, thisMonth: 0, referralsThisWeek: 0 };
-      return { ambassadorId: a.id, fullName: a.fullName, school: a.university?.abbreviation ?? null, tier: a.tier, ...s, lifetime: a.lifetimeConversions };
+      return { ambassadorId: a.id, fullName: a.fullName, preferredName: a.user?.preferredName ?? null, school: a.university?.abbreviation ?? null, tier: a.tier, ...s, lifetime: a.lifetimeConversions };
     })
     .filter((c) => c.thisWeek > 0 || c.referralsThisWeek > 0 || c.thisMonth > 0)
     .sort((x, y) => y.thisWeek - x.thisWeek || y.referralsThisWeek - x.referralsThisWeek || y.thisMonth - x.thisMonth || y.lifetime - x.lifetime || x.fullName.localeCompare(y.fullName))

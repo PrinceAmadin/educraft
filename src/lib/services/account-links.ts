@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { PERSON_ROLES } from "@/lib/roles";
+import { PERSON_ROLES, STAFF_ROLES } from "@/lib/roles";
 
 /**
  * The email is the person (founder's rule, Sept 2026): every client order
@@ -11,8 +11,9 @@ import { PERSON_ROLES } from "@/lib/roles";
  * trusted: a client login after an emailed code, a worker or ambassador login
  * when an admin approves the application (or after an emailed code on the
  * forgot-password page). A pending or rejected applicant's login is switched
- * off, so it never picks up anyone's orders. Staff logins never hold client
- * orders.
+ * off, so it never picks up anyone's orders. Since 4 Dec 2026 (founder) an
+ * executive's own login holds the orders they place with its email too, and
+ * opens the client dashboard from the switcher.
  */
 
 /** Attach every unclaimed client record with this email to the login. */
@@ -28,7 +29,7 @@ export async function loginForEmail(email: string | null | undefined): Promise<s
   const address = email?.trim();
   if (!address) return null;
   const user = await db.user.findFirst({
-    where: { email: { equals: address, mode: "insensitive" }, isActive: true, role: { in: [...PERSON_ROLES] } },
+    where: { email: { equals: address, mode: "insensitive" }, isActive: true, role: { in: [...PERSON_ROLES, ...STAFF_ROLES] } },
     select: { id: true },
   });
   return user?.id ?? null;
