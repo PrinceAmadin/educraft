@@ -12,8 +12,10 @@ export const dynamic = "force-dynamic";
 
 /**
  * Exactly what the client sees on their project page, built from the same
- * data functions and components, for checking nothing internal leaks. Nothing
- * here acts on the client's behalf and nothing is marked read. Admin-only (the
+ * data functions and components, for checking nothing internal leaks. Downloads
+ * and the supervisor share links work (the client download routes accept staff
+ * read-only, `requireClientOrPreview`); nothing here acts on the client's behalf
+ * (no pay, message or upload) and nothing is marked read. Admin-only (the
  * middleware guards /admin).
  */
 export default async function ClientPreviewPage({
@@ -43,7 +45,7 @@ export default async function ClientPreviewPage({
       </Link>
       <p className="flex items-start gap-2 rounded-2xl bg-primary/10 p-4 text-sm text-foreground">
         <LuEye className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
-        Preview: this is exactly what {project.client.fullName} sees. Buttons are switched off here.
+        Preview: this is exactly what {project.client.fullName} sees. Downloads and sharing work here as they do for the client; paying, sending a message and uploading files stay with the client.
       </p>
       <ClientProjectScreen
         view={view}

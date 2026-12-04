@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireClient, serverError } from "@/lib/api";
+import { requireClientOrPreview, serverError } from "@/lib/api";
 import { db } from "@/lib/db";
 import { readStoredReceipt } from "@/lib/services/billing";
 import { getReceiptData } from "@/lib/services/client-portal";
@@ -17,7 +17,7 @@ export const runtime = "nodejs";
  * cases where the Blob read fails (never blocks the client's download).
  */
 export async function GET(_req: NextRequest, { params }: { params: { code: string; paymentId: string } }) {
-  const guard = await requireClient();
+  const guard = await requireClientOrPreview(params.code);
   if (!guard.ok) return guard.response;
   try {
     const receipt = await getReceiptData(guard.scope, params.code, params.paymentId);

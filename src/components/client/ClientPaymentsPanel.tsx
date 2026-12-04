@@ -115,12 +115,7 @@ export function ClientPaymentsPanel({
                     {p.status === "Pending" ? " · being confirmed" : p.status === "Duplicate" ? " · paid twice, refund due" : p.status === "Refunded" ? " · refunded" : ""}
                   </p>
                 </div>
-                {p.status === "Confirmed" && preview ? (
-                  <span className="inline-flex min-h-11 items-center gap-2 px-3 text-sm text-muted-foreground">
-                    <LuReceipt className="size-4" aria-hidden />
-                    Receipt
-                  </span>
-                ) : p.status === "Confirmed" ? (
+                {p.status === "Confirmed" ? (
                   <a
                     href={`/api/client/projects/${encodeURIComponent(project.code)}/payments/${p.id}/receipt`}
                     className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium text-primary transition-colors hover:bg-zone"
@@ -130,11 +125,6 @@ export function ClientPaymentsPanel({
                     <LuDownload className="size-3.5" aria-hidden />
                     <span className="sr-only"> for {p.receiptNo}</span>
                   </a>
-                ) : p.status === "Pending" && preview ? (
-                  <span className="inline-flex min-h-11 items-center gap-2 px-3 text-sm text-muted-foreground">
-                    <LuFileText className="size-4" aria-hidden />
-                    Invoice
-                  </span>
                 ) : p.status === "Pending" ? (
                   <a
                     href={`/api/client/projects/${encodeURIComponent(project.code)}/payments/${p.id}/invoice`}

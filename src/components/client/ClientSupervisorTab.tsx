@@ -18,13 +18,13 @@ export function ClientSupervisorTab({
   supervisorUrl,
   supervisorViews,
   supervisorFirstViewedAt,
-  preview = false,
 }: {
   projectCode: string;
   projectTitle: string;
   supervisorUrl: string | null;
   supervisorViews: number;
   supervisorFirstViewedAt: string | null;
+  /** The admin preview: the share buttons work there too (they only prepare a message on this device). */
   preview?: boolean;
 }) {
   const defaultMessage = React.useMemo(() => {
@@ -62,7 +62,6 @@ export function ClientSupervisorTab({
   const mailHref = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(message)}`;
 
   async function copy(what: "link" | "message", value: string) {
-    if (preview) return;
     try {
       await navigator.clipboard.writeText(value);
       setCopied(what);
@@ -105,7 +104,6 @@ export function ClientSupervisorTab({
             variant="outline"
             className="ml-auto"
             onClick={() => copy("link", supervisorUrl)}
-            disabled={preview}
           >
             {copied === "link" ? <LuCheck className="size-4" aria-hidden /> : <LuCopy className="size-4" aria-hidden />}
             {copied === "link" ? "Copied" : "Copy link"}
@@ -120,24 +118,23 @@ export function ClientSupervisorTab({
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           rows={10}
-          disabled={preview}
           className="text-sm leading-relaxed"
           aria-label="Message to your supervisor"
         />
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" asChild disabled={preview || !message.trim()}>
+          <Button type="button" asChild disabled={!message.trim()}>
             <a href={waHref} target="_blank" rel="noopener noreferrer">
               <LuMessageCircle className="size-4" aria-hidden />
               Send on WhatsApp
             </a>
           </Button>
-          <Button type="button" variant="outline" asChild disabled={preview || !message.trim()}>
+          <Button type="button" variant="outline" asChild disabled={!message.trim()}>
             <a href={mailHref}>
               <LuMail className="size-4" aria-hidden />
               Send by email
             </a>
           </Button>
-          <Button type="button" variant="outline" onClick={() => copy("message", message)} disabled={preview || !message.trim()}>
+          <Button type="button" variant="outline" onClick={() => copy("message", message)} disabled={!message.trim()}>
             {copied === "message" ? <LuCheck className="size-4" aria-hidden /> : <LuCopy className="size-4" aria-hidden />}
             {copied === "message" ? "Copied" : "Copy message"}
           </Button>

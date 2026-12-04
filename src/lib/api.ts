@@ -3,7 +3,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { clientIdsForUser } from "@/lib/services/client-otp";
 import { isClientSessionExpired, isPersonRole, isStaffRole } from "@/lib/roles";
-import { effectiveRole } from "@/lib/rbac";
+import { canCallAdminApi, effectiveRole } from "@/lib/rbac";
 import { linkClientOrders } from "@/lib/services/account-links";
 
 export interface AdminSession {
@@ -163,6 +163,28 @@ export async function getClientScope(): Promise<ClientScope | null> {
   // A client-first login keeps its dashboard (empty) even with no orders yet.
   if (session.user.role !== "CLIENT" && clientIds.length === 0) return null;
   return { userId: session.user.id, clientIds };
+}
+
+/**
+ * Guard for the client's DOWNLOAD routes only (documents, research papers, the reference list,
+ * receipts, invoices): the client as `requireClient`, or a staff member who may open the project's
+ * page, so the buttons in the admin's client preview work (founder, 4 Dec 2026). Staff get exactly
+ * what that client would get, scoped to this one project's client, and only ever a read: nothing that
+ * acts in the client's name (pay, message, upload) uses this guard.
+ */
+export async function requireClientOrPreview(projectCode: string): Promise<
+  { ok: true; scope: ClientScope } | { ok: false; response: NextResponse }
+> {
+  const scope = await getClientScope();
+  if (scope) return { ok: true, scope };
+  const session = await auth();
+  const role = session?.user?.role;
+  if (!session?.user || !isStaffRole(role) || !canCallAdminApi(role, `/api/admin/projects/${projectCode}`, "GET")) {
+    return { ok: false, response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
+  }
+  const project = await db.project.findFirst({ where: { OR: [{ projectId: projectCode }, { id: projectCode }] }, select: { clientId: true } });
+  if (!project) return { ok: false, response: NextResponse.json({ error: "Not found" }, { status: 404 }) };
+  return { ok: true, scope: { userId: session.user.id, clientIds: [project.clientId] } };
 }
 
 /** Guard for `/api/client/*`: 401 without a valid client session. */

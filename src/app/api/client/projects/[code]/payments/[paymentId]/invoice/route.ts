@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireClient, serverError } from "@/lib/api";
+import { requireClientOrPreview, serverError } from "@/lib/api";
 import { getInvoiceData } from "@/lib/services/client-portal";
 import { getHqContact } from "@/lib/services/hq-contact";
 import { buildReceiptPdf } from "@/lib/receipts";
@@ -16,7 +16,7 @@ export const runtime = "nodejs";
  * model is needed — one row per pending leg.
  */
 export async function GET(_req: NextRequest, { params }: { params: { code: string; paymentId: string } }) {
-  const guard = await requireClient();
+  const guard = await requireClientOrPreview(params.code);
   if (!guard.ok) return guard.response;
   try {
     const invoice = await getInvoiceData(guard.scope, params.code, params.paymentId);

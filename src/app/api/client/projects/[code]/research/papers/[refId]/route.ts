@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireClient } from "@/lib/api";
+import { requireClientOrPreview } from "@/lib/api";
 import { contentDisposition } from "@/lib/files/policy";
 import { readReferencePdf } from "@/lib/services/research-files";
 import { clientPaper } from "@/lib/services/client-research";
@@ -14,7 +14,7 @@ export const maxDuration = 300;
  * client never sees a raw storage URL.
  */
 export async function GET(_req: NextRequest, { params }: { params: { code: string; refId: string } }) {
-  const guard = await requireClient();
+  const guard = await requireClientOrPreview(params.code);
   if (!guard.ok) return guard.response;
 
   const paper = await clientPaper(guard.scope, params.code, params.refId);

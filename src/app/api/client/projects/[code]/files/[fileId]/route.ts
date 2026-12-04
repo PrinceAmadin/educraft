@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireClient } from "@/lib/api";
+import { requireClientOrPreview } from "@/lib/api";
 import { fileDownloadResponse } from "@/lib/files/download";
 import { LOCK_TEXT } from "@/lib/files/policy";
 import { fileForClient } from "@/lib/services/file-access";
@@ -14,7 +14,7 @@ export const maxDuration = 300;
  * released but still locked.
  */
 export async function GET(_req: NextRequest, { params }: { params: { code: string; fileId: string } }) {
-  const guard = await requireClient();
+  const guard = await requireClientOrPreview(params.code);
   if (!guard.ok) return guard.response;
   const result = await fileForClient(guard.scope, params.code, params.fileId);
   if (result.kind === "missing") return NextResponse.json({ error: "Not found" }, { status: 404 });
