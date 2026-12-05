@@ -22,7 +22,7 @@ const DEADLINE_TEXT = {
  * beneath. No card around any of it.
  */
 export function ProjectDetailHeader({ project, testControls }: { project: ProjectDetail; testControls?: React.ReactNode }) {
-  const { pause, deadline, info, finished } = deadlineView(project);
+  const { pause, deadline, info } = deadlineView(project);
   const client = project.client;
 
   return (
@@ -92,18 +92,9 @@ export function ProjectDetailHeader({ project, testControls }: { project: Projec
           )}
         </Field>
 
-        <Field label={finished?.kind === "delivered" ? "Delivered" : "Deadline"}>
-          {finished ? (
-            <>
-              {finished.date ? formatDate(finished.date) : finished.label}
-              <span className={cn("block text-[13px]", finished.daysLate ? "text-gold" : "text-success")}>
-                {finished.daysLate === null ? `Deadline ${formatDate(deadline)}` : finished.daysLate === 0 ? "On time" : `${finished.daysLate} day${finished.daysLate === 1 ? "" : "s"} late`}
-              </span>
-            </>
-          ) : (
-            formatDate(deadline)
-          )}
-          {finished ? null : pause ? (
+        <Field label="Deadline">
+          {formatDate(deadline)}
+          {pause ? (
             <>
               <PausedChip pause={pause} className="mt-1" />
               <span className="mt-1 block text-[13px] text-muted-foreground">{pause.detail}. The date moves on by the days paused.</span>

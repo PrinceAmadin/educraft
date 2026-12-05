@@ -1,5 +1,5 @@
 import type { ProjectStatus } from "@prisma/client";
-import { deadlineInfo, formatDate } from "@/lib/utils";
+import { deadlineInfo } from "@/lib/utils";
 import { clockPause, liveDeadline, type ClockPause } from "@/lib/pause-clock";
 
 /**
@@ -53,7 +53,7 @@ export function rowAccent(input: {
   deadlinePausedAt?: Date | string | null;
 }): RowAccent {
   if (input.status === "AWAITING_CLIENT_INPUT") return "waiting";
-  if (isFinishedStatus(input.status)) return "done";
+  if (["COMPLETED", "CANCELLED", "REFUNDED"].includes(input.status)) return "done";
   // A stopped clock is a wait, not a risk: never paint a paused row red.
   if (clockPause({ status: input.status, deadlinePausedAt: input.deadlinePausedAt })) return "waiting";
 
@@ -162,52 +162,12 @@ export const FILE_CATEGORY_LABELS: Record<string, string> = {
 
 // ── The deadline as a screen should show it ─────────────────────────────────
 
-/**
- * A project whose work is over: delivered (or completed after it), cancelled or refunded. Its deadline
- * has nothing left to count down to, so it is never "N days left" or "Overdue" (EC-00005 read
- * "Overdue 30 Sept" in red two months after it was delivered, 5 Dec 2026). SUPERVISOR_CORRECTIONS is
- * not finished: the specialist is working on it again.
- */
-export const FINISHED_STATUSES = ["DELIVERED", "COMPLETED", "CANCELLED", "REFUNDED"] as const;
-
-export function isFinishedStatus(status: ProjectStatus | string): boolean {
-  return (FINISHED_STATUSES as readonly string[]).includes(status);
-}
-
-/** How a finished project ended, in place of a countdown. */
-export interface FinishedView {
-  kind: "delivered" | "cancelled" | "refunded";
-  /** The first delivery date (null for cancelled or refunded work, or an old row with none). */
-  date: Date | null;
-  /** Days late against the deadline: 0 = on time, null = not known (no delivery date or deadline). */
-  daysLate: number | null;
-  /** "Delivered 4 Dec 2026 · on time", "Delivered 4 Dec 2026 · 3 days late", "Cancelled". */
-  label: string;
-}
-
-export function finishedView(
-  input: { status: ProjectStatus | string; deliveryDate?: Date | string | null },
-  deadline: Date | null,
-): FinishedView | null {
-  if (!isFinishedStatus(input.status)) return null;
-  if (input.status === "CANCELLED") return { kind: "cancelled", date: null, daysLate: null, label: "Cancelled" };
-  if (input.status === "REFUNDED") return { kind: "refunded", date: null, daysLate: null, label: "Refunded" };
-  const date = input.deliveryDate ? new Date(input.deliveryDate) : null;
-  if (!date || Number.isNaN(date.getTime())) return { kind: "delivered", date: null, daysLate: null, label: "Delivered" };
-  // Late by whole days, counted from the deadline day itself: delivered on the due day is on time.
-  const daysLate = deadline ? Math.max(0, Math.ceil((date.getTime() - deadline.getTime()) / 86_400_000)) : null;
-  const when = daysLate === null ? "" : daysLate === 0 ? " · on time" : ` · ${daysLate} day${daysLate === 1 ? "" : "s"} late`;
-  return { kind: "delivered", date, daysLate, label: `Delivered ${formatDate(date)}${when}` };
-}
-
 export interface DeadlineView {
   /** The pause the project is under, or null when its clock is running. */
   pause: ClockPause | null;
   /** The date to show: it moves with a pause, so a paused project is never late for waiting. */
   deadline: Date | null;
   info: ReturnType<typeof deadlineInfo>;
-  /** Set once the work is over: show this instead of a countdown. */
-  finished: FinishedView | null;
 }
 
 /**
@@ -221,18 +181,10 @@ export function deadlineView(
     internalDeadline: Date | string | null;
     clientDeadline?: Date | string | null;
     deadlinePausedAt?: Date | string | null;
-    /** The first delivery date: what a finished project shows in place of its countdown. */
-    deliveryDate?: Date | string | null;
   },
   now: Date = new Date()
 ): DeadlineView {
-  const rawDeadline = input.internalDeadline ?? input.clientDeadline ?? null;
-  const finished = finishedView(input, rawDeadline ? new Date(rawDeadline) : null);
-  if (finished) {
-    // The work is over: no pause, no countdown, no urgency colour.
-    return { pause: null, deadline: rawDeadline ? new Date(rawDeadline) : null, info: { urgency: "none", daysLeft: null, label: finished.label }, finished };
-  }
   const pause = clockPause({ status: input.status, deadlinePausedAt: input.deadlinePausedAt }, now);
-  const deadline = liveDeadline(rawDeadline, pause, now);
-  return { pause, deadline, info: deadlineInfo(deadline, now), finished: null };
+  const deadline = liveDeadline(input.internalDeadline ?? input.clientDeadline ?? null, pause, now);
+  return { pause, deadline, info: deadlineInfo(deadline, now) };
 }

@@ -37,7 +37,7 @@ export function WorkerAssignmentList({ rows }: { rows: WorkerAssignmentRow[] }) 
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-2 font-mono text-sm font-medium text-foreground">
-                  <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", row.finished ? "bg-transparent" : row.paused ? "bg-info" : DEADLINE_DOT[info.urgency])} />
+                  <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", row.paused ? "bg-info" : DEADLINE_DOT[info.urgency])} />
                   {row.projectId}
                 </span>
                 <StatusBadge status={row.status} short />
@@ -47,10 +47,8 @@ export function WorkerAssignmentList({ rows }: { rows: WorkerAssignmentRow[] }) 
                 {row.serviceName} · {row.clientName}
               </p>
               <div className="mt-4 flex items-center justify-between">
-                <span className={cn("text-xs", row.finished ? (row.late ? "text-gold" : "text-success") : row.paused ? "text-info" : DEADLINE_TEXT[info.urgency])}>
-                  {row.finished
-                    ? row.finished
-                    : row.deadline
+                <span className={cn("text-xs", row.paused ? "text-info" : DEADLINE_TEXT[info.urgency])}>
+                  {row.deadline
                     ? `${formatDate(row.deadline)} · ${row.paused ?? (info.daysLeft !== null ? info.label : "")}`.replace(/ · $/, "")
                     : row.paused ?? "No deadline set"}
                 </span>

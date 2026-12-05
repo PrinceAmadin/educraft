@@ -33,7 +33,7 @@ export default async function AssignWorkerPage({ params }: { params: { id: strin
   if (!ctx) notFound();
 
   const { project, recommendations } = ctx;
-  const { pause, deadline, info, finished } = deadlineView(project);
+  const { pause, deadline, info } = deadlineView(project);
 
   const isFirstAssignment = project.status === "REQUIREMENTS_CONFIRMED";
   const isReassignable =
@@ -88,7 +88,7 @@ export default async function AssignWorkerPage({ params }: { params: { id: strin
                 label="Deadline"
                 value={
                   deadline
-                    ? `${formatDate(deadline)}${finished ? ` · ${finished.label}` : pause ? ` · ${pause.label}` : info.daysLeft != null ? ` · ${info.label}` : ""}`
+                    ? `${formatDate(deadline)}${pause ? ` · ${pause.label}` : info.daysLeft != null ? ` · ${info.label}` : ""}`
                     : "Not set"
                 }
               />

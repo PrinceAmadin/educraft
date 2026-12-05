@@ -1,5 +1,5 @@
 import { Prisma, type ProjectStatus } from "@prisma/client";
-import { FINISHED_STATUSES, deadlineView } from "@/lib/project-display";
+import { deadlineView } from "@/lib/project-display";
 import { db } from "@/lib/db";
 import { NOT_OWED, isPaid } from "@/lib/finance/payout-status";
 import { WORKER_FILE_WHERE } from "@/lib/services/file-access";
@@ -53,17 +53,7 @@ export interface WorkerAssignmentRow {
   deadline: string | null;
   /** "Paused · 12 days" while the clock is stopped, else null. */
   paused: string | null;
-  /** "Delivered 4 Dec 2026 · on time" once the work is over (no countdown), else null. */
-  finished: string | null;
-  /** True when it was delivered late: the finished line reads gold, not green. */
-  late: boolean;
 }
-
-/** A specialist's list: the work still to do, or the work that is over. */
-export type WorkerProjectView = "active" | "finished";
-
-/** How many finished projects one page of the Finished tab shows, newest first. */
-export const WORKER_FINISHED_PAGE = 50;
 
 export interface WorkerDashboard {
   name: string;
@@ -136,8 +126,6 @@ export async function getWorkerDashboard(workerId: string): Promise<WorkerDashbo
         clientName: p.client.fullName,
         deadline: deadline?.toISOString() ?? null,
         paused: pause ? pause.label : null,
-        finished: null,
-        late: false,
       };
     })
     .sort((a, b) => {
@@ -160,42 +148,25 @@ export async function getWorkerDashboard(workerId: string): Promise<WorkerDashbo
 
 // ── Assignment list + detail ─────────────────────────────────
 
-/**
- * A specialist's projects, split at the database so the list stays short however many jobs they have
- * done (founder, 5 Dec 2026): Active = everything still to work on, soonest deadline first; Finished =
- * delivered, completed, cancelled or refunded, latest delivery first, one page at a time. Counts for
- * both tabs come back with every call.
- */
-export async function listWorkerProjects(
-  workerId: string,
-  view: WorkerProjectView = "active",
-): Promise<{ rows: WorkerAssignmentRow[]; counts: Record<WorkerProjectView, number> }> {
-  const finishedWhere = { workerId, status: { in: [...FINISHED_STATUSES] } };
-  const activeWhere = { workerId, status: { notIn: [...FINISHED_STATUSES] } };
-  const [projects, active, finished] = await Promise.all([
-    db.project.findMany({
-      where: view === "finished" ? finishedWhere : activeWhere,
-      orderBy: view === "finished" ? [{ deliveryDate: { sort: "desc", nulls: "last" } }, { updatedAt: "desc" }] : { createdAt: "desc" },
-      ...(view === "finished" ? { take: WORKER_FINISHED_PAGE } : {}),
-      select: {
-        id: true,
-        projectId: true,
-        projectTitle: true,
-        status: true,
-        internalDeadline: true,
-        clientDeadline: true,
-        deadlinePausedAt: true,
-        deliveryDate: true,
-        service: { select: { serviceName: true } },
-        client: { select: { fullName: true } },
-      },
-    }),
-    db.project.count({ where: activeWhere }),
-    db.project.count({ where: finishedWhere }),
-  ]);
+export async function listWorkerProjects(workerId: string): Promise<WorkerAssignmentRow[]> {
+  const projects = await db.project.findMany({
+    where: { workerId },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      projectId: true,
+      projectTitle: true,
+      status: true,
+      internalDeadline: true,
+      clientDeadline: true,
+      deadlinePausedAt: true,
+      service: { select: { serviceName: true } },
+      client: { select: { fullName: true } },
+    },
+  });
 
-  const rows = projects.map((p) => {
-    const { pause, deadline, finished: done } = deadlineView(p);
+  return projects.map((p) => {
+    const { pause, deadline } = deadlineView(p);
     return {
       id: p.id,
       projectId: p.projectId,
@@ -205,13 +176,8 @@ export async function listWorkerProjects(
       clientName: p.client.fullName,
       deadline: deadline?.toISOString() ?? null,
       paused: pause ? pause.label : null,
-      finished: done ? done.label : null,
-      late: Boolean(done?.daysLate),
     };
   });
-  // The work still to do reads soonest deadline first.
-  if (view === "active") rows.sort((a, b) => (!a.deadline ? 1 : !b.deadline ? -1 : a.deadline.localeCompare(b.deadline)));
-  return { rows, counts: { active, finished } };
 }
 
 const assignmentSelect = {
