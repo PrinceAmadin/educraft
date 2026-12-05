@@ -11,6 +11,7 @@ import {
   reopenDataPause,
   requestMoreFiles,
   saveAnswers,
+  supplyOnClientsBehalf,
   verifyDataPause,
 } from "@/lib/services/data-pause";
 import { dataPauseErrorResponse } from "@/lib/services/data-pause-errors";
@@ -63,6 +64,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       await reopenDataPause(b.pauseId);
     } else if (b.action === "add_files") await addSpecialistFiles(actor, project.id, b.pauseId, b.files);
     else if (b.action === "save_answers") await saveAnswers(project.id, b.pauseId, b.answers);
+    else if (b.action === "supply") await supplyOnClientsBehalf(actor, project.id, b.pauseId, b.answers);
     else if (b.action === "verify") await verifyDataPause(actor, project.id, b.pauseId, b.chapterFileIds, b.values);
     else await requestMoreFiles(project.id, b.pauseId, b.note || null);
     // D9: a verified, cancelled, reopened or redrafted request is what the report's run was waiting for.

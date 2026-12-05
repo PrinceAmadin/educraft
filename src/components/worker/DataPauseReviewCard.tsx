@@ -92,7 +92,9 @@ export function DataPauseReviewCard({
         ? `Asked the client for more (request ${view.round}). Waiting for their files; their delivery date stays paused.`
         : "Waiting for the client's files. Their delivery date is paused until you verify the data."
       : view.status === "SUBMITTED"
-        ? `The client sent their files${view.submittedAt ? ` on ${formatDateTime(view.submittedAt)}` : ""}. Check them, then mark them verified or ask for more.`
+        ? view.suppliedByUs
+          ? `You supplied this step yourselves${view.submittedAt ? ` on ${formatDateTime(view.submittedAt)}` : ""}. Check the files and answers, then mark them verified.`
+          : `The client sent their files${view.submittedAt ? ` on ${formatDateTime(view.submittedAt)}` : ""}. Check them, then mark them verified or ask for more.`
         : view.status === "RESUMED"
           ? `Verified${view.resumedAt ? ` on ${formatDateTime(view.resumedAt)}` : ""}. The client's delivery date moved on by ${view.pausedDays ?? 0} day${view.pausedDays === 1 ? "" : "s"}.`
           : "Cancelled.";
@@ -253,6 +255,39 @@ export function DataPauseReviewCard({
             >
               {busy === "files" ? "Adding…" : `Add ${ownFiles.length === 1 ? "this file" : `these ${ownFiles.length} files`}`}
             </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {view.status === "OPEN" && !view.preparing ? (
+        <div className="space-y-3">
+          <p className="meta-label">Supplied it yourselves?</p>
+          <p className="max-w-3xl text-sm text-muted-foreground">
+            {view.files.length
+              ? "If EduCraft already holds what the client was asked for (a system we built, for example), answer the questions here and send your files on. The client then uploads nothing, and you check and verify as usual."
+              : "If EduCraft already holds what the client was asked for (a system we built, for example), add your own files above first. You can then answer the questions and send them on instead of waiting for the client."}
+          </p>
+          {view.files.length ? (
+            <>
+              {view.fields.length ? (
+                <DataFormFields fields={view.fields} values={answers} onChange={(k, v) => setAnswers((a) => ({ ...a, [k]: v }))} disabled={busy !== null} idPrefix={`supply-${view.id}`} />
+              ) : null}
+              <Button
+                type="button"
+                disabled={busy !== null || uploading}
+                onClick={async () => {
+                  const ok = await confirm({
+                    title: "Send these files for checking?",
+                    description: "The client will not be asked to upload anything for this step. You can still add files, correct the answers and verify afterwards.",
+                    confirmLabel: "Send for checking",
+                  });
+                  if (ok) await act({ action: "supply", pauseId: view.id, answers }, "supply");
+                }}
+              >
+                <LuSend aria-hidden />
+                {busy === "supply" ? "Sending…" : "Send for checking"}
+              </Button>
+            </>
           ) : null}
         </div>
       ) : null}

@@ -331,6 +331,8 @@ export interface PauseReviewView {
   pausedDays: number | null;
   chapterFileIds: string[];
   files: PauseFileView[];
+  /** Sent on by the specialist with no file from the client (EduCraft supplied this step itself). */
+  suppliedByUs: boolean;
   /** The blanks the chapters before this pause left for the client's data; filled in when it is verified. */
   valueSlots: ValueSlot[];
 }
@@ -383,6 +385,7 @@ function reviewFrom(p: ReviewRow, routeBase: string, chapters: ChapterText[] = [
       href: fileHref({ id: f.id, fileUrl: f.fileUrl, storage: f.storage }, routeBase) ?? "",
       createdAt: f.createdAt.toISOString(),
     })),
+    suppliedByUs: p.status !== "OPEN" && p.status !== "CANCELLED" && p.submittedAt !== null && !p.files.some((f) => f.uploaderRole === "CLIENT"),
     valueSlots: slots,
   };
 }
@@ -569,6 +572,41 @@ export async function addSpecialistFiles(actor: PauseActor, projectDbId: string,
   }
   return stored.length;
 }
+
+/**
+ * The specialist supplied the request themselves. When EduCraft holds what the
+ * client was asked for (a Mode 3 system EduCraft built, say), the client uploads
+ * nothing: the specialist adds their own files, answers the questions and sends
+ * it on, and the pause moves OPEN -> SUBMITTED exactly as if the client had
+ * sent it, so checking and verifying are unchanged. Needs at least one file.
+ */
+export async function supplyOnClientsBehalf(actor: PauseActor, projectDbId: string, pauseId: string, answers: Record<string, unknown>): Promise<void> {
+  const { pause, form } = await activePause(projectDbId, pauseId, ["OPEN"]);
+  if (pause.files.length === 0) throw new DataPauseError(DATA_PAUSE_SUPPLY_TEXT.noFiles, 400);
+  const check = validateAnswers(form, answers);
+  if (!check.ok) throw new DataPauseError(check.problems[0], 400, check.problems);
+  await db.$transaction(
+    async (tx: Tx) => {
+      const moved = await tx.pipelinePause.updateMany({
+        where: { id: pause.id, status: "OPEN" },
+        data: { status: "SUBMITTED", answers: check.answers as Prisma.InputJsonValue, submittedAt: new Date(), submittedById: actor.userId },
+      });
+      if (moved.count === 0) throw new DataPauseError("This request was just answered. Refresh the page.", 409);
+      await recordUpdate(tx, {
+        projectId: projectDbId,
+        kind: "REQUEST",
+        title: DATA_PAUSE_CLIENT_TEXT.suppliedFeedTitle,
+        body: DATA_PAUSE_CLIENT_TEXT.suppliedFeedBody,
+        dedupeKey: `data-supplied:${pause.id}:${pause.round}`,
+      });
+    },
+    { timeout: 20_000, maxWait: 10_000 },
+  );
+}
+
+export const DATA_PAUSE_SUPPLY_TEXT = {
+  noFiles: "Add your own files first, then send them on.",
+} as const;
 
 /** The specialist corrects the client's answers (checked against the request's questions). */
 export async function saveAnswers(projectDbId: string, pauseId: string, answers: Record<string, unknown>): Promise<void> {

@@ -16,6 +16,8 @@ export const clientDataUploadSchema = z.object({ pauseId, files, answers });
 const specialistActions = [
   z.object({ action: z.literal("add_files"), pauseId, files }),
   z.object({ action: z.literal("save_answers"), pauseId, answers }),
+  /** The specialist supplied the request themselves (their own files are already added): answer it and send it for checking. */
+  z.object({ action: z.literal("supply"), pauseId, answers }),
   z.object({
     action: z.literal("verify"),
     pauseId,

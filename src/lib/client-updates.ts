@@ -58,6 +58,9 @@ export const DATA_PAUSE_CLIENT_TEXT = {
   requestFeedBody: "Open the Progress tab to see exactly what to upload. Your delivery date waits while we wait for your files.",
   receivedFeedTitle: "Your files were received",
   receivedFeedBody: "Your files were received. We'll review them shortly.",
+  /** The specialist supplied this step's files themselves (e.g. EduCraft built the system), so the client uploads nothing. */
+  suppliedFeedTitle: "We have what this step needs",
+  suppliedFeedBody: "Your specialist supplied the files for this step, so you don't need to upload anything. We're checking them now.",
   moreTitle: "Your specialist needs a little more",
   moreBody: "Open the Progress tab to see what else to upload.",
   checkedTitle: "Your files are checked",
