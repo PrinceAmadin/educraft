@@ -1,4 +1,5 @@
 import type { ProjectStatus } from "@prisma/client";
+import { isFinishedStatus } from "@/lib/project-display";
 
 /**
  * The COO's view of the pipeline: eight stages, each a group of the
@@ -159,5 +160,8 @@ export interface StatusAge {
 export function statusAge(since: Date | string, status: ProjectStatus, expected: ExpectedHours, now: Date = new Date()): StatusAge {
   const hours = hoursBetween(since, now);
   const expectedHours = expected[status];
-  return { hours, days: Math.floor(hours / 24), label: daysLabel(hours), tone: ageTone(hours, expectedHours), expectedHours };
+  // A finished project is never coloured as late (5 Dec 2026): a delivered one still waiting to be marked
+  // Completed is raised once in Action required ("delivered 7+ days"), not as a red number on its row.
+  const tone = isFinishedStatus(status) ? "normal" : ageTone(hours, expectedHours);
+  return { hours, days: Math.floor(hours / 24), label: daysLabel(hours), tone, expectedHours };
 }

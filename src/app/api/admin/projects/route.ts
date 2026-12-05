@@ -30,6 +30,8 @@ export async function GET(req: NextRequest) {
           flag: q.flag,
           q: q.q,
           page: q.page,
+          // The API keeps answering with every project, as it always has; the Active/Finished split is the page's.
+          view: "all",
         },
         now
       ),

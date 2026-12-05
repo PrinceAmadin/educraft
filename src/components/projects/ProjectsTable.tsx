@@ -43,7 +43,24 @@ function AccentDot({ accent }: { accent: RowAccent }) {
 }
 
 function DeadlineCell({ row }: { row: ProjectListRow }) {
-  const { pause, deadline, info } = deadlineView(row);
+  const { pause, deadline, info, finished } = deadlineView(row);
+  if (finished) {
+    // The work is over: when it was delivered and whether it was on time, never a countdown.
+    return (
+      <div className="whitespace-nowrap">
+        <div className="text-foreground">{finished.date ? formatDate(finished.date) : finished.label}</div>
+        <div className={cn("text-xs", finished.daysLate ? "text-gold" : finished.daysLate === 0 ? "text-success" : "text-muted-foreground")}>
+          {finished.kind !== "delivered"
+            ? `Deadline ${formatDate(deadline)}`
+            : finished.daysLate === null
+              ? "Delivered"
+              : finished.daysLate === 0
+                ? "Delivered on time"
+                : `Delivered ${finished.daysLate} day${finished.daysLate === 1 ? "" : "s"} late`}
+        </div>
+      </div>
+    );
+  }
   if (pause) {
     // The clock is stopped, so the date here is where it will land if the
     // pause ended today — never a red "overdue" for standing still.
@@ -93,7 +110,7 @@ export function ProjectsTable({ rows }: { rows: ProjectListRowWithAge[] }) {
       <ul className="space-y-3 md:hidden">
         {rows.map((row) => {
           const accent = rowAccent(row);
-          const { pause, info } = deadlineView(row);
+          const { pause, info, finished } = deadlineView(row);
           const standing = paymentStanding(row);
 
           return (
@@ -125,7 +142,9 @@ export function ProjectsTable({ rows }: { rows: ProjectListRowWithAge[] }) {
 
                 <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
                   <span className="text-muted-foreground">{row.worker ? row.worker.fullName : "Unassigned"}</span>
-                  {pause ? (
+                  {finished ? (
+                    <span className={finished.daysLate ? "text-gold" : "text-success"}>{finished.label}</span>
+                  ) : pause ? (
                     <PausedChip pause={pause} />
                   ) : (
                     <span className={DEADLINE_TEXT[info.urgency]}>{info.daysLeft !== null ? info.label : "No deadline"}</span>

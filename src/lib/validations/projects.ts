@@ -24,6 +24,8 @@ export const projectListParamsSchema = z.object({
   q: z.string().trim().min(1).max(120).optional().catch(undefined),
   flag: z.enum(["at-risk", "overdue", "revision-escalated", "flagged"]).optional().catch(undefined),
   page: z.coerce.number().int().positive().optional().catch(undefined),
+  /** Active (default) / Finished / All: delivered work kept apart from the work that needs a hand. */
+  view: z.enum(["active", "finished", "all"]).optional().catch(undefined),
 });
 
 export const transitionBodySchema = z.object({

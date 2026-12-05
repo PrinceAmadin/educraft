@@ -6,6 +6,7 @@ import { getClientScope } from "@/lib/api";
 import { db } from "@/lib/db";
 import { listClientProjectCards, type ClientCardGroup, type ClientProjectCard } from "@/lib/services/client-portal";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { ListViewTabs } from "@/components/shared/ListViewTabs";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { cn, formatDate, formatNaira } from "@/lib/utils";
 import { preferredNameFor } from "@/lib/services/call-name";
@@ -23,13 +24,22 @@ const SECTIONS: { group: ClientCardGroup; title: string }[] = [
 ];
 
 /**
+ * Current work and finished work on separate tabs (founder, 5 Dec 2026): a client with many orders
+ * sees what is still under way first, and delivered or closed ones under their own tab.
+ */
+const VIEW_GROUPS: Record<"current" | "delivered", ClientCardGroup[]> = {
+  current: ["active", "awaiting_payment"],
+  delivered: ["finished", "closed"],
+};
+
+/**
  * A signed-in client's projects: work under way first, then orders not paid
  * for yet, then delivered and closed ones. Every client page follows the same
  * contract: get the scope from `getClientScope()` and read through
  * src/lib/services/client-portal.ts, which filters EVERY query by
  * `scope.clientIds`.
  */
-export default async function ClientHomePage() {
+export default async function ClientHomePage({ searchParams }: { searchParams: { view?: string } }) {
   const scope = await getClientScope();
   if (!scope) redirect("/client/login");
 
@@ -43,6 +53,9 @@ export default async function ClientHomePage() {
     listClientProjectCards(scope),
     preferredNameFor(scope.userId),
   ]);
+
+  const view: "current" | "delivered" = searchParams.view === "delivered" ? "delivered" : "current";
+  const shown = cards.filter((c) => VIEW_GROUPS[view].includes(c.group)).length;
 
   return (
     <div className="space-y-8">
@@ -58,6 +71,17 @@ export default async function ClientHomePage() {
       />
       {preferredName ? null : <CallNamePrompt current={null} />}
 
+      {cards.length > 0 ? (
+        <ListViewTabs
+          basePath="/client"
+          current={view}
+          tabs={[
+            { id: "current", label: "Current", count: cards.filter((c) => VIEW_GROUPS.current.includes(c.group)).length },
+            { id: "delivered", label: "Delivered", count: cards.filter((c) => VIEW_GROUPS.delivered.includes(c.group)).length },
+          ]}
+        />
+      ) : null}
+
       {cards.length === 0 ? (
         <EmptyState
           icon={LuFolderPlus}
@@ -66,7 +90,7 @@ export default async function ClientHomePage() {
           action={{ label: "Start a project", href: "/intake" }}
         />
       ) : (
-        SECTIONS.map(({ group, title }) => {
+        SECTIONS.filter(({ group }) => VIEW_GROUPS[view].includes(group)).map(({ group, title }) => {
           const items = cards.filter((c) => c.group === group);
           if (items.length === 0) return null;
           return (
@@ -85,6 +109,11 @@ export default async function ClientHomePage() {
           );
         })
       )}
+      {cards.length > 0 && shown === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          {view === "current" ? "Nothing under way right now. Your delivered projects are under Delivered." : "No delivered projects yet."}
+        </p>
+      ) : null}
     </div>
   );
 }

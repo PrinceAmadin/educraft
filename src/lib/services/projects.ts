@@ -1,4 +1,5 @@
 import { Prisma, type ProjectStatus } from "@prisma/client";
+import { FINISHED_STATUSES } from "@/lib/project-display";
 import { FINISHED_WORK_WHERE } from "@/lib/deliverables";
 import { waitUntil } from "@vercel/functions";
 import { db } from "@/lib/db";
@@ -76,6 +77,26 @@ export interface ProjectListFilters {
   q?: string;
   flag?: ProjectFlag;
   page?: number;
+  /**
+   * Active (the default): everything still being worked on. Finished: delivered, completed, cancelled
+   * or refunded, latest delivery first. All: both. A status or stage picked by hand wins over it, so
+   * choosing "Delivered" in the pipeline bar never shows an empty list.
+   */
+  view?: ProjectListView;
+}
+
+export type ProjectListView = "active" | "finished" | "all";
+
+function viewWhere(view: ProjectListView): Prisma.ProjectWhereInput | null {
+  if (view === "finished") return { status: { in: [...FINISHED_STATUSES] } };
+  if (view === "active") return { status: { notIn: [...FINISHED_STATUSES] } };
+  return null;
+}
+
+/** The view the list actually uses: none when a status or a stage was picked by hand. */
+export function effectiveView(filters: Pick<ProjectListFilters, "status" | "stage" | "view">): ProjectListView {
+  if (filters.status || filters.stage) return "all";
+  return filters.view ?? "active";
 }
 
 const OPEN_STATUSES: ProjectStatus[] = [
@@ -179,6 +200,8 @@ const listSelect = {
   internalDeadline: true,
   // The clock is stopped: the list shows "Paused" instead of counting on.
   deadlinePausedAt: true,
+  // A finished project shows when it was delivered (and whether on time) in place of a countdown.
+  deliveryDate: true,
   createdAt: true,
   atRisk: true,
   // Flagged as a test (Settings > Test data): a quiet marker on the row.
@@ -197,6 +220,9 @@ export type ProjectListRow = Prisma.ProjectGetPayload<{ select: typeof listSelec
 export interface ProjectListResult {
   rows: ProjectListRow[];
   total: number;
+  /** The view used, and how many projects each view holds under the same filters. */
+  view: ProjectListView;
+  counts: Record<"active" | "finished", number>;
   page: number;
   pageCount: number;
 }
@@ -206,22 +232,30 @@ export async function listProjects(
   now: Date = new Date()
 ): Promise<ProjectListResult> {
   const page = Math.max(1, filters.page ?? 1);
-  const where = buildWhere(filters, now);
+  const base = buildWhere(filters, now);
+  const view = effectiveView(filters);
+  const scoped = viewWhere(view);
+  const where = scoped ? { AND: [base, scoped] } : base;
 
-  const [rows, total] = await db.$transaction([
+  const [rows, total, active, finished] = await db.$transaction([
     db.project.findMany({
       where,
       select: listSelect,
-      orderBy: { createdAt: "desc" },
+      // Finished work reads latest delivery first; everything else newest first.
+      orderBy: view === "finished" ? [{ deliveryDate: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }] : { createdAt: "desc" },
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
     }),
     db.project.count({ where }),
+    db.project.count({ where: { AND: [base, viewWhere("active")!] } }),
+    db.project.count({ where: { AND: [base, viewWhere("finished")!] } }),
   ]);
 
   return {
     rows,
     total,
+    view,
+    counts: { active, finished },
     page,
     pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
   };

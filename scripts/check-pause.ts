@@ -136,6 +136,26 @@ for (const [reason, text] of Object.entries(PAUSE_TEXT)) {
   expect(`${reason} is not jargon`, /status|enum|null|AWAITING_/i.test(text), false);
 }
 
+// ── Finished work never counts down (founder, 5 Dec 2026) ──────────────────────
+// EC-00005 read "Overdue 30 Sept" in red two months after delivery; EC-00035 "2 days left" once delivered.
+{
+  const late = deadlineView({ status: "DELIVERED", internalDeadline: days(-60), deadlinePausedAt: null, deliveryDate: days(-55) }, now);
+  expect("a delivered project is never overdue", late.info.urgency, "none");
+  expect("a delivered project has no days left", late.info.daysLeft, null);
+  expect("a delivered project says when, and how late", late.finished?.daysLate, 5);
+  expect("the late line reads in words", /Delivered .* · 5 days late$/.test(late.finished?.label ?? ""), true);
+  const onTime = deadlineView({ status: "COMPLETED", internalDeadline: days(2), deadlinePausedAt: null, deliveryDate: days(-1) }, now);
+  expect("delivered before the deadline is on time", onTime.finished?.daysLate, 0);
+  expect("and says so", /on time$/.test(onTime.finished?.label ?? ""), true);
+  const noDate = deadlineView({ status: "DELIVERED", internalDeadline: days(-3), deadlinePausedAt: null }, now);
+  expect("an old delivered row with no date just says Delivered", noDate.finished?.label, "Delivered");
+  expect("a cancelled project says Cancelled", deadlineView({ status: "CANCELLED", internalDeadline: days(-3), deadlinePausedAt: null }, now).finished?.label, "Cancelled");
+  expect("a finished project is never paused", deadlineView({ status: "DELIVERED", internalDeadline: days(-3), deadlinePausedAt: days(-9), deliveryDate: days(-1) }, now).pause, null);
+  expect("a delivered row is painted done, not red", rowAccent({ status: "DELIVERED", internalDeadline: days(-60), deadlinePausedAt: null }), "done");
+  expect("supervisor corrections are live work again", deadlineView({ status: "SUPERVISOR_CORRECTIONS", internalDeadline: days(-3), deadlinePausedAt: null }, now).finished, null);
+  expect("a live project still counts down", deadlineView({ status: "IN_PROGRESS", internalDeadline: days(2), deadlinePausedAt: null }, now).finished, null);
+}
+
 // deadlineInfo itself is untouched: it still bands a plain date.
 expect("deadlineInfo still bands a date", deadlineInfo(days(2), now).urgency, "urgent");
 

@@ -73,7 +73,7 @@ export default async function WorkerAssignmentPage({
   const project = await getWorkerAssignment(worker.id, params.id);
   if (!project) notFound();
 
-  const { pause: clockStop, deadline, info } = deadlineView(project);
+  const { pause: clockStop, deadline, info, finished } = deadlineView(project);
   const clientFiles = project.files.filter((f) => f.category === "from_client" || f.category === "department_outline");
   // Links pasted before uploads existed; new work lives in Documents.
   const earlierLinks = project.files.filter((f) => f.category === "from_worker" && !f.deliverableId);
@@ -184,10 +184,10 @@ export default async function WorkerAssignmentPage({
               ? ` · ${project.client.university.abbreviation}`
               : ""}
           </Field>
-          <Field label="Deadline">
+          <Field label={finished?.kind === "delivered" ? "Delivered" : "Deadline"}>
             <span className={!clockStop && info.urgency === "overdue" ? "text-danger font-medium" : undefined}>
-              {formatDate(deadline)}
-              {!clockStop && info.daysLeft !== null ? ` · ${info.label}` : ""}
+              {finished ? finished.label : formatDate(deadline)}
+              {!finished && !clockStop && info.daysLeft !== null ? ` · ${info.label}` : ""}
             </span>
             {clockStop ? (
               <span className="mt-1 block text-xs text-info">

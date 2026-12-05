@@ -9,6 +9,7 @@ import { ProjectsTable, type ProjectListRowWithAge } from "@/components/projects
 import { OpsPipelineBar } from "@/components/operations/OpsPipelineBar";
 import { OpsActionRequired } from "@/components/operations/OpsActionRequired";
 import { Pagination } from "@/components/shared/Pagination";
+import { ListViewTabs } from "@/components/shared/ListViewTabs";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { getFilterFacets, listProjects, PAGE_SIZE } from "@/lib/services/projects";
@@ -40,7 +41,7 @@ export default async function ProjectsListPage({ searchParams }: { searchParams:
   const session = await auth();
 
   const isSuperAdmin = session?.user?.role === "SUPER_ADMIN";
-  const [{ rows, total, page, pageCount }, facets, overview, flaggedTests] = await Promise.all([
+  const [{ rows, total, page, pageCount, view, counts }, facets, overview, flaggedTests] = await Promise.all([
     listProjects(
       {
         status: parsed.status,
@@ -56,6 +57,7 @@ export default async function ProjectsListPage({ searchParams }: { searchParams:
         q: parsed.q,
         flag: parsed.flag,
         page: parsed.page,
+        view: parsed.view,
       },
       now
     ),
@@ -112,9 +114,34 @@ export default async function ProjectsListPage({ searchParams }: { searchParams:
 
       <div className="space-y-5">
         <h2 className="text-[15px] font-semibold text-foreground">
-          All projects
+          {view === "finished" ? "Finished projects" : view === "active" ? "Active projects" : "All projects"}
           <span className="ml-2 font-mono text-[13px] font-normal tabular-nums text-muted-foreground">{total}</span>
         </h2>
+        {/* Delivered work kept apart from the work that needs a hand (founder, 5 Dec 2026). A status or
+            stage picked in the filters or the pipeline bar shows across both, so the tabs step aside. */}
+        {parsed.status || parsed.stage ? null : (
+          <ListViewTabs
+            basePath="/admin/projects"
+            current={view}
+            keep={{
+              service: parsed.service,
+              university: parsed.university,
+              worker: parsed.worker,
+              dept: parsed.dept,
+              payment: parsed.payment,
+              deadline: parsed.deadline,
+              from: parsed.from,
+              to: parsed.to,
+              q: parsed.q,
+              flag: parsed.flag,
+            }}
+            tabs={[
+              { id: "active", label: "Active", count: counts.active },
+              { id: "finished", label: "Finished", count: counts.finished },
+              { id: "all", label: "All", count: counts.active + counts.finished },
+            ]}
+          />
+        )}
         <ProjectsFilterBar facets={facets} />
 
         {enriched.length === 0 ? (
