@@ -179,6 +179,8 @@ const listSelect = {
   internalDeadline: true,
   // The clock is stopped: the list shows "Paused" instead of counting on.
   deadlinePausedAt: true,
+  // A finished project shows when it was delivered (and whether on time) in place of a countdown.
+  deliveryDate: true,
   createdAt: true,
   atRisk: true,
   // Flagged as a test (Settings > Test data): a quiet marker on the row.

@@ -4,6 +4,7 @@ import { ensureGroupInvite } from "@/lib/services/ambassador-group";
 import { siteUrl } from "@/lib/site-url";
 import { toWaNumber } from "@/lib/whatsapp";
 import { callName } from "@/lib/call-name";
+import { EXEC_ROLE_LABELS } from "@/lib/rbac";
 import { ambassadorWelcomeEmail } from "@/lib/emails/ambassador-welcome";
 import { sendMail } from "@/lib/mailer";
 import { getAmbassadorTourVideo } from "@/lib/services/settings";
@@ -80,6 +81,24 @@ export async function saveWelcomeTemplate(raw: string, actorUserId: string): Pro
 
 // ── One ambassador's welcome ──────────────────────────────────────
 
+/**
+ * The signed-in executive sending a welcome: their call name and their title on
+ * Team & roles. Null when there is no actor or no executive record (the message
+ * then signs off as the EduCraft team).
+ */
+export async function welcomeSender(userId: string | null | undefined): Promise<{ name: string; title: string } | null> {
+  if (!userId) return null;
+  const u = await db.user.findUnique({
+    where: { id: userId },
+    select: { preferredName: true, displayName: true, role: true, execProfile: { select: { fullName: true, title: true } } },
+  });
+  if (!u) return null;
+  const full = u.execProfile?.fullName ?? u.displayName ?? "";
+  const title = u.execProfile?.title?.trim() || (EXEC_ROLE_LABELS as Record<string, string>)[u.role] || "";
+  if (!full && !u.preferredName) return null;
+  return { name: callName(full, u.preferredName, "EduCraft"), title };
+}
+
 export class AmbassadorWelcomeError extends Error {}
 
 export interface AmbassadorWelcome {
@@ -145,7 +164,9 @@ export async function buildAmbassadorWelcome(ambassadorId: string, actorId?: str
     : `/intake?ref=${encodeURIComponent(a.referralCode)}`;
 
   const preferredName = a.user?.preferredName ?? null;
+  const sender = await welcomeSender(actorId);
   const message = fillWelcomeMessage(await getWelcomeTemplate(), {
+    sender,
     fullName: a.fullName,
     preferredName,
     slotCode: slot ?? a.referralCode,

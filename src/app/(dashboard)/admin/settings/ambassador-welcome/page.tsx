@@ -4,7 +4,7 @@ import { auth } from "@/lib/auth";
 import { canAccessRoute, homeForRole } from "@/lib/rbac";
 import { SettingsTabs } from "@/components/settings/SettingsTabs";
 import { AmbassadorWelcomeEditor } from "@/components/settings/AmbassadorWelcomeEditor";
-import { getWelcomeTemplateState } from "@/lib/services/ambassador-welcome";
+import { getWelcomeTemplateState, welcomeSender } from "@/lib/services/ambassador-welcome";
 
 export const metadata: Metadata = { title: "Ambassador welcome" };
 export const dynamic = "force-dynamic";
@@ -15,7 +15,7 @@ export default async function AmbassadorWelcomeSettingsPage() {
   if (!session?.user) redirect("/login");
   if (!canAccessRoute(session.user.role, "/admin/settings/ambassador-welcome")) redirect(homeForRole(session.user.role));
 
-  const state = await getWelcomeTemplateState();
+  const [state, sender] = await Promise.all([getWelcomeTemplateState(), welcomeSender(session.user.id)]);
 
   return (
     <div className="space-y-5">
@@ -37,6 +37,7 @@ export default async function AmbassadorWelcomeSettingsPage() {
           updatedAt: state.updatedAt?.toISOString() ?? null,
           updatedByName: state.updatedByName,
         }}
+        sender={sender}
       />
     </div>
   );

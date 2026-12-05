@@ -56,7 +56,7 @@ export function OpsOverview({
   now?: Date;
 }) {
   const client = project.client;
-  const { pause, deadline, info: dl } = deadlineView(project, now);
+  const { pause, deadline, info: dl, finished } = deadlineView(project, now);
   const since = project.statusLog.length ? project.statusLog[project.statusLog.length - 1].createdAt : project.createdAt;
   const age = statusAge(since, project.status, expected, now);
   const wa = toWaNumber(client.phone);
@@ -148,7 +148,9 @@ export function OpsOverview({
             {deadline ? (
               <>
                 {formatDate(deadline)}{" "}
-                {pause ? (
+                {finished ? (
+                  <span className={cn("text-[13px]", finished.daysLate ? "text-gold" : "text-success")}>{finished.label}</span>
+                ) : pause ? (
                   <PausedChip pause={pause} />
                 ) : (
                   <span className={cn("text-[13px]", DEADLINE_TEXT[dl.urgency])}>{dl.urgency === "overdue" ? `OVERDUE (${dl.label.toLowerCase()})` : dl.label}</span>

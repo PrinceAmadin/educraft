@@ -23,6 +23,8 @@ export const WELCOME_PLACEHOLDERS = [
   { token: "{AMBASSADOR_ID}", meaning: "Their ambassador ID, e.g. EduCraftA-076" },
   { token: "{DASHBOARD}", meaning: "Where they sign in to their dashboard" },
   { token: "{WELCOME_PAGE}", meaning: "Their welcome page: the group link, the dashboard guide and the promotional-material guide" },
+  { token: "{SENDER_NAME}", meaning: "Your name: whoever is signed in and sending it (the CEO or the Head of Growth)" },
+  { token: "{SENDER_TITLE}", meaning: "Your title, as written on Settings > Team & roles, e.g. Head of Growth" },
 ] as const;
 
 /** Without the welcome page there is no way into the WhatsApp group, so the template must keep it. */
@@ -33,7 +35,7 @@ export const WELCOME_MESSAGE_MAX = 3000;
 export const DEFAULT_WELCOME_MESSAGE = [
   "Hello {AMBASSADOR},",
   "",
-  "My name is Ayomidele, the Head of Growth at EduCraft. Congratulations, your ambassador application has been approved and you are now part of the team.",
+  "My name is {SENDER_NAME}, the {SENDER_TITLE} at EduCraft. Congratulations, your ambassador application has been approved and you are now part of the team.",
   "",
   "Your official ambassador link is:",
   "{AMBASSADOR_LINK}",
@@ -47,8 +49,8 @@ export const DEFAULT_WELCOME_MESSAGE = [
   "The group link opens only on the phone you first open it on, so please keep it to yourself.",
   "",
   "Welcome aboard.",
-  "Ayomidele",
-  "Head of Growth, EduCraft",
+  "{SENDER_NAME}",
+  "{SENDER_TITLE}, EduCraft",
 ].join("\n");
 
 export interface WelcomeValues {
@@ -63,7 +65,15 @@ export interface WelcomeValues {
   siteUrl: string;
   /** The device-locked welcome page; null when it could not be minted (the dashboard stands in). */
   welcomePageUrl: string | null;
+  /**
+   * Who is sending it: the signed-in executive's call name and Team & roles title
+   * (founder, 5 Dec 2026: the CEO sends welcomes too, so the HOG is never typed in).
+   */
+  sender?: { name: string; title: string } | null;
 }
+
+/** When nobody is named as the sender. */
+export const DEFAULT_SENDER = { name: "The EduCraft team", title: "Ambassador team" } as const;
 
 export function ambassadorIdLabel(slotCode: string): string {
   // Core and Sub slots ("ECCA-001", "ECSA-001-002") are already their own ID.
@@ -83,6 +93,8 @@ export function fillWelcomeMessage(template: string, v: WelcomeValues): string {
     "{AMBASSADOR_ID}": ambassadorIdLabel(v.slotCode),
     "{DASHBOARD}": dashboard,
     "{WELCOME_PAGE}": v.welcomePageUrl ?? dashboard,
+    "{SENDER_NAME}": v.sender?.name?.trim() || DEFAULT_SENDER.name,
+    "{SENDER_TITLE}": v.sender?.title?.trim() || DEFAULT_SENDER.title,
   };
   return template.replace(/\{[A-Z_]+\}/g, (m) => values[m] ?? m);
 }
@@ -117,6 +129,7 @@ export const PREVIEW_VALUES: WelcomeValues = {
   slotCode: "076",
   siteUrl: "https://educraft-hq.vercel.app",
   welcomePageUrl: "https://educraft-hq.vercel.app/ambassador-group/3f9c1e…",
+  sender: { name: "Ayomidele", title: "Head of Growth" },
 };
 
 /** Every sentence on the welcome page. */

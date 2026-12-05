@@ -27,7 +27,14 @@ interface State {
  * same `validateWelcomeTemplate` the server runs is run here, so a refusal
  * shows before Save.
  */
-export function AmbassadorWelcomeEditor({ initial }: { initial: State }) {
+export function AmbassadorWelcomeEditor({
+  initial,
+  sender,
+}: {
+  initial: State;
+  /** The signed-in executive: the preview shows the message as they would send it. */
+  sender?: { name: string; title: string } | null;
+}) {
   const [saved, setSaved] = React.useState(initial);
   const [text, setText] = React.useState(initial.template);
   const [busy, setBusy] = React.useState(false);
@@ -36,7 +43,10 @@ export function AmbassadorWelcomeEditor({ initial }: { initial: State }) {
   const [confirmReset, setConfirmReset] = React.useState(false);
 
   const check = validateWelcomeTemplate(text);
-  const preview = fillWelcomeMessage(text.trim() || DEFAULT_WELCOME_MESSAGE, PREVIEW_VALUES);
+  const preview = fillWelcomeMessage(text.trim() || DEFAULT_WELCOME_MESSAGE, {
+    ...PREVIEW_VALUES,
+    sender: sender ?? PREVIEW_VALUES.sender,
+  });
   const dirty = text.trim() !== saved.template.trim();
 
   async function save(template: string) {

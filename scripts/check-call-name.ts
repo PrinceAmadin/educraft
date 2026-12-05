@@ -5,7 +5,7 @@
 import { callName, lastNameWord, validatePreferredName } from "../src/lib/call-name";
 import { firstName } from "../src/lib/utils";
 import { greetingName } from "../src/lib/whatsapp";
-import { fillWelcomeMessage, ambassadorIdLabel } from "../src/lib/ambassadors/welcome-message";
+import { fillWelcomeMessage, ambassadorIdLabel, DEFAULT_WELCOME_MESSAGE, validateWelcomeTemplate } from "../src/lib/ambassadors/welcome-message";
 import { INTAKE_ACCOUNT_TEXT, INTAKE_PASSWORD_MIN } from "../src/lib/intake-account";
 
 let failed = 0;
@@ -52,6 +52,12 @@ eq("welcome core link", fillWelcomeMessage("{AMBASSADOR_LINK}", { ...base, slotC
 eq("id label general", ambassadorIdLabel("076"), "EduCraftA-076");
 eq("id label core", ambassadorIdLabel("ECCA-001"), "ECCA-001");
 eq("id label sub", ambassadorIdLabel("ECSA-001-002"), "ECSA-001-002");
+
+// The sender is whoever sends it, never a name typed into the default.
+eq("default has no typed sender", /Ayomidele|Head of Growth/.test(DEFAULT_WELCOME_MESSAGE), false);
+eq("sender filled", fillWelcomeMessage("{SENDER_NAME}, {SENDER_TITLE}", { ...base, sender: { name: "Prince", title: "CEO" } }), "Prince, CEO");
+eq("sender missing", fillWelcomeMessage("{SENDER_NAME}", base), "The EduCraft team");
+eq("sender placeholders allowed", validateWelcomeTemplate("Hi {SENDER_NAME} {SENDER_TITLE} {WELCOME_PAGE}").ok, true);
 
 // The form's login wording names the real minimum.
 eq("min in hint", INTAKE_ACCOUNT_TEXT.passwordHint.includes(String(INTAKE_PASSWORD_MIN)), true);
