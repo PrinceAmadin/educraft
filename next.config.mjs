@@ -14,12 +14,29 @@ const nextConfig = {
   reactStrictMode: true,
 
   /**
+   * Build memory (5 Dec 2026): three production builds in a row were killed
+   * for running out of memory in Vercel's 8 GB build container, during the
+   * webpack compile. Next 14.2's memory guide: a production build keeps no
+   * webpack cache (it is thrown away after the build anyway, and holding it
+   * is what fills memory). A custom webpack config switches the separate
+   * build worker off by default, so it is switched back on explicitly below.
+   */
+  webpack: (config, { dev }) => {
+    if (config.cache && !dev) {
+      config.cache = Object.freeze({ type: "memory" });
+    }
+    return config;
+  },
+
+  /**
    * The prompt library is read from disk at run time (src/lib/generation/prompt-loader.ts,
    * the quality gate's voice rules, the data request's checklist). Routes that start a
    * chapter, run the gate or draft a data request need prompts/ in their function
    * bundle, or Vercel's file tracing leaves it out.
    */
   experimental: {
+    // Webpack compiles in its own worker (lower peak memory); see `webpack` above.
+    webpackBuildWorker: true,
     outputFileTracingIncludes: {
       // The publication arm: starting a paper reads the template in prompts/publication.
       "/api/admin/projects/[id]/papers": ["./prompts/publication/**/*"],
