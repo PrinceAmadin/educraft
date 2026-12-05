@@ -64,7 +64,10 @@ export const PAUSE_STATUS_TEXT: Record<PauseDisplayStatus, (clientFiles: number)
   preparing: () => "The data request is being drafted.",
   draft_failed: () => "The data request could not be drafted; the COO has been told.",
   waiting_for_client: () => "Waiting for the client's files; their delivery date is paused. You can add your own files now.",
-  client_sent: (n) => `The client sent ${n} file${n === 1 ? "" : "s"}. Check them, add yours if needed, then mark them verified.`,
+  client_sent: (n) =>
+    n === 0
+      ? "EduCraft supplied the files for this step. Check them, then mark them verified."
+      : `The client sent ${n} file${n === 1 ? "" : "s"}. Check them, add yours if needed, then mark them verified.`,
 };
 
 /** The fields of a PipelinePause the dashboard reads (plus its file counts). */

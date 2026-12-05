@@ -68,7 +68,8 @@ export function DataPauseReviewCard({
       const next: PauseReviewView | null = data?.pause ?? (data?.pauses as PauseReviewView[] | undefined)?.find((p) => p.id === view.id) ?? null;
       if (next) {
         setView(next);
-        setAnswers(next.answers ?? {});
+        // While the pause is still open (e.g. files added before supplying it ourselves), keep what was typed.
+        setAnswers((cur) => (next.status === "OPEN" ? { ...(next.answers ?? {}), ...cur } : next.answers ?? {}));
         // Keep what the specialist typed; slots the view now pre-fills (e.g. after saving answers) fill the gaps.
         setValues((v) => ({ ...prefilled(next), ...Object.fromEntries(Object.entries(v).filter(([, x]) => x.trim())) }));
         setTicked((t) => new Set([...t].filter((id) => next.files.some((f) => f.id === id)).concat(newTicks(view, next))));
@@ -156,7 +157,7 @@ export function DataPauseReviewCard({
 
       {view.files.length ? (
         <div className="space-y-2">
-          <p className="meta-label">Client data files</p>
+          <p className="meta-label">{view.suppliedByUs ? "Files for this step" : "Client data files"}</p>
           <ul className="divide-y divide-border/80">
             {view.files.map((f) => (
               <li key={f.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
@@ -197,7 +198,7 @@ export function DataPauseReviewCard({
 
       {view.fields.length && (submitted || Object.keys(view.answers).length) ? (
         <div className="space-y-3">
-          <p className="meta-label">The client&apos;s answers{submitted ? " (correct them if needed)" : ""}</p>
+          <p className="meta-label">{view.suppliedByUs ? "Your answers" : "The client's answers"}{submitted ? " (correct them if needed)" : ""}</p>
           <DataFormFields fields={view.fields} values={answers} onChange={(k, v) => setAnswers((a) => ({ ...a, [k]: v }))} disabled={!submitted || busy !== null} idPrefix={`review-${view.id}`} />
           {submitted ? (
             <Button type="button" variant="outline" size="sm" disabled={busy !== null} onClick={() => void act({ action: "save_answers", pauseId: view.id, answers }, "answers")}>
