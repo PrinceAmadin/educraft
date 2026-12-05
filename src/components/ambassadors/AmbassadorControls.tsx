@@ -4,8 +4,6 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { LuCircleAlert } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/select";
-import { SELECTABLE_AMBASSADOR_STATUSES } from "@/lib/validations/ambassadors";
 import type { AmbassadorTier } from "@prisma/client";
 
 export function AmbassadorControls({
@@ -45,33 +43,11 @@ export function AmbassadorControls({
     }
   }
 
-  // "Lapsed" is set by the provisional sweep, never chosen — but a lapsed
-  // ambassador still needs their own status shown as the current value.
-  const statusOptions = SELECTABLE_AMBASSADOR_STATUSES.includes(status as never)
-    ? SELECTABLE_AMBASSADOR_STATUSES
-    : [status, ...SELECTABLE_AMBASSADOR_STATUSES];
+  // Status itself is changed with Pause / Bring back and Remove from the team.
+  if (!provisional && status !== "Lapsed") return null;
 
   return (
     <div className="flex flex-wrap items-end gap-3">
-      <label className="block">
-        <span className="mb-1 block meta-label">
-          Status
-        </span>
-        <Select
-          defaultValue={status}
-          disabled={busy !== null}
-          onChange={(e) => patch("status", e.target.value)}
-          className="h-10 w-40 text-sm"
-          aria-label="Ambassador status"
-        >
-          {statusOptions.map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </Select>
-      </label>
-
       {provisional ? (
         <Button
           variant="outline"

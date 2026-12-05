@@ -3,6 +3,9 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { LuSearchX } from "react-icons/lu";
+import Link from "next/link";
+import { REMOVAL_TEXT } from "@/lib/ambassadors/removal";
+import { formatDate } from "@/lib/utils";
 import type { RosterKind } from "@prisma/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -152,7 +155,14 @@ export function RosterManageTable({
                       <span className="hidden truncate text-sm text-muted-foreground md:block">{r.parentName ?? "-"}</span>
                     </>
                   ) : null}
-                  {kind !== "CORE" ? <StatusPill vacant={r.vacant} /> : null}
+                  {kind !== "CORE" ? (
+                    <span className="flex flex-col items-start gap-0.5">
+                      <StatusPill vacant={r.vacant} />
+                      {r.reopensAt ? (
+                        <span className="text-[11px] text-muted-foreground">{REMOVAL_TEXT.restingUntil(formatDate(r.reopensAt))}</span>
+                      ) : null}
+                    </span>
+                  ) : null}
                   {showLink ? (
                     <span className="hidden md:block">
                       <CopyLinkButton path={r.linkPath} />
@@ -167,15 +177,22 @@ export function RosterManageTable({
                     <Button type="button" size="sm" variant="outline" onClick={() => setEditing(r)}>
                       Edit
                     </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      disabled={resetting === r.code || (r.vacant && !r.ambassadorId)}
-                      onClick={() => reset(r)}
-                    >
-                      Reset
-                    </Button>
+                    {r.ambassadorId ? (
+                      // An HQ ambassador leaves through Remove from the team on their own page.
+                      <Button asChild type="button" size="sm" variant="ghost">
+                        <Link href={`/admin/ambassadors/${r.ambassadorId}`}>{REMOVAL_TEXT.manageRemoveHint}</Link>
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={resetting === r.code || r.vacant}
+                        onClick={() => reset(r)}
+                      >
+                        Reset
+                      </Button>
+                    )}
                   </span>
                 </li>
               );

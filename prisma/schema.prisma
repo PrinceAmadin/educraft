@@ -308,6 +308,10 @@ model AmbassadorSlot {
   /// Admin, PG, Co-founders etc. work as they did in the panel.
   school     String     @default("")
   vacant     Boolean    @default(false)
+  /// When the slot was last emptied. A general slot rests 30 days before it is
+  /// given to a new applicant (founder, 5 Dec 2026), so old shared links stop
+  /// crediting the next person. Null = empty since before this rule: free now.
+  vacatedAt  DateTime?
   /// CORE: base %. SUB: their own %.
   percentage Float?
   /// SUB only: the Core's code.
@@ -1222,6 +1226,12 @@ model Ambassador {
   notes               String?
   suspendedAt         DateTime?
   suspendedBy         String?
+  /// "Remove from the team" (founder, 5 Dec 2026): status Terminated, history kept.
+  removedAt           DateTime?
+  removedById         String?
+  removedReason       String?
+  /// The slot they held when removed (legacySlotId is cleared so the slot can be reused).
+  removedFromSlot     String?
   /// Year 2: the Growth Associate whose cluster they belong to.
   growthAssociateId   String?
   growthAssociate     GrowthAssociate? @relation("GrowthAssociateCluster", fields: [growthAssociateId], references: [id])

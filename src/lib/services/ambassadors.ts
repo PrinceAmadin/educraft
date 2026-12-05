@@ -20,6 +20,9 @@ import {
 import type { CreateAmbassadorInput, UpdateAmbassadorInput } from "@/lib/validations/ambassadors";
 import type { SetParentInput } from "@/lib/validations/commission";
 import { recountAmbassador } from "@/lib/services/ambassador-platform/conversions";
+import { releaseSlotFor } from "@/lib/services/ambassador-roster";
+import { execRoleOfAmbassador } from "@/lib/services/executives";
+import { REMOVAL_TEXT, REMOVE_REASON_MIN } from "@/lib/ambassadors/removal";
 
 export const AMBASSADOR_PAGE_SIZE = 20;
 
@@ -530,6 +533,8 @@ export async function updateAmbassador(id: string, input: UpdateAmbassadorInput,
   if (!ambassador) throw new TransitionError("Ambassador not found");
 
   const data: Prisma.AmbassadorUncheckedUpdateInput = {};
+  // Terminated only through "Remove from the team", which also empties the slot.
+  if (input.status === "Terminated") throw new AmbassadorEditError("Use Remove from the team on their page.");
   if (input.status) data.status = input.status;
   // Founder override on the provisional window. Reinstating starts a fresh 30
   // days but does not take a slot back — the old one may already be filled, so
@@ -622,47 +627,69 @@ export async function updateAmbassador(id: string, input: UpdateAmbassadorInput,
  * vacant slot's would be), and the login is deactivated, not deleted, unless
  * it still carries an active worker profile.
  */
-export async function deleteAmbassador(id: string): Promise<void> {
+/**
+ * "Remove from the team" (founder, 5 Dec 2026): the one way an ambassador
+ * leaves. With history (jobs, referred clients, sub-ambassadors) the record is
+ * kept as Terminated with who, when and why; without any, it is deleted. Either
+ * way their slot is emptied and rests 30 days, their sign-in is switched off
+ * (unless the login still carries an active worker profile) and their welcome
+ * page link is revoked. Payouts already owed stay owed.
+ */
+export async function removeAmbassador(
+  id: string,
+  actorId: string,
+  reasonInput: string
+): Promise<{ deleted: boolean; slotCode: string | null }> {
+  const reason = reasonInput.trim();
+  if (reason.length < REMOVE_REASON_MIN) throw new AmbassadorEditError(REMOVAL_TEXT.reasonTooShort);
+
   const ambassador = await db.ambassador.findUnique({
     where: { id },
     select: {
       id: true,
+      status: true,
+      notes: true,
       userId: true,
       legacySlotId: true,
       _count: { select: { projects: true, subReferredProjects: true, referredClients: true, children: true } },
     },
   });
   if (!ambassador) throw new TransitionError("Ambassador not found");
+  if (ambassador.status === "Terminated") throw new AmbassadorEditError(REMOVAL_TEXT.alreadyRemoved);
+  if (await execRoleOfAmbassador(id)) throw new AmbassadorEditError(REMOVAL_TEXT.executive);
 
   const c = ambassador._count;
-  const history = [
-    c.projects + c.subReferredProjects > 0 ? `${c.projects + c.subReferredProjects} job(s)` : null,
-    c.referredClients > 0 ? `${c.referredClients} referred client(s)` : null,
-    c.children > 0 ? `${c.children} sub-ambassador(s)` : null,
-  ].filter(Boolean);
-  if (history.length > 0) {
-    throw new AmbassadorEditError(
-      `They have ${history.join(", ")} on record, and deleting would erase that history. Set their status to Terminated instead.`
-    );
-  }
+  const hasHistory = c.projects + c.subReferredProjects + c.referredClients + c.children > 0;
+  const slotCode = ambassador.legacySlotId;
+  const keepLogin = ambassador.userId
+    ? (await db.worker.count({ where: { userId: ambassador.userId, status: { in: ["Active", "On Break"] } } })) > 0
+    : true;
+  const now = new Date();
 
-  const writes: Prisma.PrismaPromise<unknown>[] = [
-    db.ambassadorApplication.updateMany({ where: { ambassadorId: id }, data: { ambassadorId: null } }),
-    db.ambassador.delete({ where: { id } }),
-  ];
-  if (ambassador.legacySlotId) {
-    // The ambassador row goes with it, so only the slot side needs emptying.
-    writes.push(
-      db.ambassadorSlot.updateMany({ where: { code: ambassador.legacySlotId }, data: { name: "", vacant: true } })
-    );
-  }
-  if (ambassador.userId) {
-    const activeWorker = await db.worker.count({
-      where: { userId: ambassador.userId, status: { in: ["Active", "On Break"] } },
-    });
-    if (activeWorker === 0) {
-      writes.push(db.user.update({ where: { id: ambassador.userId }, data: { isActive: false } }));
+  await db.$transaction(async (tx) => {
+    if (slotCode) await releaseSlotFor(tx, slotCode, { detachAmbassador: hasHistory });
+    if (hasHistory) {
+      await tx.ambassador.update({
+        where: { id },
+        data: {
+          status: "Terminated",
+          removedAt: now,
+          removedById: actorId,
+          removedReason: reason,
+          removedFromSlot: slotCode,
+          notes: [ambassador.notes, `Removed from the team ${now.toISOString().slice(0, 10)}: ${reason}`]
+            .filter(Boolean)
+            .join("\n"),
+        },
+      });
+      await tx.ambassadorGroupInvite.updateMany({ where: { ambassadorId: id, status: { not: "REVOKED" } }, data: { status: "REVOKED" } });
+    } else {
+      await tx.ambassadorApplication.updateMany({ where: { ambassadorId: id }, data: { ambassadorId: null } });
+      await tx.ambassador.delete({ where: { id } });
     }
-  }
-  await db.$transaction(writes);
+    if (ambassador.userId && !keepLogin) {
+      await tx.user.update({ where: { id: ambassador.userId }, data: { isActive: false } });
+    }
+  });
+  return { deleted: !hasHistory, slotCode };
 }

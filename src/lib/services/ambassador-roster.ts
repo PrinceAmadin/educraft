@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { execRoleForRecord } from "@/lib/executive-identity";
 import type { ExecRole } from "@/lib/rbac";
 import { EXEC_RECORD_SELECT, loadExecIndex } from "@/lib/services/executives";
+import { slotIsResting, slotReopensAt } from "@/lib/ambassadors/removal";
 
 /**
  * The panel roster: numbered general slots (EduCraftA-001...), Core (ECCA) and
@@ -40,6 +41,8 @@ export interface RosterRow {
   hasEmail: boolean;
   /** Set when the slot's ambassador is an executive: shown as a tag. */
   execRole: ExecRole | null;
+  /** A vacant slot still resting after someone left: when it goes back out (ISO). */
+  reopensAt: string | null;
 }
 
 const byCode = (a: { code: string }, b: { code: string }) =>
@@ -81,6 +84,7 @@ export async function listRoster(kind?: RosterKind): Promise<RosterRow[]> {
       ambassadorId: amb.get(s.code)?.id ?? null,
       hasEmail: Boolean(amb.get(s.code)?.email),
       execRole: !s.vacant && amb.get(s.code) ? execRoleForRecord(execIndex, amb.get(s.code)!) : null,
+      reopensAt: s.vacant && slotIsResting(s.vacatedAt) ? slotReopensAt(s.vacatedAt)!.toISOString() : null,
     }));
 }
 
@@ -155,14 +159,20 @@ const pad = (n: number) => String(n).padStart(3, "0");
  */
 async function readGeneralSlots() {
   const [slots, held] = await Promise.all([
-    db.ambassadorSlot.findMany({ where: { kind: "GENERAL" }, select: { code: true, vacant: true } }),
+    db.ambassadorSlot.findMany({ where: { kind: "GENERAL" }, select: { code: true, vacant: true, vacatedAt: true } }),
     db.ambassadorApplication.findMany({
       where: { status: "PENDING", slotCode: { not: null } },
       select: { slotCode: true },
     }),
   ]);
   const heldCodes = new Set(held.map((h) => h.slotCode!));
-  return { slots, heldCodes, free: slots.filter((s) => s.vacant && !heldCodes.has(s.code)) };
+  // A slot emptied in the last 30 days is resting: its old links are still out there.
+  const now = new Date();
+  return {
+    slots,
+    heldCodes,
+    free: slots.filter((s) => s.vacant && !heldCodes.has(s.code) && !slotIsResting(s.vacatedAt, now)),
+  };
 }
 
 /**
@@ -275,7 +285,7 @@ export interface UpdateSlotInput {
 export async function updateSlot(code: string, input: UpdateSlotInput): Promise<void> {
   const slot = await db.ambassadorSlot.findUnique({
     where: { code },
-    select: { id: true, kind: true, name: true },
+    select: { id: true, kind: true, name: true, vacant: true },
   });
   if (!slot) throw new RosterError("Slot not found");
   const nextName = input.name !== undefined ? input.name.trim() : slot.name;
@@ -287,6 +297,8 @@ export async function updateSlot(code: string, input: UpdateSlotInput): Promise<
       ...(input.name !== undefined ? { name: input.name.trim() } : {}),
       ...(input.school !== undefined ? { school: input.school.trim() } : {}),
       ...(input.vacant !== undefined ? { vacant: input.vacant } : {}),
+      // Emptied by hand: it rests like any other emptied slot.
+      ...(input.vacant === true && !slot.vacant ? { vacatedAt: new Date() } : {}),
       ...(slot.kind !== "GENERAL" && input.percentage !== undefined ? { percentage: input.percentage } : {}),
       ...(slot.kind === "SUB" && input.parentCode ? { parentCode: input.parentCode } : {}),
     },
@@ -313,7 +325,7 @@ export async function releaseSlotFor(
   code: string,
   { detachAmbassador = true }: { detachAmbassador?: boolean } = {}
 ): Promise<{ detachedAmbassador: boolean }> {
-  await client.ambassadorSlot.updateMany({ where: { code }, data: { name: "", vacant: true } });
+  await client.ambassadorSlot.updateMany({ where: { code }, data: { name: "", vacant: true, vacatedAt: new Date() } });
   if (!detachAmbassador) return { detachedAmbassador: false };
   const detached = await client.ambassador.updateMany({
     where: { legacySlotId: code },
@@ -330,5 +342,9 @@ export async function releaseSlotFor(
 export async function vacateSlot(code: string): Promise<{ detachedAmbassador: boolean }> {
   const slot = await db.ambassadorSlot.findUnique({ where: { code }, select: { id: true } });
   if (!slot) throw new RosterError("Slot not found");
+  // An HQ ambassador leaves through "Remove from the team", which also closes
+  // their sign-in and keeps who, when and why. Reset is for roster-only names.
+  const holder = await db.ambassador.findFirst({ where: { legacySlotId: code }, select: { fullName: true } });
+  if (holder) throw new RosterError(`${holder.fullName} holds this slot. Use Remove from the team on their page.`);
   return db.$transaction((tx) => releaseSlotFor(tx, code));
 }

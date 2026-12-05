@@ -30,7 +30,8 @@ import { ParentAssignment } from "@/components/ambassadors/ParentAssignment";
 import { MessageAmbassadorButton } from "@/components/ambassadors/MessageAmbassadorButton";
 import { SendWelcomeButton } from "@/components/ambassadors/SendWelcomeButton";
 import { EditAmbassadorDialog } from "@/components/ambassadors/EditAmbassadorDialog";
-import { DeleteAmbassadorButton } from "@/components/ambassadors/DeleteAmbassadorButton";
+import { RemoveAmbassadorButton } from "@/components/ambassadors/RemoveAmbassadorButton";
+import { REMOVAL_TEXT } from "@/lib/ambassadors/removal";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { CreateLoginControl } from "@/components/shared/CreateLoginControl";
@@ -84,7 +85,28 @@ export default async function AmbassadorDetailPage({
   const groupInvite = groupInviteView
     ? { ...groupInviteView, boundAt: groupInviteView.boundAt?.toISOString() ?? null, url: `${siteUrl()}/ambassador-group/${groupInviteView.token}` }
     : null;
-  const isSuperAdmin = session?.user?.role === "SUPER_ADMIN";
+  const removed = ambassador.status === "Terminated";
+  const removal = await db.ambassador.findUnique({
+    where: { id: ambassador.id },
+    select: {
+      removedAt: true,
+      removedReason: true,
+      removedFromSlot: true,
+      removedById: true,
+      _count: { select: { projects: true, subReferredProjects: true, referredClients: true, children: true } },
+    },
+  });
+  const removedBy = removal?.removedById
+    ? await db.user.findUnique({ where: { id: removal.removedById }, select: { displayName: true, preferredName: true } })
+    : null;
+  const historyCount = removal
+    ? removal._count.projects + removal._count.subReferredProjects + removal._count.referredClients + removal._count.children
+    : 0;
+  const slotLabel = ambassador.legacySlotId
+    ? /^\d+$/.test(ambassador.legacySlotId)
+      ? `EduCraftA-${ambassador.legacySlotId}`
+      : ambassador.legacySlotId
+    : null;
   // No login yet, but this email already belongs to one (the same person holding
   // another role, e.g. an executive): offer to link onto it, not create a second.
   const canLinkLogin =
@@ -161,18 +183,41 @@ export default async function AmbassadorDetailPage({
               prefillEmail={ambassador.email ?? ""}
               canLink={canLinkLogin}
             />
-            <SuspendControl ambassadorId={ambassador.id} fullName={ambassador.fullName} status={ambassador.status} />
-            <AmbassadorControls
-              ambassadorId={ambassador.id}
-              status={ambassador.status}
-              tier={ambassador.tier}
-              provisional={isProvisional(ambassador)}
-            />
-            {isSuperAdmin ? (
-              <DeleteAmbassadorButton ambassadorId={ambassador.id} fullName={ambassador.fullName} />
+            {!removed ? (
+              <>
+                <SuspendControl ambassadorId={ambassador.id} fullName={ambassador.fullName} status={ambassador.status} />
+                {!execRole ? (
+                  <RemoveAmbassadorButton
+                    ambassadorId={ambassador.id}
+                    fullName={ambassador.fullName}
+                    slotLabel={slotLabel}
+                    hasHistory={historyCount > 0}
+                    subCount={removal?._count.children ?? 0}
+                  />
+                ) : null}
+                <AmbassadorControls
+                  ambassadorId={ambassador.id}
+                  status={ambassador.status}
+                  tier={ambassador.tier}
+                  provisional={isProvisional(ambassador)}
+                />
+              </>
             ) : null}
           </div>
         </div>
+
+        {removed ? (
+          <div className="mt-4 rounded-lg bg-danger/10 px-3 py-2.5 text-sm text-foreground">
+            <p className="font-medium">
+              {REMOVAL_TEXT.removedBanner(
+                formatDate(removal?.removedAt ?? new Date()),
+                removedBy ? (removedBy.preferredName ?? removedBy.displayName) : null
+              )}{" "}
+              {removal?.removedFromSlot ? REMOVAL_TEXT.removedSlot(removal.removedFromSlot) : null}
+            </p>
+            {removal?.removedReason ? <p className="mt-0.5 text-muted-foreground">{removal.removedReason}</p> : null}
+          </div>
+        ) : null}
 
         <dl className="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 border-t border-border pt-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <Field icon={LuPhone} label="Phone">
@@ -460,6 +505,9 @@ const STATUS_PILL: Record<string, string> = {
  * nothing on the page said "suspended" out loud. A provisional slot needs
  * saying most of all, since it expires.
  */
+/** What the two controls are called on screen: Pause and Remove from the team. */
+const STATUS_LABEL: Record<string, string> = { Suspended: "Paused", Terminated: "Removed" };
+
 function StatusPill({
   status,
   provisionalUntil,
@@ -481,7 +529,7 @@ function StatusPill({
   if (status === "Active") return null;
   return (
     <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", STATUS_PILL[status] ?? "bg-zone text-muted-foreground")}>
-      {status}
+      {STATUS_LABEL[status] ?? status}
     </span>
   );
 }
