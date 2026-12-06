@@ -57,7 +57,10 @@ check("approved, and the update was returned", chapterReviewState(item(2, [draft
 check("a newer AI draft never outranks an approval", chapterReviewState(item(2, [approved, v({ submittedByRole: "SYSTEM" })])) === "APPROVED");
 
 // ── What counts ──
-check("an AI draft is never the approved version, even if released", approvedVersion([{ ...draft, status: "RELEASED", releaseNo: 1 }]) === null);
+check("an approved AI draft is the approved version (founder, 6 Dec 2026)", approvedVersion([{ ...draft, status: "RELEASED", releaseNo: 1 }])?.id === draft.id);
+const approvedDraft = { ...draft, status: "RELEASED" as const, releaseNo: 1, releasedAt: new Date(2026, 8, 30, 10) };
+check("an approved AI draft: approved", chapterReviewState(item(2, [approvedDraft])) === "APPROVED");
+check("an approved AI draft whose text changed: the new draft waits", chapterReviewState(item(2, [approvedDraft, { ...v({ submittedByRole: "SYSTEM" }), version: 9 }])) === "UPDATE_WAITING");
 const second = { ...update, status: "RELEASED" as const, releaseNo: 2, releasedAt: new Date(2026, 8, 30, 11) };
 check("the approved version is the latest release by a person", approvedVersion([approved, second])?.id === second.id);
 check("the latest human version ignores the AI drafts", latestHumanVersion([draft, upload])?.id === upload.id);
@@ -101,7 +104,10 @@ const clean = { blocking: [], placeholders: [], hash: "h1" };
 const refuse = (over: Partial<Parameters<typeof approvalRefusals>[0]>) =>
   approvalRefusals({ version: { status: "SUBMITTED", submittedByRole: "WORKER", fileName: "c.docx" }, projectStatus: "IN_PROGRESS", readback: clean, seenHash: "h1", ...over });
 check("a clean Word upload can be approved", refuse({}).length === 0);
-check("the AI draft is never approved", same(refuse({ version: { status: "SUBMITTED", submittedByRole: "SYSTEM", fileName: "c.docx" } }), [CHAPTER_REVIEW_TEXT.refuse.aiDraft]));
+check("the AI draft can be approved as it is (founder, 6 Dec 2026)", refuse({ version: { status: "SUBMITTED", submittedByRole: "SYSTEM", fileName: "c.docx" } }).length === 0);
+check("...unless its check failed", refuse({ version: { status: "SUBMITTED", submittedByRole: "SYSTEM", fileName: "c.docx" }, check: { status: "FAILED", lines: ["ST15"] } }).length === 1);
+check("...or the chapter's text changed since it was made", refuse({ version: { status: "SUBMITTED", submittedByRole: "SYSTEM", fileName: "c.docx" }, draftStale: true }).includes(CHAPTER_REVIEW_TEXT.refuse.draftStale));
+check("an AI draft no longer submitted is not approved", same(refuse({ version: { status: "SUPERSEDED" as never, submittedByRole: "SYSTEM", fileName: "c.docx" } }), [CHAPTER_REVIEW_TEXT.refuse.notWaiting]));
 check("only an upload waiting for review", same(refuse({ version: { status: "RELEASED", submittedByRole: "WORKER", fileName: "c.docx" } }), [CHAPTER_REVIEW_TEXT.refuse.notWaiting]));
 check("a PDF is refused", refuse({ version: { status: "SUBMITTED", submittedByRole: "WORKER", fileName: "c.pdf" } }).includes(CHAPTER_REVIEW_TEXT.refuse.notWord));
 check("a file not read yet is refused", refuse({ readback: null }).includes(CHAPTER_REVIEW_TEXT.refuse.notRead));

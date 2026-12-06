@@ -290,16 +290,9 @@ const clean = {
   seenHash: "h",
   check: { status: "PASSED" as const, lines: [] },
 };
-check("a clean undergraduate upload is approvable, with or without a tier", approvalRefusals(clean).length === 0 && approvalRefusals({ ...clean, level: "UNDERGRADUATE", uploaderTier: "RED" }).length === 0);
-check("a clean master's upload from a Green specialist is approvable", approvalRefusals({ ...clean, level: "MASTERS", uploaderTier: "GREEN" }).length === 0);
-check("...from an Amber or Red one it is refused by name", (() => {
-  const amber = approvalRefusals({ ...clean, level: "MASTERS", uploaderTier: "AMBER" });
-  const red = approvalRefusals({ ...clean, level: "PHD", uploaderTier: "RED" });
-  return amber.length === 1 && amber[0] === CHAPTER_REVIEW_TEXT.refuse.notGreen("AMBER") && red.length === 1 && /Green-tier/.test(red[0]);
-})());
-check("...and refused when nobody knows whose upload it is", approvalRefusals({ ...clean, level: "MASTERS", uploaderTier: null })[0] === CHAPTER_REVIEW_TEXT.refuse.tierUnknown);
-check("the founder's override carries this refusal too, as it carries a failed check", approvalRefusals({ ...clean, level: "MASTERS", uploaderTier: "RED", override: true }).length === 0);
-check("a failed check is still refused on postgraduate work from a Green specialist", approvalRefusals({ ...clean, level: "MASTERS", uploaderTier: "GREEN", check: { status: "FAILED", lines: ["ST15"] } }).length === 1);
+check("a clean upload is approvable", approvalRefusals(clean).length === 0);
+check("the Green-tier rule is gone (founder, 6 Dec 2026): the passed check decides", approvalRefusals({ ...clean, version: { ...clean.version } }).length === 0);
+check("a failed check is still refused", approvalRefusals({ ...clean, check: { status: "FAILED", lines: ["ST15"] } }).length === 1);
 
 // ─── The undergraduate path is unchanged ─────────────────────────────────────
 

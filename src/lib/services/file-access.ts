@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import type { ClientScope } from "@/lib/api";
-import { deliverableGate, downloadName, extensionOf, type LockReason } from "@/lib/files/policy";
+import { codeFirstName, deliverableGate, downloadName, extensionOf, type LockReason } from "@/lib/files/policy";
 
 /**
  * Who may download which project file. The download routes ask here first and
@@ -45,18 +45,31 @@ export const WORKER_FILE_WHERE = {
 
 const projectMatch = (idOrCode: string) => ({ OR: [{ id: idOrCode }, { projectId: idOrCode }] });
 
+const staffSelect = { ...fileSelect, project: { select: { projectId: true, projectTitle: true } } } satisfies Prisma.ProjectFileSelect;
+
+/** Staff downloads lead with the project code (codeFirstName), so chapter files sort and read by number. */
+function forStaff(row: Prisma.ProjectFileGetPayload<{ select: typeof staffSelect }> | null): DownloadableFile | null {
+  if (!row) return null;
+  const { project, ...file } = row;
+  return { ...file, fileName: codeFirstName(file.fileName, project.projectTitle, project.projectId) };
+}
+
 export async function fileForAdmin(projectIdOrCode: string, fileId: string): Promise<DownloadableFile | null> {
-  return db.projectFile.findFirst({
-    where: { id: fileId, deletedAt: null, project: projectMatch(projectIdOrCode) },
-    select: fileSelect,
-  });
+  return forStaff(
+    await db.projectFile.findFirst({
+      where: { id: fileId, deletedAt: null, project: projectMatch(projectIdOrCode) },
+      select: staffSelect,
+    }),
+  );
 }
 
 export async function fileForWorker(workerId: string, projectIdOrCode: string, fileId: string): Promise<DownloadableFile | null> {
-  return db.projectFile.findFirst({
-    where: { id: fileId, ...WORKER_FILE_WHERE, project: { workerId, ...projectMatch(projectIdOrCode) } },
-    select: fileSelect,
-  });
+  return forStaff(
+    await db.projectFile.findFirst({
+      where: { id: fileId, ...WORKER_FILE_WHERE, project: { workerId, ...projectMatch(projectIdOrCode) } },
+      select: staffSelect,
+    }),
+  );
 }
 
 export type ClientFileResult =

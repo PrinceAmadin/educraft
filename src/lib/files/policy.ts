@@ -211,6 +211,19 @@ export function downloadName(parts: string[], ext: string): string {
   return ext ? `${base || "EduCraft file"}.${ext}` : base || "EduCraft file";
 }
 
+/**
+ * A stored file named after the project's title ("<long title> Chapter 3 (AI draft).docx")
+ * leads with the project code instead ("EC-00032 Chapter 3 (AI draft).docx"), so the chapter
+ * number shows in a downloads folder however long the title is. Other names are kept.
+ */
+export function codeFirstName(fileName: string, projectTitle: string | null | undefined, projectCode: string): string {
+  const title = downloadName([projectTitle?.trim() ?? ""], "");
+  if (!projectTitle?.trim() || title === "EduCraft file" || !fileName.startsWith(title)) return fileName;
+  const rest = fileName.slice(title.length).trim();
+  if (!rest || rest.startsWith(".")) return `${projectCode}${rest}`;
+  return `${projectCode} ${rest}`;
+}
+
 export function contentDisposition(fileName: string): string {
   const ascii = fileName.replace(/[^\x20-\x7e]/g, "_").replace(/"/g, "'");
   return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;

@@ -545,15 +545,14 @@ export async function getClientDocuments(projectDbId: string): Promise<ClientDoc
       releasedAt: (v.releasedAt ?? new Date(0)).toISOString(),
     }));
     const gate = deliverableGate(versions.length > 0, d.access, project);
-    // Mergeable: the release the client sees is a person's Word upload that HQ read back
-    // cleanly, i.e. exactly the approved version the merged file is rebuilt from.
+    // Mergeable: the release the client sees is a Word file (an approved AI draft or a person's
+    // upload) that HQ read back cleanly, i.e. exactly the approved version the merged file is rebuilt from.
     const top = d.versions[0];
     const blocking = (top?.readback as { blocking?: unknown[] } | null)?.blocking;
     const mergeReady =
       d.kind === "CHAPTER" &&
       d.chapter != null &&
       !!top &&
-      top.submittedByRole !== "SYSTEM" &&
       isWordFile(top.file.fileName) &&
       !!top.readbackText &&
       Array.isArray(blocking) &&

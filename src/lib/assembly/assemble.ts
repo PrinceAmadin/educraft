@@ -1446,9 +1446,9 @@ export async function packChapter(input: AssemblyInput, chapterNumber: number, s
   return { buffer: await finalizeDocx(await Packer.toBuffer(doc), formatFor(input)), report };
 }
 
-/** "<project title> Chapter 2.docx". */
-export function chapterFileName(title: string | null | undefined, code: string, chapter: number): string {
-  return downloadName([title?.trim() || code, `Chapter ${chapter}`], "docx");
+/** "EC-00032 Chapter 2.docx": the code, not the title, so the chapter number shows in a downloads folder. */
+export function chapterFileName(_title: string | null | undefined, code: string, chapter: number): string {
+  return downloadName([code, `Chapter ${chapter}`], "docx");
 }
 
 /** "<project title>.docx", safe for a download header (falls back to the project code). */
@@ -1468,9 +1468,9 @@ export async function assembleReport(
   return { buffer, fileName: workingCopy ? downloadName([input.title?.trim() || input.projectCode, "(working copy)"], "docx") : reportFileName(input.title, input.projectCode), report, source: input.source };
 }
 
-/** "<project title> Chapters 1-3.docx" (+ "(working copy)"). */
-export function chapterRangeFileName(title: string | null | undefined, code: string, from: number, to: number, workingCopy = false): string {
-  return downloadName([title?.trim() || code, `Chapters ${from}-${to}`, ...(workingCopy ? ["(working copy)"] : [])], "docx");
+/** "EC-00032 Chapters 1-3.docx" (+ "(working copy)"). */
+export function chapterRangeFileName(_title: string | null | undefined, code: string, from: number, to: number, workingCopy = false): string {
+  return downloadName([code, `Chapters ${from}-${to}`, ...(workingCopy ? ["(working copy)"] : [])], "docx");
 }
 
 /**

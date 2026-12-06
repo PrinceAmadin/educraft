@@ -505,24 +505,28 @@ function ChapterReviewPanel({
   const state = d.review!.state;
   const draft = d.versions.find((v) => v.aiDraft && v.status !== "SUPERSEDED") ?? d.versions.find((v) => v.aiDraft) ?? null;
   const upload = pending && !pending.aiDraft ? pending : null;
+  const aiChecking = Boolean(d.aiText && d.aiText.stage !== "settled");
+  // Founder, 6 Dec 2026: the AI draft itself is approved once its quality check passed; an upload is optional.
+  const draftTarget =
+    !upload && draft && draft.status === "SUBMITTED" && (state === "DRAFT_READY" || state === "UPDATE_WAITING") && !aiChecking ? draft : null;
+  const target = upload ?? draftTarget;
   const [mode, setMode] = React.useState<"none" | "confirm" | "notes" | "override">("none");
   const [note, setNote] = React.useState("");
   const [overrideReason, setOverrideReason] = React.useState("");
   const [busy, setBusy] = React.useState<string | null>(null);
   const [problems, setProblems] = React.useState<string[]>([]);
 
-  const readback = upload?.readback ?? null;
+  const readback = target?.readback ?? null;
   const blocked = Boolean(readback && (readback.blocking.length || readback.summary?.placeholders.length));
   const canNote = state !== "WRITING" && state !== "RETURNED";
   const chapter = d.chapter ?? 0;
   // Chapter gate: an upload is approved once its check passed (the founder may approve a failed one, with a reason).
-  const uploadCheck = upload?.check ?? null;
-  const uploadChecking = Boolean(upload && readback && !readback.blocking.length && (!uploadCheck || uploadCheck.status === "RUNNING"));
+  const uploadCheck = upload ? upload.check ?? null : draftTarget ? d.aiText?.check ?? null : null;
+  const uploadChecking = Boolean(target && readback && !readback.blocking.length && (!uploadCheck || uploadCheck.status === "RUNNING"));
   const checkPassed = uploadCheck?.status === "PASSED";
   const checkFailed = uploadCheck?.status === "FAILED";
   const checkUrl = `/api/admin/projects/${code}/chapters/${chapter}/check`;
   const figuresUrl = `/api/admin/projects/${code}/chapters/${chapter}/figures`;
-  const aiChecking = Boolean(d.aiText && d.aiText.stage !== "settled");
 
   async function post(label: string, url: string, body: Record<string, unknown>): Promise<Record<string, unknown> | null> {
     setBusy(label);
@@ -545,8 +549,8 @@ function ChapterReviewPanel({
   }
 
   async function approve(override?: string) {
-    if (!upload) return;
-    const data = await post("approve", `/api/admin/projects/${code}/deliverables/versions/${upload.id}`, {
+    if (!target) return;
+    const data = await post("approve", `/api/admin/projects/${code}/deliverables/versions/${target.id}`, {
       decision: "approve",
       readbackHash: readback?.hash,
       ...(override ? { overrideReason: override } : {}),
@@ -628,13 +632,13 @@ function ChapterReviewPanel({
           checkUrl={d.aiText?.stage === "checking" && !d.aiText.check ? checkUrl : null}
           checkBody={{ subject: "AI_TEXT" }}
         />
-      ) : draft && (state === "DRAFT_READY" || state === "RETURNED" || state === "WRITING") ? (
+      ) : draft && (state === "DRAFT_READY" || state === "RETURNED" || state === "WRITING" || (state === "UPDATE_WAITING" && draftTarget)) ? (
         <div className="space-y-2">
           <a href={`/api/admin/projects/${code}/files/${draft.fileId}`} className="flex items-center gap-3 text-sm text-foreground hover:underline">
             <LuDownload className="size-4 shrink-0 text-muted-foreground" aria-hidden />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{draft.fileName}</span>
-              <span className="block text-xs text-muted-foreground">AI draft · {formatDate(draft.createdAt)} · with the specialist for review</span>
+              <span className="block text-xs text-muted-foreground">AI draft · {formatDate(draft.createdAt)} · approve it as it is, or let the specialist upload a corrected version</span>
             </span>
           </a>
           {d.aiText?.check ? (
@@ -662,7 +666,7 @@ function ChapterReviewPanel({
         </div>
       ) : null}
 
-      {mode === "override" && upload ? (
+      {mode === "override" && target ? (
         <div className="space-y-2 rounded-xl bg-card p-3 shadow-soft" role="group" aria-label={`Approve ${d.title} without a passed check`}>
           <label htmlFor={`override-${d.id}`} className="meta-label">
             {CHAPTER_REVIEW_TEXT.check.overrideHint}
@@ -678,7 +682,7 @@ function ChapterReviewPanel({
             </Button>
           </div>
         </div>
-      ) : mode === "confirm" && upload ? (
+      ) : mode === "confirm" && target ? (
         <div className="space-y-3 rounded-xl bg-card p-3 shadow-soft" role="group" aria-label={`Confirm approving ${d.title}`}>
           <p className="text-sm text-foreground">{CHAPTER_REVIEW_TEXT.approveConfirm(chapter, !d.clientHidden && (d.access === "DOWNPAYMENT" || d.access === "ALWAYS"))}</p>
           <div className="flex flex-wrap gap-2">
@@ -710,13 +714,13 @@ function ChapterReviewPanel({
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-2">
-          {upload ? (
+          {target ? (
             <Button type="button" size="sm" disabled={busy !== null || blocked || !checkPassed} onClick={() => setMode("confirm")} className="min-h-10">
               <LuCircleCheck aria-hidden />
-              Approve
+              {upload ? "Approve" : "Approve the AI draft"}
             </Button>
           ) : null}
-          {upload && checkFailed && isSuperAdmin && !blocked ? (
+          {target && checkFailed && isSuperAdmin && !blocked ? (
             <Button type="button" size="sm" variant="ghost" disabled={busy !== null} onClick={() => setMode("override")} className="min-h-10">
               Approve anyway
             </Button>
@@ -726,9 +730,15 @@ function ChapterReviewPanel({
               {notesLabel}
             </Button>
           ) : null}
-          {upload && blocked ? <span className="text-xs text-muted-foreground">Approve once the problems above are fixed.</span> : null}
-          {upload && !blocked && uploadChecking ? <span className="text-xs text-muted-foreground">Approve once its quality check has passed.</span> : null}
-          {upload && !blocked && checkFailed ? <span className="text-xs text-muted-foreground">It did not pass its check: return it with the points above.</span> : null}
+          {target && blocked ? (
+            <span className="text-xs text-muted-foreground">
+              {readback?.summary?.placeholders.length
+                ? `Blanks still to fill before it can be approved: ${readback.summary.placeholders.slice(0, 4).join(", ")}${readback.summary.placeholders.length > 4 ? "…" : ""}`
+                : "Approve once the problems above are fixed."}
+            </span>
+          ) : null}
+          {target && !blocked && uploadChecking ? <span className="text-xs text-muted-foreground">Approve once its quality check has passed.</span> : null}
+          {target && !blocked && checkFailed ? <span className="text-xs text-muted-foreground">It did not pass its check: fix it with the points above, or send it to the specialist with notes.</span> : null}
         </div>
       )}
 

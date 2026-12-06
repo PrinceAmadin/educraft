@@ -9,9 +9,7 @@ import { checkUploadedFile, type UploadedFileInput } from "@/lib/files/register"
 import { buildPrivatePath } from "@/lib/files/paths";
 import { deleteStoredFile, putPrivateFile } from "@/lib/files/storage";
 import { releaseAnnouncement } from "@/lib/client-document-text";
-import { requiresGreenReviewer } from "@/lib/degree-level";
-import { deriveTrustTier, type TrustTier } from "@/lib/operations/trust-tier";
-import { trustSignalsFor } from "@/lib/services/operations/workers-ops";
+import { draftSourceHash } from "@/lib/quality/chapter-hash";
 import {
   approvalRefusals,
   builtFromIsStale,
@@ -645,13 +643,29 @@ async function releaseMessage(projectDbId: string, title: string, isFinal: boole
  * a note. Returns 409 when someone else already reviewed it.
  */
 /**
- * The assigned specialist's trust tier, for the postgraduate Green-only rule. Null when there is no
- * specialist to judge, which `approvalRefusals` treats as "not known" rather than as a pass.
+ * The chapter check that judges an AI draft: the AI text's check of the chapter's current text, and
+ * whether the draft was built from that text (a draft made before a repair or filled blanks is stale).
  */
-async function uploaderTrustTier(workerId: string | null): Promise<TrustTier | null> {
-  if (!workerId) return null;
-  const signals = (await trustSignalsFor([workerId]).catch(() => null))?.get(workerId);
-  return signals ? deriveTrustTier(signals) : null;
+async function aiDraftCheck(
+  projectDbId: string,
+  chapter: number | null,
+  sourceHash: string | null,
+): Promise<{ check: { status: "RUNNING" | "PASSED" | "FAILED" | "ERROR"; lines: string[] } | null; stale: boolean }> {
+  if (!chapter) return { check: null, stale: false };
+  const cp = await db.generationCheckpoint.findUnique({
+    where: { projectId_chapterNumber: { projectId: projectDbId, chapterNumber: chapter } },
+    select: { fullOutput: true, outputHash: true },
+  });
+  if (!cp?.fullOutput || !cp.outputHash) return { check: null, stale: false };
+  const stale = Boolean(sourceHash) && sourceHash !== draftSourceHash(cp.fullOutput);
+  const row = await db.chapterCheck.findFirst({
+    where: { projectId: projectDbId, chapterNumber: chapter, subject: "AI_TEXT", textHash: cp.outputHash },
+    orderBy: { createdAt: "desc" },
+    select: { status: true, failures: true },
+  });
+  if (!row) return { check: null, stale };
+  const failures = Array.isArray(row.failures) ? (row.failures as unknown as QualityItem[]) : [];
+  return { check: { status: row.status, lines: failureLines(failures, 8) }, stale };
 }
 
 export async function reviewVersion(input: {
@@ -677,6 +691,7 @@ export async function reviewVersion(input: {
       id: true,
       status: true,
       submittedByRole: true,
+      sourceHash: true,
       builtFrom: true,
       file: { select: { fileName: true } },
       deliverable: {
@@ -744,19 +759,16 @@ export async function reviewVersion(input: {
     );
   }
 
-  // Chapter review: releasing a chapter of a generated report is the COO's approval of the specialist's
-  // reviewed upload, and only that upload, read back cleanly, can be approved.
+  // Chapter review: releasing a chapter of a generated report is the COO's approval. The AI draft or a
+  // specialist's corrected upload can be approved, read back cleanly, once its chapter check passed.
   const underReview = await chapterReviewApplies(project.id);
   const approving = underReview && deliverable.kind === "CHAPTER";
   if (approving) {
-    const readback = isAiDraft(version) ? null : (await ensureReadback(version.id)).readback;
+    const readback = (await ensureReadback(version.id)).readback;
     const override = input.overrideReason?.trim() || null;
     if (override && !input.isSuperAdmin) throw new DeliverableError(CHAPTER_REVIEW_TEXT.check.refuse.overrideFounderOnly, 403, "OVERRIDE_FOUNDER_ONLY");
-    const check = isAiDraft(version) ? null : await uploadCheck(project.id, deliverable.chapter, version.id);
-    // Postgraduate work is approved from a Green-tier specialist only (founder: "same pipeline,
-    // stricter review"). The tier is derived from the specialist's own record, as everywhere else.
-    const needsGreen = requiresGreenReviewer(project.degreeLevel);
-    const uploaderTier = needsGreen ? await uploaderTrustTier(project.worker?.id ?? null) : undefined;
+    const ai = isAiDraft(version) ? await aiDraftCheck(project.id, deliverable.chapter, version.sourceHash) : null;
+    const check = ai ? ai.check : await uploadCheck(project.id, deliverable.chapter, version.id);
     const refusals = approvalRefusals({
       version: { status: version.status, submittedByRole: version.submittedByRole, fileName: version.file.fileName },
       projectStatus: project.status,
@@ -764,7 +776,7 @@ export async function reviewVersion(input: {
       seenHash: input.readbackHash ?? null,
       check,
       override: Boolean(override),
-      ...(needsGreen ? { level: project.degreeLevel, uploaderTier } : {}),
+      draftStale: ai?.stale ?? false,
     });
     if (refusals.length) throw new DeliverableError(refusals[0], 409, "APPROVAL_REFUSED", { refusals });
     if (override && check?.status === "FAILED") {

@@ -1,7 +1,10 @@
 /**
- * Chapter review (30 Sept 2026, founder's rule): a generated report's chapter
- * reaches a client, and the complete report, only as a file a person reviewed
- * and the COO approved.
+ * Chapter review (30 Sept 2026; simplified 6 Dec 2026, founder: "judge based on
+ * the quality gate pass for approval, corrections uploads optional"): a generated
+ * report's chapter reaches a client, and the complete report, once the COO approved
+ * it. The AI draft itself can be approved once its chapter check passed; a
+ * specialist's corrected upload is optional and, when there is one, its own check
+ * decides.
  *
  *   AI writes the chapter -> the free automated checks run on it -> it is stored
  *   as the AI draft -> the specialist reviews it and uploads their version (.docx)
@@ -16,8 +19,6 @@
  * `npm run check:chapter-review` all use these rules.
  */
 
-import { requiresGreenReviewer, type DegreeLevel } from "@/lib/degree-level";
-import { TRUST_TIER, type TrustTier } from "@/lib/operations/trust-tier";
 
 export type ReviewVersionStatus = "SUBMITTED" | "RELEASED" | "RETURNED" | "SUPERSEDED";
 
@@ -62,11 +63,11 @@ export const isAiDraft = (v: Pick<ReviewVersion, "submittedByRole">) => v.submit
 
 const time = (d: Date | string | null) => (d ? new Date(d).getTime() : 0);
 
-/** The approved version: the chapter's latest release by a person (the canonical text). */
+/** The approved version: the chapter's latest release, an approved AI draft or upload (the canonical text). */
 export function approvedVersion<V extends ReviewVersion>(versions: readonly V[]): V | null {
   let best: V | null = null;
   for (const v of versions) {
-    if (v.releaseNo == null || isAiDraft(v)) continue;
+    if (v.releaseNo == null) continue;
     if (!best || v.releaseNo > (best.releaseNo ?? 0)) best = v;
   }
   return best;
@@ -94,6 +95,9 @@ export function chapterReviewState(d: ReviewDeliverable): ChapterReviewState {
       if (human.status === "SUBMITTED") return "UPDATE_WAITING";
       if (human.status === "RETURNED") return "RETURNED";
     }
+    // An approved AI draft whose text has since changed (a repair, filled blanks): the new draft waits.
+    const draft = currentAiDraft(d.versions);
+    if (!human && draft && draft.version > approved.version && draft.status === "SUBMITTED") return "UPDATE_WAITING";
     return d.changeNote ? "CHANGES_REQUESTED" : "APPROVED";
   }
   if (human) {
@@ -206,22 +210,17 @@ export interface ApprovalFacts {
   check?: { status: "RUNNING" | "PASSED" | "FAILED" | "ERROR"; lines: string[] } | null;
   /** The founder approves a failed check anyway, with a written reason. */
   override?: boolean;
-  /**
-   * Postgraduate work (founder: "same pipeline, stricter review"): the specialist who uploaded this
-   * chapter must be at the Green trust tier. Left out where the rule does not apply.
-   */
-  level?: DegreeLevel;
-  /** The uploading specialist's trust tier, when one is known. */
-  uploaderTier?: TrustTier | null;
+  /** The AI draft is not the chapter's current text (a newer draft is being made). */
+  draftStale?: boolean;
 }
 
 /** Why the COO cannot approve this version (empty = they can). */
 export function approvalRefusals(f: ApprovalFacts): string[] {
   const t = CHAPTER_REVIEW_TEXT.refuse;
-  if (isAiDraft(f.version)) return [t.aiDraft];
   if (f.version.status !== "SUBMITTED") return [t.notWaiting];
   const out: string[] = [];
   if (f.projectStatus === "SUBMITTED" || f.projectStatus === "IN_QA_REVIEW") out.push(t.inQa);
+  if (isAiDraft(f.version) && f.draftStale) out.push(t.draftStale);
   if (!isWordFile(f.version.fileName)) out.push(t.notWord);
   else if (!f.readback) out.push(t.notRead);
   else {
@@ -237,12 +236,7 @@ export function approvalRefusals(f: ApprovalFacts): string[] {
       else if (f.check.status === "FAILED" && !f.override) out.push(c.failed(f.check.lines));
     }
   }
-  // Postgraduate work is reviewed by a Green-tier specialist only. The founder may still approve it
-  // with a written reason, the same override that carries a failed check.
-  if (f.level && requiresGreenReviewer(f.level) && !f.override) {
-    if (f.uploaderTier === undefined || f.uploaderTier === null) out.push(t.tierUnknown);
-    else if (f.uploaderTier !== "GREEN") out.push(t.notGreen(f.uploaderTier));
-  }
+  // The postgraduate Green-tier rule was dropped on 6 Dec 2026 (founder: the passed check decides).
   return out;
 }
 
@@ -267,34 +261,31 @@ export const CHAPTER_REVIEW_TEXT = {
   /** What the specialist reads under the chapter. */
   specialistLine: {
     WRITING: "The AI is still writing this chapter.",
-    DRAFT_READY: "Download the AI draft, review and correct it in Word, then upload your version (.docx).",
+    DRAFT_READY: "The AI draft is ready. The COO can approve it as it is once its quality check passed; upload a corrected version (.docx) only if it needs changes.",
     RETURNED: "The COO returned it with correction notes. Upload your corrected version (.docx).",
     AWAITING_APPROVAL: "Your version is waiting for the COO's approval.",
     APPROVED: "Approved by the COO.",
     CHANGES_REQUESTED: "The COO asked for changes to the approved chapter. Upload your corrected version (.docx).",
-    UPDATE_WAITING: "Your update is waiting for the COO's approval. The approved version stays in use until then.",
+    UPDATE_WAITING: "A newer version is waiting for the COO's approval. The approved version stays in use until then.",
   } satisfies Record<ChapterReviewState, string>,
   /** What the founder or the COO reads under the chapter. */
   staffLine: {
     WRITING: "The AI is still writing this chapter.",
-    DRAFT_READY: "The AI draft is with the specialist for review.",
+    DRAFT_READY: "The AI draft is ready. Approve it once its quality check passed; a corrected upload from the specialist is optional.",
     RETURNED: "Returned to the specialist with your notes.",
     AWAITING_APPROVAL: "The specialist's version is ready for your approval.",
     APPROVED: "Approved. This is the chapter the complete report is built from.",
     CHANGES_REQUESTED: "Approved, with your requested changes outstanding. The approved version stays in use until you approve the correction.",
-    UPDATE_WAITING: "Approved, and the specialist uploaded an update for your approval.",
+    UPDATE_WAITING: "Approved, and a newer version is waiting for your approval.",
   } satisfies Record<ChapterReviewState, string>,
   refuse: {
-    aiDraft: "This is the AI draft. The specialist reviews it and uploads their own version; that upload is what you approve.",
+    draftStale: "The chapter's text changed since this draft was made. Refresh in a moment for the new draft.",
     notWaiting: "Only an upload that is waiting for review can be approved.",
     inQa: "The complete report is with QA. Recall it, or wait for the QA decision, before approving a chapter: approving now would change the report QA is reviewing.",
     notWord: "Chapters are approved as Word files (.docx), so that the complete report can be built from them. Ask the specialist for the .docx.",
     notRead: "The file has not been read yet. Refresh in a moment.",
     placeholders: (items: readonly string[]) => `Blanks are still to be filled in: ${LIST(items.slice(0, 8))}${items.length > 8 ? ` and ${items.length - 8} more` : ""}.`,
     changed: "The file was read again since you looked at it. Refresh and check the summary before approving.",
-    tierUnknown: "Postgraduate chapters are approved from a Green-tier specialist only, and this upload's specialist is not known. Check who uploaded it.",
-    notGreen: (tier: TrustTier) =>
-      `Postgraduate chapters are approved from a Green-tier specialist only; this one is ${TRUST_TIER[tier].label}. Reassign it to a Green-tier specialist, or ask the founder to approve it with a reason.`,
   },
   approveConfirm: (chapter: number, clientSees: boolean) =>
     `Approve Chapter ${chapter}? ${clientSees ? "The client can download it straight away." : "It is not shown to the client on its own; it goes into the complete report."} The complete report is built from this file.`,
