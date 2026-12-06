@@ -1234,8 +1234,16 @@ export function formatFor(input: Pick<AssemblyInput, "section" | "documentFormat
   return formatProfileFor(input);
 }
 
+/**
+ * What comes before the chapters. "full" = every preliminary page (the complete
+ * report); "cover-title" = the cover and title page only (a merged range of
+ * chapters, founder 6 Dec 2026); "none" = straight into the first chapter.
+ */
+export type FrontPages = "full" | "cover-title" | "none";
+
 /** The whole report from loaded input; no database. */
-export function buildReportDocument(input: AssemblyInput): { doc: Document; report: AssemblyReport } {
+export function buildReportDocument(input: AssemblyInput, opts: { front?: FrontPages } = {}): { doc: Document; report: AssemblyReport } {
+  const front: FrontPages = opts.front ?? (input.includePrelims ? "full" : "none");
   const report: AssemblyReport = {
     profile: profileFor(input),
     chapters: [],
@@ -1304,7 +1312,23 @@ export function buildReportDocument(input: AssemblyInput): { doc: Document; repo
   });
 
   const sections: ISectionOptions[] = [];
-  if (input.includePrelims) {
+  if (front === "cover-title") {
+    // Same numbering as the complete report: the cover counts as i and shows nothing, the title page shows ii.
+    const degree = getDegreeFromDepartment(input.department, { faculty: input.faculty, institution: input.university, level: input.degreeLevel });
+    const matric = orPlaceholder(input.student.matric, PRELIM_TEXT.matricPlaceholder, ctx);
+    const supervisor = orPlaceholder(input.supervisor, PRELIM_TEXT.supervisorPlaceholder, ctx);
+    sections.push({
+      properties: { page: page(NumberFormat.LOWER_ROMAN, 1) },
+      footers: { default: emptyFooter() },
+      children: coverPage(input, matric),
+    });
+    sections.push({
+      properties: { type: SectionType.NEXT_PAGE, page: page(NumberFormat.LOWER_ROMAN, 2) },
+      footers: { default: pageNumberFooter() },
+      children: titlePage(input, degree, matric, supervisor),
+    });
+  }
+  if (front === "full") {
     // The template's numbering: the cover counts as i but shows nothing; the title page shows ii, the declaration iii.
     const matric = input.student.matric?.trim() || PRELIM_TEXT.matricPlaceholder;
     sections.push({
@@ -1441,8 +1465,38 @@ export async function assembleReport(
   return { buffer, fileName: workingCopy ? downloadName([input.title?.trim() || input.projectCode, "(working copy)"], "docx") : reportFileName(input.title, input.projectCode), report, source: input.source };
 }
 
+/** "<project title> Chapters 1-3.docx" (+ "(working copy)"). */
+export function chapterRangeFileName(title: string | null | undefined, code: string, from: number, to: number, workingCopy = false): string {
+  return downloadName([title?.trim() || code, `Chapters ${from}-${to}`, ...(workingCopy ? ["(working copy)"] : [])], "docx");
+}
+
+/**
+ * A continuous range of chapters as one Word file: the cover and title page, the
+ * chapters, their notes and the works they cite. Built on demand, nothing stored.
+ * Who may have which chapters is the caller's job (chapter-merge.ts); source
+ * "approved" still refuses (409) any chapter in the range without an approved upload.
+ */
+export async function assembleChapterRange(
+  projectDbId: string,
+  opts: { from: number; to: number; source: ChapterTextSource },
+): Promise<{ buffer: Buffer; fileName: string; report: AssemblyReport; source: AssemblyInput["source"] }> {
+  const only: number[] = [];
+  for (let n = opts.from; n <= opts.to; n++) only.push(n);
+  const input = await loadAssemblyInput(projectDbId, { source: opts.source, only });
+  const missing = only.filter((n) => !input.chapters.some((c) => c.number === n));
+  if (missing.length) throw new AssemblyError(`Chapter ${missing.join(", ")} is not part of this order.`, 409, "CHAPTERS_NOT_READY", { missing });
+  const { doc, report } = buildReportDocument(input, { front: "cover-title" });
+  const buffer = await finalizeDocx(await Packer.toBuffer(doc), formatFor(input));
+  return {
+    buffer,
+    fileName: chapterRangeFileName(input.title, input.projectCode, opts.from, opts.to, input.source === "working-copy"),
+    report,
+    source: input.source,
+  };
+}
+
 /** For the check script: the same document as a buffer, from fixture input. */
-export async function packReport(input: AssemblyInput): Promise<{ buffer: Buffer; report: AssemblyReport }> {
-  const { doc, report } = buildReportDocument(input);
+export async function packReport(input: AssemblyInput, opts: { front?: FrontPages } = {}): Promise<{ buffer: Buffer; report: AssemblyReport }> {
+  const { doc, report } = buildReportDocument(input, opts);
   return { buffer: await finalizeDocx(await Packer.toBuffer(doc), formatFor(input)), report };
 }

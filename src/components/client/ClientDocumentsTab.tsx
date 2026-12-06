@@ -5,6 +5,8 @@ import { getClientDocuments } from "@/lib/services/client-portal";
 import { getClientResearch } from "@/lib/services/client-research";
 import { LOCK_TEXT } from "@/lib/files/policy";
 import { cn, formatDate } from "@/lib/utils";
+import { mergeRuns } from "@/lib/chapter-merge";
+import { MergeChaptersControl } from "@/components/documents/MergeChaptersControl";
 
 /**
  * The client's chapters and documents, and the research papers once EduCraft
@@ -23,6 +25,10 @@ export async function ClientDocumentsTab({
   const [documents, research] = await Promise.all([getClientDocuments(view.id), getClientResearch(view.id)]);
   const api = `/api/client/projects/${encodeURIComponent(view.code)}`;
   const anyLockedForBalance = documents.some((d) => d.lockReason === "balance");
+  // Chapters the client can already download, joinable into one file (no approval of its own).
+  const runs = mergeRuns(
+    documents.filter((d) => d.chapter != null).map((d) => ({ number: d.chapter as number, open: d.state === "open", wordReady: d.mergeReady })),
+  );
 
   return (
     <div className="space-y-12">
@@ -33,6 +39,8 @@ export async function ClientDocumentsTab({
             Each part appears here once it has been checked and is ready for you.
           </p>
         </div>
+
+        {runs.length > 0 ? <MergeChaptersControl runs={runs} href={`${api}/documents/merged`} /> : null}
 
         {documents.length === 0 ? (
           <p className="rounded-2xl bg-zone p-4 text-sm text-muted-foreground">Nothing here yet.</p>

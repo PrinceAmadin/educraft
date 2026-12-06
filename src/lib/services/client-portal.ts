@@ -16,6 +16,7 @@ import { resyncPaystackReference } from "@/lib/services/paystack-payments";
 import { ensureDeliverables } from "@/lib/services/deliverables";
 import { deliverableGate, type LockReason } from "@/lib/files/policy";
 import { notReadyHint } from "@/lib/client-document-text";
+import { isWordFile } from "@/lib/chapter-review";
 
 /**
  * Everything a client page reads comes through here. Two rules:
@@ -488,6 +489,10 @@ export interface ClientDocument {
   earlier: ClientDocumentVersion[];
   /** For an item not released yet: when it will open, in client words. */
   notReadyHint: string;
+  /** The chapter this item is (null for the complete project, slides, papers…). */
+  chapter: number | null;
+  /** Its current release can be joined into a merged download (chapter-merge.ts). */
+  mergeReady: boolean;
 }
 
 /**
@@ -511,11 +516,21 @@ export async function getClientDocuments(projectDbId: string): Promise<ClientDoc
           key: true,
           title: true,
           kind: true,
+          chapter: true,
           access: true,
           versions: {
             where: { releaseNo: { not: null }, file: { deletedAt: null } },
             orderBy: { releaseNo: "desc" },
-            select: { releaseNo: true, releasedAt: true, fileId: true, formattedFile: { select: { id: true, deletedAt: true } } },
+            select: {
+              releaseNo: true,
+              releasedAt: true,
+              fileId: true,
+              submittedByRole: true,
+              readbackText: true,
+              readback: true,
+              file: { select: { fileName: true } },
+              formattedFile: { select: { id: true, deletedAt: true } },
+            },
           },
         },
       },
@@ -530,6 +545,19 @@ export async function getClientDocuments(projectDbId: string): Promise<ClientDoc
       releasedAt: (v.releasedAt ?? new Date(0)).toISOString(),
     }));
     const gate = deliverableGate(versions.length > 0, d.access, project);
+    // Mergeable: the release the client sees is a person's Word upload that HQ read back
+    // cleanly, i.e. exactly the approved version the merged file is rebuilt from.
+    const top = d.versions[0];
+    const blocking = (top?.readback as { blocking?: unknown[] } | null)?.blocking;
+    const mergeReady =
+      d.kind === "CHAPTER" &&
+      d.chapter != null &&
+      !!top &&
+      top.submittedByRole !== "SYSTEM" &&
+      isWordFile(top.file.fileName) &&
+      !!top.readbackText &&
+      Array.isArray(blocking) &&
+      blocking.length === 0;
     return {
       id: d.id,
       title: d.title,
@@ -539,6 +567,8 @@ export async function getClientDocuments(projectDbId: string): Promise<ClientDoc
       current: versions[0] ?? null,
       earlier: versions.slice(1),
       notReadyHint: notReadyHint(d.access, project),
+      chapter: d.kind === "CHAPTER" ? d.chapter : null,
+      mergeReady,
     };
   });
 }

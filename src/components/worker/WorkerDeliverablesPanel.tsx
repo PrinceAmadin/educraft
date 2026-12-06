@@ -13,6 +13,8 @@ import type { UploadedRef } from "@/lib/files/upload-client";
 import { humanSize } from "@/lib/files/upload-client";
 import { CHAPTER_REVIEW_TEXT, type ChapterReviewState } from "@/lib/chapter-review";
 import type { StoredReadback } from "@/lib/services/chapter-readback";
+import { mergeRuns } from "@/lib/chapter-merge";
+import { MergeChaptersControl } from "@/components/documents/MergeChaptersControl";
 import { cn, formatDate } from "@/lib/utils";
 
 export interface WorkerVersion {
@@ -97,6 +99,13 @@ export function WorkerDeliverablesPanel({
   intro?: string;
 }) {
   const reviewed = deliverables.some((d) => d.review);
+  // Approved chapters (an approved version exists, even with a newer upload waiting) can be downloaded together.
+  const hasApproved = new Set<ChapterReviewState>(["APPROVED", "CHANGES_REQUESTED", "UPDATE_WAITING"]);
+  const runs = mergeRuns(
+    deliverables
+      .filter((d) => d.kind === "CHAPTER" && d.chapter != null && d.review)
+      .map((d) => ({ number: d.chapter as number, open: hasApproved.has(d.review!.state), wordReady: true })),
+  );
   return (
     <div className="space-y-8">
       <p className="text-sm text-muted-foreground">
@@ -106,6 +115,9 @@ export function WorkerDeliverablesPanel({
           ? "Each chapter arrives here as an AI draft. Download it, review and correct it in Word, and upload your version (.docx). The COO approves it or returns it with correction notes. The complete report is built from the approved chapters."
           : "Upload each chapter as it is ready. EduCraft reviews it and releases it to the client, or sends it back with a note. The complete document goes to the quality check."}
       </p>
+      {runs.length > 0 ? (
+        <MergeChaptersControl runs={runs} href={`/api/worker/projects/${encodeURIComponent(projectCode)}/documents/merged`} variant="specialist" />
+      ) : null}
       <ul className="divide-y divide-border/80">
         {deliverables.map((d) => (
           <li key={d.id} className="py-5 first:pt-0">

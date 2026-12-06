@@ -11,13 +11,22 @@
 import { NextResponse } from "next/server";
 import { contentDisposition } from "@/lib/files/policy";
 import type { ChapterTextSource } from "@/lib/services/chapter-texts";
-import { assembleReport, AssemblyError } from "./assemble";
+import { assembleChapterRange, assembleReport, AssemblyError } from "./assemble";
 
 export const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 export async function reportDownload(projectDbId: string, opts: { source?: ChapterTextSource } = {}): Promise<NextResponse> {
+  return docxResponse(() => assembleReport(projectDbId, opts));
+}
+
+/** A merged range of chapters (cover + title page + the chapters), same headers and errors. */
+export async function chapterRangeDownload(projectDbId: string, opts: { from: number; to: number; source: ChapterTextSource }): Promise<NextResponse> {
+  return docxResponse(() => assembleChapterRange(projectDbId, opts));
+}
+
+async function docxResponse(build: () => ReturnType<typeof assembleReport>): Promise<NextResponse> {
   try {
-    const { buffer, fileName, report, source } = await assembleReport(projectDbId, opts);
+    const { buffer, fileName, report, source } = await build();
     const placeholders = report.chapters.reduce((n, c) => n + c.placeholders.length, 0) + report.prelimPlaceholders.length;
     return new NextResponse(new Uint8Array(buffer), {
       headers: {

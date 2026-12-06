@@ -20,6 +20,7 @@
     "migrate:ambassador-panel": "dotenv -e .env.local -- tsx scripts/migrate-ambassador-panel.ts",
     "migrate:ids": "dotenv -e .env.local -- tsx scripts/migrate-id-formats.ts",
     "check:client-copy": "tsx scripts/check-client-copy.ts",
+    "check:merge": "tsx scripts/check-merge.ts",
     "check:client-access": "tsx scripts/check-client-access.ts",
     "check:rbac": "tsx scripts/check-rbac.ts",
     "check:finance": "tsx scripts/check-finance-math.ts",

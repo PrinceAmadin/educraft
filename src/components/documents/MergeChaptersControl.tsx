@@ -1,0 +1,109 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { LuDownload } from "react-icons/lu";
+import { Select } from "@/components/ui/select";
+import { MERGE_TEXT } from "@/lib/chapter-merge";
+import { cn } from "@/lib/utils";
+
+/**
+ * "Download chapters together": pick From and To inside one run of consecutive
+ * chapters and download them as one Word file (cover + title page + the chapters).
+ * The route re-checks everything; this only offers ranges that should work.
+ * `href` is the merged route without a query (…/documents/merged).
+ */
+export function MergeChaptersControl({
+  runs,
+  href,
+  variant = "client",
+}: {
+  /** Consecutive chapters that can be merged, each run at least two long (mergeRuns). */
+  runs: number[][];
+  href: string;
+  variant?: "client" | "admin" | "specialist";
+}) {
+  const runOf = useMemo(() => {
+    const m = new Map<number, number[]>();
+    for (const r of runs) for (const n of r) m.set(n, r);
+    return m;
+  }, [runs]);
+  const firstRun = runs[0] ?? [];
+  const [from, setFrom] = useState<number>(firstRun[0] ?? 1);
+  const [to, setTo] = useState<number>(firstRun[firstRun.length - 1] ?? 2);
+  const [workingCopy, setWorkingCopy] = useState(false);
+
+  if (runs.length === 0) return null;
+
+  const fromChoices = runs.flatMap((r) => r.slice(0, -1));
+  const toChoices = (runOf.get(from) ?? []).filter((n) => n > from);
+  const validTo = toChoices.includes(to) ? to : toChoices[toChoices.length - 1];
+  const query = new URLSearchParams({ from: String(from), to: String(validTo) });
+  if (variant === "admin" && workingCopy) query.set("source", "canonical");
+
+  return (
+    <div className="space-y-3 rounded-2xl bg-zone p-4">
+      <div>
+        <p className="text-sm font-semibold text-foreground">{MERGE_TEXT.heading}</p>
+        <p className="mt-0.5 text-[13px] text-muted-foreground">{variant === "client" ? MERGE_TEXT.intro : MERGE_TEXT.adminIntro}</p>
+      </div>
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="min-w-[8.5rem] flex-1 space-y-1 sm:flex-none">
+          <span className="meta-label">{MERGE_TEXT.from}</span>
+          <Select
+            value={from}
+            onChange={(e) => {
+              const f = Number(e.target.value);
+              setFrom(f);
+              const run = runOf.get(f) ?? [];
+              if (!(run.includes(to) && to > f)) setTo(run[run.length - 1]);
+            }}
+          >
+            {fromChoices.map((n) => (
+              <option key={n} value={n}>
+                {MERGE_TEXT.chapter(n)}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <label className="min-w-[8.5rem] flex-1 space-y-1 sm:flex-none">
+          <span className="meta-label">{MERGE_TEXT.to}</span>
+          <Select value={validTo} onChange={(e) => setTo(Number(e.target.value))}>
+            {toChoices.map((n) => (
+              <option key={n} value={n}>
+                {MERGE_TEXT.chapter(n)}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <a
+          href={`${href}?${query.toString()}`}
+          className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover sm:w-auto"
+        >
+          <LuDownload className="size-4" aria-hidden />
+          {MERGE_TEXT.button(from, validTo)}
+        </a>
+      </div>
+      {variant === "admin" ? (
+        <div className="space-y-1">
+          <div className="inline-flex rounded-lg bg-card p-1 shadow-soft" role="group">
+            {[false, true].map((wc) => (
+              <button
+                key={String(wc)}
+                type="button"
+                aria-pressed={workingCopy === wc}
+                onClick={() => setWorkingCopy(wc)}
+                className={cn(
+                  "min-h-10 rounded-md px-3 text-[13px] font-medium transition-colors",
+                  workingCopy === wc ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {wc ? MERGE_TEXT.workingCopy : MERGE_TEXT.approvedOnly}
+              </button>
+            ))}
+          </div>
+          {workingCopy ? <p className="text-xs text-muted-foreground">{MERGE_TEXT.workingCopyHint}</p> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}

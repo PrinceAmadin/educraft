@@ -23,6 +23,9 @@ const TARGETS = [
   "src/lib/receipts.ts",
   "src/lib/deliverables.ts",
   "src/lib/client-document-text.ts",
+  // Merged chapter downloads: the picker and its wording are on the client's Documents tab.
+  "src/lib/chapter-merge.ts",
+  "src/components/documents/MergeChaptersControl.tsx",
   "src/lib/client-research-message.ts",
   "src/lib/services/client-research.ts",
   // The publication order's own wording: what a paper is, what it costs and
