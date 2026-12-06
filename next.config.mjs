@@ -43,6 +43,7 @@ const nextConfig = {
     outputFileTracingIncludes: {
       // The figures are lettered in Tinos (assets/fonts), read from disk when a diagram is drawn.
       "/api/admin/projects/[id]/chapters/[n]/figures": ["./assets/fonts/**/*"],
+      "/api/internal/chapter-figures/run": ["./assets/fonts/**/*"],
       // The publication arm: starting a paper reads the template in prompts/publication.
       "/api/admin/projects/[id]/papers": ["./prompts/publication/**/*"],
       "/api/admin/projects/[id]/quality/run": ["./prompts/**/*"],

@@ -178,6 +178,22 @@ export async function loadDiagramMedia(texts: readonly string[]): Promise<Map<st
   return media;
 }
 
+const figuresSecret = () => {
+  const s = process.env.AUTH_SECRET;
+  if (!s) throw new Error("AUTH_SECRET is not set");
+  return s;
+};
+/** Signs a server-side "Draw the figures" request (the internal route; no session). */
+export const signChapterFiguresToken = (projectDbId: string, chapter: number) =>
+  crypto.createHmac("sha256", figuresSecret()).update(`chapter-figures:${projectDbId}:${chapter}`).digest("hex");
+
+export function verifyChapterFiguresToken(projectDbId: string, chapter: number, token: string | null): boolean {
+  if (!token) return false;
+  const a = Buffer.from(signChapterFiguresToken(projectDbId, chapter));
+  const b = Buffer.from(token);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 export class ChapterFiguresError extends Error {
   constructor(message: string, readonly status = 409) {
     super(message);

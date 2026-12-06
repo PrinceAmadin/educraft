@@ -300,7 +300,17 @@ export async function makePauseInternal(projectDbId: string, pauseId: string): P
       const moved = await tx.pipelinePause.updateMany({ where: { id: pause.id, status: "OPEN", suppliedByEduCraft: false }, data: { suppliedByEduCraft: true, clockPausedAt: null, pausedDays: 0 } });
       if (moved.count === 0) return false;
       // The date goes back to where it was: the client waited on us, not the other way round.
-      if (pause.clockPausedAt) await tx.project.updateMany({ where: { id: projectDbId, deadlinePausedAt: pause.clockPausedAt }, data: { deadlinePausedAt: null } });
+      // The project's stamp is written a moment after the pause's (never the same millisecond), so it is
+      // cleared by what still holds the clock, not by an equal timestamp: nothing else may be stopping it.
+      if (pause.clockPausedAt) {
+        const others = await tx.pipelinePause.count({ where: { projectId: projectDbId, id: { not: pause.id }, status: { in: ["OPEN", "SUBMITTED"] }, clockPausedAt: { not: null } } });
+        if (others === 0) {
+          await tx.project.updateMany({
+            where: { id: projectDbId, deadlinePausedAt: { not: null }, status: { notIn: ["AWAITING_CLIENT_INPUT", "ON_HOLD", "DISPUTED"] } },
+            data: { deadlinePausedAt: null },
+          });
+        }
+      }
       await tx.projectUpdate.updateMany({ where: { projectId: projectDbId, dedupeKey: { startsWith: `data-request:${pause.id}:` } }, data: { hiddenAt: new Date() } }).catch(() => undefined);
       await tx.projectUpdate.updateMany({ where: { projectId: projectDbId, dedupeKey: { startsWith: `data-more:${pause.id}:` } }, data: { hiddenAt: new Date() } }).catch(() => undefined);
       await recordUpdate(tx, {
