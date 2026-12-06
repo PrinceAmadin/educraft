@@ -521,6 +521,7 @@ function ChapterReviewPanel({
   const checkPassed = uploadCheck?.status === "PASSED";
   const checkFailed = uploadCheck?.status === "FAILED";
   const checkUrl = `/api/admin/projects/${code}/chapters/${chapter}/check`;
+  const figuresUrl = `/api/admin/projects/${code}/chapters/${chapter}/figures`;
   const aiChecking = Boolean(d.aiText && d.aiText.stage !== "settled");
 
   async function post(label: string, url: string, body: Record<string, unknown>): Promise<Record<string, unknown> | null> {
@@ -644,6 +645,8 @@ function ChapterReviewPanel({
               audience="staff"
               checkUrl={checkUrl}
               checkBody={{ subject: "AI_TEXT" }}
+              figuresUrl={figuresUrl}
+              figuresToDraw={d.aiText.figuresToDraw}
             />
           ) : aiChecking ? (
             <ChapterCheckResult check={null} checking label="This draft was made before the chapter check; a checked draft replaces it" audience="staff" />

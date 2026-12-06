@@ -70,6 +70,9 @@ export const PAUSE_STATUS_TEXT: Record<PauseDisplayStatus, (clientFiles: number)
       : `The client sent ${n} file${n === 1 ? "" : "s"}. Check them, add yours if needed, then mark them verified.`,
 };
 
+/** An open pause EduCraft supplies itself: nobody outside is waited on. */
+export const PAUSE_INTERNAL_WAITING = "EduCraft supplies this data: add the files, answer the questions and send it on, then verify it. The client is not asked.";
+
 /** The fields of a PipelinePause the dashboard reads (plus its file counts). */
 export interface PauseSnapshot {
   id: string;
@@ -85,6 +88,8 @@ export interface PauseSnapshot {
   resumedAt: Date | null;
   cancelledAt: Date | null;
   updatedAt: Date;
+  /** EduCraft supplies this data (the client is never asked). */
+  internal?: boolean;
 }
 
 export function isPauseActive(p: Pick<PauseSnapshot, "status">): boolean {
@@ -126,7 +131,7 @@ export function pauseView(p: PauseSnapshot): PauseView {
     message: text?.message(p.dataFrom) ?? `Chapter ${p.afterChapter + 1} needs the project's data.`,
     uploadRequired: text?.uploadRequired ?? [],
     status,
-    statusLine: PAUSE_STATUS_TEXT[status](p.clientFiles),
+    statusLine: p.internal && status === "waiting_for_client" ? PAUSE_INTERNAL_WAITING : PAUSE_STATUS_TEXT[status](p.clientFiles),
     dataFrom: p.dataFrom,
     round: p.round,
     clientFiles: p.clientFiles,

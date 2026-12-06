@@ -37,7 +37,12 @@ const nextConfig = {
   experimental: {
     // Webpack compiles in its own worker (lower peak memory); see `webpack` above.
     webpackBuildWorker: true,
+    // Diagrams HQ draws (src/lib/diagrams): resvg is a native module and Graphviz a 1.2 MB WebAssembly
+    // build, so both are loaded from node_modules at run time rather than bundled by webpack.
+    serverComponentsExternalPackages: ["@resvg/resvg-js", "@viz-js/viz"],
     outputFileTracingIncludes: {
+      // The figures are lettered in Tinos (assets/fonts), read from disk when a diagram is drawn.
+      "/api/admin/projects/[id]/chapters/[n]/figures": ["./assets/fonts/**/*"],
       // The publication arm: starting a paper reads the template in prompts/publication.
       "/api/admin/projects/[id]/papers": ["./prompts/publication/**/*"],
       "/api/admin/projects/[id]/quality/run": ["./prompts/**/*"],
@@ -51,7 +56,7 @@ const nextConfig = {
       "/api/admin/projects/[id]/chapters/[n]/check": ["./prompts/**/*"],
       "/api/admin/projects/[id]/deliverables/[deliverableId]/upload": ["./prompts/**/*"],
       // D9: the orchestrator's tick starts chapters and drafts data requests; the internal gate; Start's rehearsal; Continue.
-      "/api/internal/orchestrator/tick": ["./prompts/**/*"],
+      "/api/internal/orchestrator/tick": ["./prompts/**/*", "./assets/fonts/**/*"],
       "/api/internal/quality/run": ["./prompts/**/*"],
       "/api/admin/projects/[id]/generation/start": ["./prompts/**/*"],
       "/api/admin/projects/[id]/generation/continue": ["./prompts/**/*"],

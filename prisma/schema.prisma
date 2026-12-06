@@ -538,6 +538,9 @@ model Project {
   clientDeadline     DateTime?
   internalDeadline   DateTime?
   deadlinePausedAt   DateTime?
+  /// Who supplies the data a report pauses for (6 Dec 2026): true = EduCraft (e.g. we build the
+  /// system), false = the client, null = the default for the approved mode (Mode 3 builds: EduCraft).
+  dataByEduCraft     Boolean?
   deadlinePausedDays Int       @default(0)
   /// The date the CLIENT is shown ("expected delivery"). Starts as the client's
   /// deadline (or the service estimate), moves with paused days, and admins can
@@ -3213,43 +3216,46 @@ enum DataPauseKind {
 /// D3c/D4: one pause point of one project, with the data request Claude drafted for it (saved, so it
 /// survives a closed page), what the client sent, and the specialist's verification.
 model PipelinePause {
-  id              String          @id @default(cuid())
-  projectId       String
-  project         Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  afterChapter    Int
-  kind            DataPauseKind
-  mode            Int
-  status          DataPauseStatus @default(OPEN)
-  formStatus      DataFormStatus  @default(GENERATING)
-  formTitle       String?
+  id                 String          @id @default(cuid())
+  projectId          String
+  project            Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  afterChapter       Int
+  kind               DataPauseKind
+  mode               Int
+  status             DataPauseStatus @default(OPEN)
+  formStatus         DataFormStatus  @default(GENERATING)
+  formTitle          String?
   /// The project-specific instruction the client sees on the banner.
-  formDescription String?         @db.Text
+  formDescription    String?         @db.Text
   /// { files: [...], fields: [...], checklist: [...] } (dynamic-data-form.ts)
-  formSpec        Json?
-  formError       String?
-  formGeneratedAt DateTime?
+  formSpec           Json?
+  formError          String?
+  formGeneratedAt    DateTime?
   /// { <field key>: value }
-  answers         Json?
-  submittedAt     DateTime?
-  submittedById   String?
+  answers            Json?
+  submittedAt        DateTime?
+  submittedById      String?
   /// When the specialist verified the data (status RESUMED), and who.
-  resumedAt       DateTime?
-  resumedById     String?
-  cancelledAt     DateTime?
-  openedById      String?
+  resumedAt          DateTime?
+  resumedById        String?
+  cancelledAt        DateTime?
+  openedById         String?
   /// D4: when the client's delivery date froze (the request became visible to them).
-  clockPausedAt   DateTime?
+  clockPausedAt      DateTime?
   /// D4: days added back onto the delivery date when the pause ended (verified or cancelled).
-  pausedDays      Int?
+  pausedDays         Int?
   /// D4: the specialist's note when asking the client for more files (shown on the client's banner).
-  workerNote      String?         @db.Text
+  workerNote         String?         @db.Text
   /// D4: 1 for the first request, +1 each time the specialist asks for more.
-  round           Int             @default(1)
+  round              Int             @default(1)
   /// D4: the PDFs and images the specialist ticked for the chapters (Word/Excel/CSV always go, as text).
-  chapterFileIds  String[]        @default([])
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
-  files           ProjectFile[]
+  chapterFileIds     String[]        @default([])
+  /// EduCraft supplies this data itself (6 Dec 2026): the client is never asked, never sees it, and
+  /// their delivery date does not pause; the specialist or the COO adds the files and verifies.
+  suppliedByEduCraft Boolean         @default(false)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  files              ProjectFile[]
 
   @@unique([projectId, afterChapter])
   @@index([status])

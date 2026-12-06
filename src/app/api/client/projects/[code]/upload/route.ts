@@ -20,7 +20,7 @@ export async function POST(req: NextRequest, { params }: { params: { code: strin
 
   // The one pause a client may upload to: this project's own, waiting for them, with its request ready.
   const openPause = await db.pipelinePause.findFirst({
-    where: { projectId: project.id, status: "OPEN", formStatus: "READY" },
+    where: { projectId: project.id, status: "OPEN", formStatus: "READY", suppliedByEduCraft: false },
     select: { id: true },
   });
 

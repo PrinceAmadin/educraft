@@ -218,7 +218,7 @@ export const LOADER_TEXT = {
     `Note: this project's samples are not human participants. Do not generate respondent demographics, ethics approval for human subjects, or a consent section. The study involves ${samples} samples.`,
   /** C3 — figure placeholders. */
   figurePlaceholder:
-    "Where a figure is needed, write a placeholder caption in this exact format: [FIGURE PLACEHOLDER: description of figure needed]. The worker will source and insert the actual image.",
+    "Where a figure is needed, write a placeholder on its own line in this exact format: [FIGURE PLACEHOLDER: description of figure needed], with its caption on the next line. EduCraft draws structural diagrams itself from that description and the text around it (flowcharts, data flow and context diagrams, entity-relationship diagrams, use case, class, activity and state diagrams, system architecture and block diagrams, conceptual frameworks), so for these name the diagram type and every element it shows: each process, entity, actor, data store, attribute, decision, step and labelled flow, in the words the text uses. Screenshots, photographs and charts of results are inserted by the specialist: describe exactly what they must show.",
   /** Table B defaults. */
   notProvided: "Not provided",
   noPartners: "None (individual project)",

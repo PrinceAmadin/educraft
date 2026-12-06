@@ -255,6 +255,8 @@ export interface AiTextView {
   stage: "checking" | "repairing" | "rewriting" | "settled";
   rewritesUsed: number;
   check: CheckView | null;
+  /** Staff view: structural figures in the AI text still placeholders, which HQ can draw. */
+  figuresToDraw?: number;
 }
 
 /** The facts the orchestrator, the draft and the cards read, for one chapter's AI text. */

@@ -343,6 +343,9 @@ export async function loadAssemblyInput(
       select: { acknowledgement: true, abstract: true, abbreviations: true, needsReview: true },
     }),
   ]);
+  // Diagrams HQ drew itself ([IMAGE: diagram/<id>.png | …] lines in the AI text): chapter-figures.ts.
+  const drawn = await import("@/lib/services/chapter-figures").then((m) => m.loadDiagramMedia(texts.chapters.map((c) => c.text)));
+  const media: NonNullable<AssemblyInput["media"]> = new Map([...(texts.media ?? new Map()), ...drawn]);
   const contact = readSubmittedContact(project.additionalData);
   const university =
     contact?.universityId && contact.universityId.length > 0
@@ -380,7 +383,7 @@ export async function loadAssemblyInput(
     citationPlacement: effectivePlacement(settings?.referencingStyle, settings?.mode, section, settings?.citationPlacement),
     thematicTitles: settings?.thematicTitles ?? { chapter3: null, chapter4: null },
     chapters: texts.chapters.map((c) => ({ number: c.number, text: c.text })),
-    media: texts.media,
+    media,
     builtFrom: texts.builtFrom,
     source: texts.source,
     references,

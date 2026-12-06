@@ -11,7 +11,9 @@ import {
   reopenDataPause,
   requestMoreFiles,
   saveAnswers,
+  setDataSupplier,
   supplyOnClientsBehalf,
+  dataSupplierOf,
   verifyDataPause,
 } from "@/lib/services/data-pause";
 import { dataPauseErrorResponse } from "@/lib/services/data-pause-errors";
@@ -28,7 +30,9 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   const guard = await opsGuard(["COO"]);
   if (!guard.ok) return guard.response;
   try {
-    return NextResponse.json({ pauses: await getAdminPauses(params.id) }, { headers: { "Cache-Control": "no-store" } });
+    const project = await db.project.findFirst({ where: { OR: [{ id: params.id }, { projectId: params.id }] }, select: { id: true } });
+    if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
+    return NextResponse.json({ pauses: await getAdminPauses(project.id), dataByEduCraft: await dataSupplierOf(project.id) }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return dataPauseErrorResponse("GET /api/admin/projects/[id]/data-pause", error);
   }
@@ -64,12 +68,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       await reopenDataPause(b.pauseId);
     } else if (b.action === "add_files") await addSpecialistFiles(actor, project.id, b.pauseId, b.files);
     else if (b.action === "save_answers") await saveAnswers(project.id, b.pauseId, b.answers);
+    else if (b.action === "set_supplier") await setDataSupplier(project.id, b.byEduCraft);
     else if (b.action === "supply") await supplyOnClientsBehalf(actor, project.id, b.pauseId, b.answers);
     else if (b.action === "verify") await verifyDataPause(actor, project.id, b.pauseId, b.chapterFileIds, b.values);
     else await requestMoreFiles(project.id, b.pauseId, b.note || null);
     // D9: a verified, cancelled, reopened or redrafted request is what the report's run was waiting for.
     if (b.action === "verify" || b.action === "cancel" || b.action === "reopen" || b.action === "open" || b.action === "regenerate_form") await nudge(project.id);
-    return NextResponse.json({ pauses: await getAdminPauses(project.id) }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ pauses: await getAdminPauses(project.id), dataByEduCraft: await dataSupplierOf(project.id) }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return dataPauseErrorResponse("POST /api/admin/projects/[id]/data-pause", error);
   }

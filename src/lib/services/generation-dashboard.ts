@@ -45,6 +45,7 @@ export async function listPauseSnapshots(projectId: string): Promise<PauseSnapsh
       resumedAt: true,
       cancelledAt: true,
       updatedAt: true,
+      suppliedByEduCraft: true,
       files: { where: { deletedAt: null }, select: { uploaderRole: true } },
     },
   });
@@ -64,6 +65,7 @@ export async function listPauseSnapshots(projectId: string): Promise<PauseSnapsh
       resumedAt: r.resumedAt,
       cancelledAt: r.cancelledAt,
       updatedAt: r.updatedAt,
+      internal: r.suppliedByEduCraft,
     };
   });
 }

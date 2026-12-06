@@ -48,7 +48,8 @@ export function clientPauseState(pauses: { status: string }[]): DataPauseState {
 
 /** The Prisma select for it: the client never sees a request still being drafted. */
 export const CLIENT_PAUSE_SELECT = {
-  where: { status: { in: ["OPEN" as const, "SUBMITTED" as const] }, formStatus: "READY" as const },
+  // A pause EduCraft supplies itself is never the client's concern.
+  where: { status: { in: ["OPEN" as const, "SUBMITTED" as const] }, formStatus: "READY" as const, suppliedByEduCraft: false },
   select: { status: true },
   orderBy: { afterChapter: "asc" as const },
   take: 1,

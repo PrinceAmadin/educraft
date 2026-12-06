@@ -36,6 +36,8 @@ export interface ParsedChapter {
 
 const HEADING_MARKER = /^\s*\[(H[123])\]\s*(.*)$/;
 const CHAPTER_LINE = /^CHAPTER\s+(?:ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN|\d+)\b/i;
+/** "Figure 3.2: shows …" / "Table 3.1. presents …": a sentence written like a caption. */
+const REFERRING_CAPTION = /^\**\s*((?:Figure|Fig\.|Table)\s+\d+(?:\.\d+)?)\s*[:.\-–—]?\s*(shows|presents|illustrates|depicts|gives|summari[sz]es|displays|outlines|lists|captures|maps|traces|describes|reports)\b(.*)$/;
 const TABLE_CAPTION = /^\**\s*Table\s+(\d+(?:\.\d+)?)\s*[:.\-–—]?\s*(.*?)\s*\**$/i;
 const FIGURE_CAPTION = /^\**\s*Fig(?:ure|\.)?\s+(\d+(?:\.\d+)?)\s*[:.\-–—]?\s*(.*?)\s*\**$/i;
 const SOURCE_LINE = /^\(?\**\s*Sources?\s*:\s*(.+?)\**\)?\s*$/i;
@@ -104,7 +106,12 @@ export function parsePipeTable(lines: string[]): { header: string[]; rows: strin
 export function detectEquationLine(line: string): { text: string; number: string | null } | null {
   const t = line.trim().replace(/^\$+|\$+$/g, "").trim();
   const bracketed = /^\[\s*Equation\s+(\d+\.\d+)\s*:\s*(.+?)\s*\]$/i.exec(t);
-  if (bracketed) return { text: bracketed[2], number: bracketed[1] };
+  if (bracketed) return { text: wordedMathToSymbols(bracketed[2]), number: bracketed[1] };
+  // "| y = a + bx | 3.4" (EC-00032, 6 Dec 2026): the formatting rules call for a two-column equation
+  // table, and the model wrote that table as one pipe row. A relation sign in the first cell and an
+  // equation number in the last is an equation, however wordy, and never a one-row table.
+  const piped = PIPED_EQUATION.exec(t);
+  if (piped && /[=≈≤≥]/.test(piped[1])) return { text: wordedMathToSymbols(piped[1].trim()).replace(/[.,]\s*$/, ""), number: piped[2] };
   if (t.length > 220 || !/[=≈≤≥]/.test(t)) return null;
   if (/^(where|in which|here|thus|therefore|hence|such that|and|with)\b/i.test(t)) return null;
   if (/[.!?]\s+[A-Z]/.test(t)) return null;
@@ -118,6 +125,37 @@ export function detectEquationLine(line: string): { text: string; number: string
   return { text: text.replace(/[.,]\s*$/, ""), number };
 }
 
+/** One pipe row holding an equation and its number: "| eq | 3.4", "eq | (3.4) |". */
+const PIPED_EQUATION = /^\|?\s*(.+?)\s*\|\s*\(?\s*(\d+\.\d+)\s*\)?\s*\|?$/;
+
+/** A piped equation numbered in this chapter (3.4 in Chapter 3). */
+function pipedEquationHere(line: string, chapter: number | null): boolean {
+  const m = PIPED_EQUATION.exec(line.trim());
+  if (!m || !/[=≈≤≥]/.test(m[1]) || /^:?-{3,}/.test(m[1].trim())) return false;
+  return chapter === null || Number(m[2].split(".")[0]) === chapter;
+}
+
+/**
+ * Maths the model wrote in words, as symbols the equation builder sets properly:
+ * "sum from i=1 to n of x_i" -> "∑_{i=1}^{n} x_i", "sum over S of" -> "∑_{S}",
+ * "S subset of N" -> "S ⊆ N", "A union B" -> "A ∪ B", "product from" -> "∏".
+ */
+export function wordedMathToSymbols(eq: string): string {
+  return eq
+    .replace(/\s+subset\s+of\s+/gi, " ⊆ ")
+    .replace(/\s+union\s+/gi, " ∪ ")
+    .replace(/\s+intersection\s+/gi, " ∩ ")
+    .replace(/\s+element\s+of\s+/gi, " ∈ ")
+    .replace(/\\{/g, "∖{")
+    .replace(/\b(sum|product)\s+from\s+(\S+?)\s+to\s+(\S+?)\s+of\b/gi, (_m, op: string, lo: string, hi: string) => `${/^p/i.test(op) ? "∏" : "∑"}_{${lo}}^{${hi}}`)
+    .replace(/\b(sum|product)\s+over\s+(.+?)\s+of\b/gi, (_m, op: string, set: string) => `${/^p/i.test(op) ? "∏" : "∑"}_{${set.trim()}}`)
+    .replace(/\s*>=\s*/g, " ≥ ")
+    .replace(/\s*<=\s*/g, " ≤ ")
+    .replace(/\s*!=\s*/g, " ≠ ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 /** Tagged blocks that can span lines, lifted out before the line-by-line pass. */
 function liftTaggedBlocks(text: string, blocks: Block[], warnings: string[]): string {
   return text.replace(/\[(EQ|TABLE|FIG)\]([\s\S]*?)\[\/\1\]/gi, (_m, tag: string, bodyRaw: string) => {
@@ -128,7 +166,7 @@ function liftTaggedBlocks(text: string, blocks: Block[], warnings: string[]): st
       const eq = cut === -1 ? body : body.slice(0, cut).trim();
       const num = cut === -1 ? null : body.slice(cut + 1).trim().replace(/^\(|\)$/g, "");
       const split = splitEquationNumber(eq);
-      block = { kind: "equation", text: split.text, modelNumber: /^\d+\.\d+$/.test(num ?? "") ? num : split.number };
+      block = { kind: "equation", text: wordedMathToSymbols(split.text), modelNumber: /^\d+\.\d+$/.test(num ?? "") ? num : split.number };
     } else if (tag.toUpperCase() === "TABLE") {
       const lines = body.split("\n").map((l) => l.trim()).filter(Boolean);
       let caption: string | null = null;
@@ -296,10 +334,19 @@ export function parseChapter(raw: string, chapter: number | null = null): Parsed
       continue;
     }
 
+    // "| eq | 3.4": an equation the model set as a one-row table (see detectEquationLine). Only when
+    // the number is this chapter's and the line is not inside a table, so a data row survives.
+    if (pipedEquationHere(trimmed, chapter) && !(para.length === 0 && lastBlock()?.kind === "table" && isPipeRow(lines[i - 1]?.trim() ?? ""))) {
+      flush();
+      const eq = detectEquationLine(trimmed)!;
+      blocks.push({ kind: "equation", text: eq.text, modelNumber: eq.number });
+      continue;
+    }
+
     if (isPipeRow(trimmed)) {
       flush();
       const rows: string[] = [trimmed];
-      while (i + 1 < lines.length && isPipeRow(lines[i + 1].trim())) rows.push(lines[++i].trim());
+      while (i + 1 < lines.length && isPipeRow(lines[i + 1].trim()) && !pipedEquationHere(lines[i + 1].trim(), chapter)) rows.push(lines[++i].trim());
       if (rows.length < 2 && !pendingTableCaption) {
         para.push(trimmed);
         continue;
@@ -319,6 +366,15 @@ export function parseChapter(raw: string, chapter: number | null = null): Parsed
       }
       blocks.push({ kind: "table", caption: pendingTableCaption, header: table.header, rows: table.rows, source });
       pendingTableCaption = null;
+      continue;
+    }
+
+    // "Figure 3.2: shows the context diagram." is a sentence that points at the figure, not its caption
+    // (EC-00032: taken as the caption, the real one under it was lost and FG5 failed).
+    const pointer = REFERRING_CAPTION.exec(trimmed);
+    if (pointer) {
+      flush();
+      blocks.push({ kind: "paragraph", text: `${pointer[1]} ${pointer[2]}${pointer[3]}`.replace(/\s+/g, " ").trim() });
       continue;
     }
 

@@ -40,6 +40,7 @@ import { openDataPause } from "@/lib/services/data-pause";
 import { runSecondaryDataFetch, SecondaryDataError, summarizeSecondaryDataFailure } from "@/lib/services/secondary-data";
 import { maxRewritesSetting, requestChapterCheck } from "@/lib/services/chapter-gate";
 import { ChapterRepairError, maxRepairsSetting, repairChapterText } from "@/lib/services/chapter-repair";
+import { drawFiguresBeforeCheck } from "@/lib/services/chapter-figures";
 import { gateFactFrom } from "@/lib/quality/chapter-gate";
 import { isAiDraft } from "@/lib/chapter-review";
 import { ModeNotApprovedError } from "@/lib/services/mode-errors";
@@ -664,7 +665,12 @@ async function perform(ctx: Ctx, action: Action): Promise<Outcome> {
     case "CHECK_CHAPTER":
     case "CHECKING_CHAPTER": {
       // Chapter gate: the check runs in its own invocation; it wakes the run when it ends.
-      if (action.kind === "CHECK_CHAPTER") await requestChapterCheck(project.id, action.chapter, "AI_TEXT");
+      if (action.kind === "CHECK_CHAPTER") {
+        // HQ draws the chapter's structural figures (flowcharts, DFDs, ER diagrams …) before its first
+        // check, once per text, so the check and the AI draft see the drawn chapter (chapter-figures.ts).
+        await drawFiguresBeforeCheck(project.id, action.chapter);
+        await requestChapterCheck(project.id, action.chapter, "AI_TEXT");
+      }
       const reason = gateReason("CHECKING", action.chapter);
       if ((run.status === "GENERATING" || run.status === "QUEUED") && run.reason !== reason) await update(run.id, { reason, reasonDetail: null });
       return { again: false };

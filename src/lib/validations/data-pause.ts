@@ -38,4 +38,6 @@ export const pauseActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("cancel"), pauseId }),
   /** D9: a cancelled request is asked for again (the report cannot go past it without the data). */
   z.object({ action: z.literal("reopen"), pauseId }),
+  /** 6 Dec 2026: who supplies the data this report pauses for (EduCraft takes over a request still waiting on the client). */
+  z.object({ action: z.literal("set_supplier"), byEduCraft: z.boolean() }),
 ]);

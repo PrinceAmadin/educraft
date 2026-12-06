@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { LuCircleAlert, LuCircleCheck, LuLoaderCircle, LuRefreshCw, LuTriangleAlert } from "react-icons/lu";
+import { LuCircleAlert, LuCircleCheck, LuLoaderCircle, LuRefreshCw, LuTriangleAlert, LuWorkflow } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import { CHAPTER_REVIEW_TEXT } from "@/lib/chapter-review";
 import type { CheckView } from "@/lib/quality/chapter-gate";
@@ -20,6 +20,8 @@ export function ChapterCheckResult({
   audience,
   checkUrl,
   checkBody,
+  figuresUrl,
+  figuresToDraw,
 }: {
   check: CheckView | null;
   /** A check is running (or about to): the result is not in yet. */
@@ -30,9 +32,35 @@ export function ChapterCheckResult({
   /** Staff: where Check now / Check again posts (null = no button). */
   checkUrl?: string | null;
   checkBody?: Record<string, unknown>;
+  /** Staff: where "Draw the figures" posts, and how many diagrams HQ can still draw. */
+  figuresUrl?: string | null;
+  figuresToDraw?: number;
 }) {
   const router = useRouter();
   const [busy, setBusy] = React.useState(false);
+  const [drawing, setDrawing] = React.useState(false);
+  const [drawNote, setDrawNote] = React.useState<string | null>(null);
+
+  async function drawFigures() {
+    if (!figuresUrl) return;
+    setDrawing(true);
+    setError(null);
+    setDrawNote(null);
+    try {
+      const res = await fetch(figuresUrl, { method: "POST" });
+      const data = (await res.json().catch(() => null)) as { error?: string; drawn?: number; failed?: { description: string }[] } | null;
+      if (!res.ok) throw new Error(data?.error ?? "That didn't go through. Try again.");
+      const failed = data?.failed?.length ?? 0;
+      setDrawNote(
+        `${data?.drawn ?? 0} figure${data?.drawn === 1 ? "" : "s"} drawn${failed ? `; ${failed} could not be drawn and stay${failed === 1 ? "s" : ""} for the specialist` : ""}. The chapter is being checked again.`,
+      );
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That didn't go through. Try again.");
+    } finally {
+      setDrawing(false);
+    }
+  }
   const [error, setError] = React.useState<string | null>(null);
   const [showWarnings, setShowWarnings] = React.useState(false);
   const t = CHAPTER_REVIEW_TEXT.check;
@@ -131,6 +159,18 @@ export function ChapterCheckResult({
           {status === "FAILED" ? <span className="text-xs text-muted-foreground">Check again runs the AI reviews afresh (about ₦50).</span> : null}
         </div>
       ) : null}
+      {audience === "staff" && figuresUrl && figuresToDraw ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant="outline" className="min-h-10" disabled={drawing} onClick={() => void drawFigures()}>
+            {drawing ? <LuLoaderCircle className="animate-spin" aria-hidden /> : <LuWorkflow aria-hidden />}
+            {drawing ? "Drawing the figures…" : `Draw ${figuresToDraw === 1 ? "the figure" : `the ${figuresToDraw} figures`}`}
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            HQ draws the {figuresToDraw === 1 ? "diagram" : "diagrams"} still marked as placeholders (about ₦30 each); the chapter is then checked again.
+          </span>
+        </div>
+      ) : null}
+      {drawNote ? <p className="text-[13px] text-muted-foreground">{drawNote}</p> : null}
       {error ? (
         <p className="flex items-start gap-2 text-sm text-danger" role="alert">
           <LuCircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />

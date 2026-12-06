@@ -80,7 +80,7 @@ export class DataPauseError extends Error {
 async function projectFor(idOrCode: string) {
   const project = await db.project.findFirst({
     where: { OR: [{ id: idOrCode }, { projectId: idOrCode }] },
-    select: { id: true, projectId: true, projectTitle: true, status: true, worker: { select: { userId: true } } },
+    select: { id: true, projectId: true, projectTitle: true, status: true, dataByEduCraft: true, worker: { select: { userId: true } } },
   });
   if (!project) throw new DataPauseError("Project not found", 404);
   return project;
@@ -129,6 +129,7 @@ export async function openDataPause(idOrCode: string, afterChapter: number, acto
           kind: pauseKind(settings.mode, afterChapter),
           mode: settings.mode,
           openedById: actor.userId,
+          suppliedByEduCraft: dataByEduCraftFor(project.dataByEduCraft, settings.mode),
         },
       })
       .catch(async () => db.pipelinePause.findUniqueOrThrow({ where: { projectId_afterChapter: { projectId: project.id, afterChapter } } }));
@@ -166,6 +167,7 @@ async function draftForm(pauseId: string): Promise<void> {
       mode: true,
       round: true,
       clockPausedAt: true,
+      suppliedByEduCraft: true,
       project: {
         select: {
           projectId: true,
@@ -216,13 +218,17 @@ async function draftForm(pauseId: string): Promise<void> {
         formSpec: form as unknown as Prisma.InputJsonValue,
         formError: null,
         formGeneratedAt: new Date(),
-        // The client's date freezes the moment they can see what to send.
-        clockPausedAt: pause.clockPausedAt ?? new Date(),
+        // The client's date freezes the moment they can see what to send. EduCraft's own data freezes nothing.
+        clockPausedAt: pause.suppliedByEduCraft ? null : (pause.clockPausedAt ?? new Date()),
       },
     });
     if (saved.count === 1) {
-      await stopProjectClock(pause.projectId, pause.clockPausedAt ?? new Date());
-      await announceRequest(pause.projectId, pause.id, pause.round, code, pause.project.worker?.userId ?? null);
+      if (pause.suppliedByEduCraft) {
+        await announceInternal(pause.id, pause.afterChapter, code, pause.project.worker?.userId ?? null);
+      } else {
+        await stopProjectClock(pause.projectId, pause.clockPausedAt ?? new Date());
+        await announceRequest(pause.projectId, pause.id, pause.round, code, pause.project.worker?.userId ?? null);
+      }
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -235,6 +241,79 @@ async function draftForm(pauseId: string): Promise<void> {
       link: `/admin/projects/${code}?tab=report`,
     }).catch(() => {});
   }
+}
+
+/**
+ * Who supplies the data a report pauses for: the project's own choice, else EduCraft for a
+ * Mode 3 build (EduCraft builds the system, so the build specification and the test results
+ * are ours, founder 6 Dec 2026), else the client.
+ */
+export function dataByEduCraftFor(choice: boolean | null | undefined, mode: number): boolean {
+  return choice ?? mode === 3;
+}
+
+export const DATA_SUPPLIER_TEXT = {
+  internalTitle: (chapter: number) => `EduCraft supplies the data for Chapter ${chapter + 1}`,
+  internalBody: (code: string, chapter: number) =>
+    `${code}: the report has paused after Chapter ${chapter}. EduCraft supplies this data (the client is not asked): add the files on the Report tab, answer the questions, send it on and verify it.`,
+  converted: "The client is no longer asked for these files: EduCraft supplies them. Their delivery date is no longer paused.",
+} as const;
+
+/** EduCraft's own data: the specialist and the COO are told; the client hears nothing. */
+async function announceInternal(pauseId: string, afterChapter: number, code: string, workerUserId: string | null) {
+  const t = DATA_SUPPLIER_TEXT;
+  if (workerUserId) {
+    await notifyUsers([workerUserId], { title: t.internalTitle(afterChapter), message: t.internalBody(code, afterChapter), type: "warning", link: `/worker/projects/${code}?tab=report` }).catch(() => {});
+  }
+  await notifyOperations({ title: t.internalTitle(afterChapter), message: t.internalBody(code, afterChapter), type: "warning", link: `/admin/projects/${code}?tab=report` }).catch(() => {});
+  console.info(`[data pause] ${code}: pause ${pauseId} after Chapter ${afterChapter} is EduCraft's to supply; the client was not asked.`);
+}
+
+/**
+ * Founder/COO: who supplies the data this report pauses for. Turning EduCraft on also takes
+ * over any request still waiting on the client: it disappears from their dashboard, the
+ * days it froze are NOT added to their date (the wait was ours), and the request line in
+ * their feed is replaced by one saying nothing is needed from them.
+ */
+export async function setDataSupplier(idOrCode: string, byEduCraft: boolean): Promise<{ converted: number }> {
+  const project = await projectFor(idOrCode);
+  await db.project.update({ where: { id: project.id }, data: { dataByEduCraft: byEduCraft } });
+  if (!byEduCraft) return { converted: 0 };
+  const open = await db.pipelinePause.findMany({ where: { projectId: project.id, status: "OPEN", suppliedByEduCraft: false }, select: { id: true } });
+  let converted = 0;
+  for (const p of open) if (await makePauseInternal(project.id, p.id)) converted++;
+  return { converted };
+}
+
+/** Whether EduCraft supplies this project's data (its choice, else the approved mode's default). */
+export async function dataSupplierOf(projectDbId: string): Promise<boolean> {
+  const p = await db.project.findUnique({ where: { id: projectDbId }, select: { dataByEduCraft: true, researchMode: { select: { modeNumber: true } } } });
+  return dataByEduCraftFor(p?.dataByEduCraft, p?.researchMode?.modeNumber ?? 0);
+}
+
+/** One request still waiting on the client becomes EduCraft's (see setDataSupplier). */
+export async function makePauseInternal(projectDbId: string, pauseId: string): Promise<boolean> {
+  return db.$transaction(
+    async (tx: Tx) => {
+      const pause = await tx.pipelinePause.findFirst({ where: { id: pauseId, projectId: projectDbId, status: "OPEN", suppliedByEduCraft: false }, select: { id: true, round: true, clockPausedAt: true } });
+      if (!pause) return false;
+      const moved = await tx.pipelinePause.updateMany({ where: { id: pause.id, status: "OPEN", suppliedByEduCraft: false }, data: { suppliedByEduCraft: true, clockPausedAt: null, pausedDays: 0 } });
+      if (moved.count === 0) return false;
+      // The date goes back to where it was: the client waited on us, not the other way round.
+      if (pause.clockPausedAt) await tx.project.updateMany({ where: { id: projectDbId, deadlinePausedAt: pause.clockPausedAt }, data: { deadlinePausedAt: null } });
+      await tx.projectUpdate.updateMany({ where: { projectId: projectDbId, dedupeKey: { startsWith: `data-request:${pause.id}:` } }, data: { hiddenAt: new Date() } }).catch(() => undefined);
+      await tx.projectUpdate.updateMany({ where: { projectId: projectDbId, dedupeKey: { startsWith: `data-more:${pause.id}:` } }, data: { hiddenAt: new Date() } }).catch(() => undefined);
+      await recordUpdate(tx, {
+        projectId: projectDbId,
+        kind: "REQUEST",
+        title: DATA_PAUSE_CLIENT_TEXT.suppliedFeedTitle,
+        body: DATA_PAUSE_CLIENT_TEXT.suppliedFeedBody,
+        dedupeKey: `data-supplied:${pause.id}:${pause.round}`,
+      });
+      return true;
+    },
+    { timeout: 20_000, maxWait: 10_000 },
+  );
 }
 
 /** The client hears about the request (bell, push, email, feed); the specialist is told it went out. */
@@ -286,6 +365,7 @@ const REVIEW_SELECT = {
   cancelledAt: true,
   pausedDays: true,
   chapterFileIds: true,
+  suppliedByEduCraft: true,
   createdAt: true,
   files: {
     where: { deletedAt: null },
@@ -333,6 +413,8 @@ export interface PauseReviewView {
   files: PauseFileView[];
   /** Sent on by the specialist with no file from the client (EduCraft supplied this step itself). */
   suppliedByUs: boolean;
+  /** EduCraft supplies this data (the client was never asked). */
+  internal: boolean;
   /** The blanks the chapters before this pause left for the client's data; filled in when it is verified. */
   valueSlots: ValueSlot[];
 }
@@ -385,7 +467,8 @@ function reviewFrom(p: ReviewRow, routeBase: string, chapters: ChapterText[] = [
       href: fileHref({ id: f.id, fileUrl: f.fileUrl, storage: f.storage }, routeBase) ?? "",
       createdAt: f.createdAt.toISOString(),
     })),
-    suppliedByUs: p.status !== "OPEN" && p.status !== "CANCELLED" && p.submittedAt !== null && !p.files.some((f) => f.uploaderRole === "CLIENT"),
+    internal: p.suppliedByEduCraft,
+    suppliedByUs: p.suppliedByEduCraft || p.status !== "OPEN" && p.status !== "CANCELLED" && p.submittedAt !== null && !p.files.some((f) => f.uploaderRole === "CLIENT"),
     valueSlots: slots,
   };
 }
@@ -481,7 +564,7 @@ export async function submitClientData(
   input: ClientSubmitInput,
 ): Promise<{ success: true; fileCount: number }> {
   const pause = await db.pipelinePause.findFirst({
-    where: { id: input.pauseId, projectId: project.id },
+    where: { id: input.pauseId, projectId: project.id, suppliedByEduCraft: false },
     select: { id: true, status: true, formStatus: true, formSpec: true, round: true, project: { select: { worker: { select: { userId: true } } } } },
   });
   const form = pause ? formOf(pause) : null;
@@ -545,6 +628,7 @@ async function activePause(projectDbId: string, pauseId: string, statuses: reado
       formSpec: true,
       round: true,
       clockPausedAt: true,
+      suppliedByEduCraft: true,
       project: { select: { projectId: true, worker: { select: { userId: true } } } },
       files: { where: { deletedAt: null }, select: { id: true, fileName: true, fileSize: true, blobPathname: true } },
     },
@@ -592,7 +676,8 @@ export async function supplyOnClientsBehalf(actor: PauseActor, projectDbId: stri
         data: { status: "SUBMITTED", answers: check.answers as Prisma.InputJsonValue, submittedAt: new Date(), submittedById: actor.userId },
       });
       if (moved.count === 0) throw new DataPauseError("This request was just answered. Refresh the page.", 409);
-      await recordUpdate(tx, {
+      // A request the client never saw needs no line in their feed.
+      if (!pause.suppliedByEduCraft) await recordUpdate(tx, {
         projectId: projectDbId,
         kind: "REQUEST",
         title: DATA_PAUSE_CLIENT_TEXT.suppliedFeedTitle,
@@ -695,7 +780,7 @@ export async function verifyDataPause(
       }
       const days = await releaseClock(tx, projectDbId, pause.clockPausedAt, now);
       await tx.pipelinePause.update({ where: { id: pause.id }, data: { pausedDays: days } });
-      await recordUpdate(tx, {
+      if (!pause.suppliedByEduCraft) await recordUpdate(tx, {
         projectId: projectDbId,
         kind: "REQUEST",
         title: DATA_PAUSE_CLIENT_TEXT.checkedTitle,
@@ -723,10 +808,12 @@ export async function verifyDataPause(
       }
     }
   }
-  await notifyClient(projectDbId, { title: DATA_PAUSE_CLIENT_TEXT.checkedTitle, message: `${pause.project.projectId}: ${DATA_PAUSE_CLIENT_TEXT.checkedBody}`, type: "success", tab: "progress" });
+  if (!pause.suppliedByEduCraft) {
+    await notifyClient(projectDbId, { title: DATA_PAUSE_CLIENT_TEXT.checkedTitle, message: `${pause.project.projectId}: ${DATA_PAUSE_CLIENT_TEXT.checkedBody}`, type: "success", tab: "progress" });
+  }
   await notifyOperations({
-    title: "Client data verified",
-    message: `${pause.project.projectId}: the client's data for the pause after Chapter ${pause.afterChapter} is checked; the report can carry on.`,
+    title: pause.suppliedByEduCraft ? "Data verified" : "Client data verified",
+    message: `${pause.project.projectId}: the ${pause.suppliedByEduCraft ? "" : "client's "}data for the pause after Chapter ${pause.afterChapter} is checked; the report can carry on.`,
     type: "info",
     link: `/admin/projects/${pause.project.projectId}?tab=report`,
   }).catch(() => {});
@@ -742,6 +829,7 @@ export async function requestMoreFiles(projectDbId: string, pauseId: string, not
     data: { status: "OPEN", round: { increment: 1 }, workerNote: clean },
   });
   if (moved.count === 0) throw new DataPauseError("This pause has moved on. Refresh the page.");
+  if (pause.suppliedByEduCraft) return; // EduCraft's own data: back to the specialist, nothing to the client.
   const t = DATA_PAUSE_CLIENT_TEXT;
   await recordUpdate(db, {
     projectId: projectDbId,
@@ -797,7 +885,7 @@ export async function cancelDataPause(pauseId: string): Promise<boolean> {
 export async function reopenDataPause(pauseId: string): Promise<void> {
   const pause = await db.pipelinePause.findUnique({
     where: { id: pauseId },
-    select: { id: true, projectId: true, status: true, formStatus: true, round: true, project: { select: { projectId: true, status: true, worker: { select: { userId: true } } } } },
+    select: { id: true, projectId: true, status: true, formStatus: true, round: true, suppliedByEduCraft: true, afterChapter: true, project: { select: { projectId: true, status: true, worker: { select: { userId: true } } } } },
   });
   if (!pause) throw new DataPauseError("Pause not found", 404);
   if (pause.status !== "CANCELLED") throw new DataPauseError("Only a cancelled request can be reopened.");
@@ -815,12 +903,14 @@ export async function reopenDataPause(pauseId: string): Promise<void> {
       round,
       workerNote: null,
       // The client can see a request that is ready straight away, so the date freezes now; one still to be drafted freezes when it is.
-      clockPausedAt: ready ? reopenedAt : null,
+      clockPausedAt: ready && !pause.suppliedByEduCraft ? reopenedAt : null,
       ...(ready ? {} : { formStatus: "GENERATING", formError: null }),
     },
   });
   if (moved.count === 0) throw new DataPauseError("This pause has moved on. Refresh the page.");
-  if (ready) {
+  if (ready && pause.suppliedByEduCraft) {
+    await announceInternal(pause.id, pause.afterChapter, pause.project.projectId, pause.project.worker?.userId ?? null);
+  } else if (ready) {
     await stopProjectClock(pause.projectId, reopenedAt);
     await announceRequest(pause.projectId, pause.id, round, pause.project.projectId, pause.project.worker?.userId ?? null);
   } else {

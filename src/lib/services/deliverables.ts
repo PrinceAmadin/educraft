@@ -31,6 +31,7 @@ import { notifyClient, clientProjectPath } from "@/lib/services/client-notify";
 import { notifyOperations, notifyUsers } from "@/lib/services/notifications";
 import { chapterGateStep, checkView, failureLines, gateFactFrom, repairsSettingAllowed, REPAIRS_SETTING, rewritePolicy, rewritesAllowed, REWRITES_SETTING, type AiTextView, type CheckView } from "@/lib/quality/chapter-gate";
 import type { QualityItem } from "@/lib/quality/types";
+import { figurePlaceholders } from "@/lib/diagrams/diagram-rules";
 import { deliverIfFinalReleased, transitionProject } from "@/lib/services/projects";
 
 /** A stored file becomes the deliverable's next version (older unreviewed ones are superseded); the deliverable goes IN_REVIEW. */
@@ -308,7 +309,7 @@ async function chapterGateViews(projectDbId: string, rows: LoadedDeliverable[], 
     uploadIds.length
       ? db.chapterCheck.findMany({ where: { projectId: projectDbId, subject: "UPLOAD", versionId: { in: uploadIds } }, orderBy: { createdAt: "desc" } })
       : Promise.resolve([]),
-    db.generationCheckpoint.findMany({ where: { projectId: projectDbId }, select: { chapterNumber: true, status: true, outputHash: true, gateRewriteNo: true, gateRepairNo: true } }),
+    db.generationCheckpoint.findMany({ where: { projectId: projectDbId }, select: { chapterNumber: true, status: true, outputHash: true, gateRewriteNo: true, gateRepairNo: true, fullOutput: withCost } }),
     db.chapterCheck.findMany({ where: { projectId: projectDbId, subject: "AI_TEXT" } }),
     db.project.findUnique({
       where: { id: projectDbId },
@@ -353,6 +354,8 @@ async function chapterGateViews(projectDbId: string, rows: LoadedDeliverable[], 
       stage: step.kind === "handover" ? "settled" : step.kind === "repair" ? "repairing" : step.kind === "rewrite" ? "rewriting" : "checking",
       rewritesUsed: cp.gateRewriteNo,
       check: row && row.status !== "RUNNING" ? checkView(row, withCost) : null,
+      // Staff only: diagrams still placeholders that HQ can draw ("Draw the figures").
+      ...(withCost && cp.fullOutput ? { figuresToDraw: figurePlaceholders(cp.fullOutput).filter((f) => f.kind === "diagram").length } : {}),
     });
   }
   return { uploads, aiText };

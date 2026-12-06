@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { LuCircleCheck, LuCirclePause, LuFileText, LuLoaderCircle, LuRefreshCw, LuSend, LuX } from "react-icons/lu";
+import { LuCircleCheck, LuCirclePause, LuFileText, LuLoaderCircle, LuRefreshCw, LuSend, LuWrench, LuX } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -88,7 +88,9 @@ export function DataPauseReviewCard({
     ? view.formError
       ? `The request could not be drafted: ${view.formError}`
       : "The data request is being prepared."
-    : view.status === "OPEN"
+    : view.status === "OPEN" && view.internal
+      ? "EduCraft supplies this data; the client is not asked and their delivery date is not paused. Add the files, answer the questions and send it on, then verify it."
+      : view.status === "OPEN"
       ? view.round > 1
         ? `Asked the client for more (request ${view.round}). Waiting for their files; their delivery date stays paused.`
         : "Waiting for the client's files. Their delivery date is paused until you verify the data."
@@ -97,7 +99,9 @@ export function DataPauseReviewCard({
           ? `You supplied this step yourselves${view.submittedAt ? ` on ${formatDateTime(view.submittedAt)}` : ""}. Check the files and answers, then mark them verified.`
           : `The client sent their files${view.submittedAt ? ` on ${formatDateTime(view.submittedAt)}` : ""}. Check them, then mark them verified or ask for more.`
         : view.status === "RESUMED"
-          ? `Verified${view.resumedAt ? ` on ${formatDateTime(view.resumedAt)}` : ""}. The client's delivery date moved on by ${view.pausedDays ?? 0} day${view.pausedDays === 1 ? "" : "s"}.`
+          ? view.internal
+            ? `Verified${view.resumedAt ? ` on ${formatDateTime(view.resumedAt)}` : ""}.`
+            : `Verified${view.resumedAt ? ` on ${formatDateTime(view.resumedAt)}` : ""}. The client's delivery date moved on by ${view.pausedDays ?? 0} day${view.pausedDays === 1 ? "" : "s"}.`
           : "Cancelled.";
 
   return (
@@ -105,7 +109,7 @@ export function DataPauseReviewCard({
       <div className="space-y-2">
         <p className="eyebrow flex items-center gap-2 text-gold">
           <LuCirclePause className="size-4" aria-hidden />
-          Report paused after Chapter {view.afterChapter}: client data
+          Report paused after Chapter {view.afterChapter}: {view.internal ? "EduCraft supplies the data" : "client data"}
         </p>
         {view.title ? (
           <h2 id={`pause-${view.id}`} className="text-lg font-semibold tracking-tight text-foreground">
@@ -120,6 +124,27 @@ export function DataPauseReviewCard({
           {view.preparing && !view.formError ? <LuLoaderCircle className="mt-0.5 size-4 shrink-0 animate-spin text-primary" aria-hidden /> : null}
           {statusLine}
         </p>
+        {isAdmin && view.status === "OPEN" && !view.internal && !view.files.some((f) => f.from === "CLIENT") ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="min-h-10"
+            disabled={busy !== null}
+            onClick={async () => {
+              const ok = await confirm({
+                title: "EduCraft supplies this data?",
+                description:
+                  "The request leaves the client's dashboard, their delivery date stops being paused (the wait was ours), and from now on this report's data pauses are EduCraft's to fill. Add the files here, answer the questions and verify as usual.",
+                confirmLabel: "Yes, we supply it",
+              });
+              if (ok) await act({ action: "set_supplier", byEduCraft: true }, "supplier");
+            }}
+          >
+            {busy === "supplier" ? <LuLoaderCircle className="animate-spin" aria-hidden /> : <LuWrench aria-hidden />}
+            We build this: stop asking the client
+          </Button>
+        ) : null}
         {isAdmin && view.preparing && view.formError ? (
           <Button type="button" variant="outline" size="sm" disabled={busy !== null} onClick={() => void act({ action: "regenerate_form", pauseId: view.id }, "redraft")}>
             <LuRefreshCw aria-hidden />
@@ -130,7 +155,7 @@ export function DataPauseReviewCard({
 
       {view.description ? (
         <div className="space-y-3">
-          <p className="meta-label">What the client was asked</p>
+          <p className="meta-label">{view.internal ? "What this step needs" : "What the client was asked"}</p>
           <p className="max-w-3xl text-sm leading-relaxed text-foreground">{view.description}</p>
           {view.dataFrom ? (
             <p className="text-xs text-muted-foreground">

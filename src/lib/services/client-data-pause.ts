@@ -28,7 +28,7 @@ export interface ClientPauseView {
 /** The active, ready request of a project the caller has already scoped to the client, or null. */
 export async function getClientPauseView(projectDbId: string): Promise<ClientPauseView | null> {
   const p = await db.pipelinePause.findFirst({
-    where: { projectId: projectDbId, status: { in: ["OPEN", "SUBMITTED"] }, formStatus: "READY" },
+    where: { projectId: projectDbId, status: { in: ["OPEN", "SUBMITTED"] }, formStatus: "READY", suppliedByEduCraft: false },
     orderBy: { afterChapter: "asc" },
     select: {
       id: true,
