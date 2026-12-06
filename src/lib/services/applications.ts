@@ -689,3 +689,8 @@ export async function rejectApplication(
     );
   }
 }
+
+/** Ambassador applications waiting for a decision — the sidebar "needs attention" count. */
+export async function countPendingAmbassadorApplications(): Promise<number> {
+  return db.ambassadorApplication.count({ where: { status: "PENDING" } });
+}

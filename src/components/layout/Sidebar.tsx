@@ -13,6 +13,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { navForRole, type NavRole, type NavItem } from "@/lib/constants";
+import { useSidebarAttention } from "@/components/layout/SidebarAttention";
+import { AttentionBadge } from "@/components/layout/AttentionBadge";
 import { cn } from "@/lib/utils";
 
 const STORAGE_KEY = "educraft:sidebar-collapsed";
@@ -37,6 +39,7 @@ export function isActive(pathname: string, item: NavItem, siblings?: NavItem[]) 
 export function Sidebar({ role, userRole }: { role: NavRole; userRole?: string }) {
   const pathname = usePathname();
   const { sections, home } = navForRole(role, userRole);
+  const counts = useSidebarAttention();
   const allItems = React.useMemo(() => sections.flatMap((s) => s.items), [sections]);
   const [collapsed, setCollapsed] = React.useState(false);
 
@@ -102,6 +105,7 @@ export function Sidebar({ role, userRole }: { role: NavRole; userRole?: string }
               <ul className="space-y-1">
                 {section.items.map((item) => {
                   const active = isActive(pathname, item, allItems);
+                  const count = counts[item.href] ?? 0;
                   const link = (
                     <Link
                       href={item.href}
@@ -114,9 +118,17 @@ export function Sidebar({ role, userRole }: { role: NavRole; userRole?: string }
                           : "text-muted-foreground hover:bg-zone hover:text-foreground"
                       )}
                     >
-                      <item.icon className="h-[18px] w-[18px] shrink-0" />
+                      {collapsed && count > 0 ? (
+                        <span className="relative">
+                          <item.icon className="h-[18px] w-[18px] shrink-0" />
+                          <AttentionBadge count={count} variant="overlay" />
+                        </span>
+                      ) : (
+                        <item.icon className="h-[18px] w-[18px] shrink-0" />
+                      )}
                       {!collapsed && <span className="truncate">{item.label}</span>}
-                      {!collapsed && active && (
+                      {!collapsed && count > 0 && <AttentionBadge count={count} />}
+                      {!collapsed && count === 0 && active && (
                         <span className="ml-auto h-1.5 w-1.5 rounded-full bg-primary" />
                       )}
                     </Link>

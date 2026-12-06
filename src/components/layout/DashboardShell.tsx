@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Topbar, type SwitchAccount } from "@/components/layout/Topbar";
 import { MobileNav } from "@/components/layout/MobileNav";
+import { SidebarAttentionProvider } from "@/components/layout/SidebarAttention";
 import { OfflineBanner } from "@/components/pwa/OfflineBanner";
 import { PwaBanner } from "@/components/pwa/PwaBanner";
 import type { NavRole } from "@/lib/constants";
@@ -42,23 +43,25 @@ export function DashboardShell({ defaultRole, portals, userRole, linkedExecRole 
   const label = portals.length > 1 ? PORTAL_ROLE_LABELS[role] ?? roleLabel : roleLabel;
 
   return (
-    <div className="flex min-h-screen bg-background">
-      <Sidebar role={role} userRole={userRole} />
+    <SidebarAttentionProvider enabled={role === "admin"}>
+      <div className="flex min-h-screen bg-background">
+        <Sidebar role={role} userRole={userRole} />
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar role={role} userRole={userRole} linkedExecRole={linkedExecRole} switchAccounts={switchAccounts} canFlagTestProjects={canFlagTestProjects} portals={portals} name={name} email={email} roleLabel={label} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <Topbar role={role} userRole={userRole} linkedExecRole={linkedExecRole} switchAccounts={switchAccounts} canFlagTestProjects={canFlagTestProjects} portals={portals} name={name} email={email} roleLabel={label} />
 
-        {/* pb-24 clears the fixed mobile bottom nav */}
-        <main className="flex-1 px-4 pb-24 pt-6 md:px-6 md:pb-10 lg:px-8">
-          <div className="mx-auto w-full max-w-[1400px]">
-            <OfflineBanner />
-            <PwaBanner />
-            {children}
-          </div>
-        </main>
+          {/* pb-24 clears the fixed mobile bottom nav */}
+          <main className="flex-1 px-4 pb-24 pt-6 md:px-6 md:pb-10 lg:px-8">
+            <div className="mx-auto w-full max-w-[1400px]">
+              <OfflineBanner />
+              <PwaBanner />
+              {children}
+            </div>
+          </main>
+        </div>
+
+        <MobileNav role={role} userRole={userRole} />
       </div>
-
-      <MobileNav role={role} userRole={userRole} />
-    </div>
+    </SidebarAttentionProvider>
   );
 }

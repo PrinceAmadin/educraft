@@ -154,6 +154,7 @@ for (const method of ["GET", "POST", "DELETE"]) {
 }
 expect("a person role never reaches the cleanup api", ["WORKER", "AMBASSADOR", "CLIENT"].map((r) => canCallAdminApi(r, "/api/admin/cleanup/projects", "POST")), [false, false, false]);
 expect("only SUPER_ADMIN opens Test data", EXEC_ROLES.map((r) => canAccessRoute(r, "/admin/settings/cleanup")), [true, false, false, false]);
+expect("every executive reads their sidebar attention counts", EXEC_ROLES.map((r) => canCallAdminApi(r, "/api/admin/sidebar-attention", "GET")), [true, true, true, true]);
 expect("unlisted api fails closed", EXEC_ROLES.map((r) => canCallAdminApi(r, "/api/admin/new-thing", "GET")), [true, false, false, false]);
 expect("a person role never calls /api/admin", canCallAdminApi("WORKER", "/api/admin/clients", "GET"), false);
 

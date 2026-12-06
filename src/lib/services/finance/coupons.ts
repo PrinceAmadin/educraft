@@ -511,3 +511,8 @@ export async function prospectiveLegs(input: {
     ambassadorId: ambassador.id,
   };
 }
+
+/** Coupons waiting for the CEO's decision — the sidebar "needs attention" count (founder only). */
+export async function countCouponsPendingApproval(): Promise<number> {
+  return db.coupon.count({ where: { status: "PENDING_APPROVAL" } });
+}

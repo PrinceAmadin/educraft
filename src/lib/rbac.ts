@@ -158,6 +158,9 @@ export const API_PERMISSIONS: readonly ApiPermission[] = [
   { prefix: "/api/admin/reports/operations", roles: ["SUPER_ADMIN", "COO"] },
   // Every executive reads their own notifications.
   { prefix: "/api/admin/notifications", roles: ALL_EXECS },
+  // The sidebar "needs attention" counts: every executive reads their own
+  // (the endpoint returns only the caller role's keys).
+  { prefix: "/api/admin/sidebar-attention", roles: ALL_EXECS },
   { prefix: "/api/admin/probono", roles: ["SUPER_ADMIN"] },
   // Test data: the delete lives here, not under /api/admin/projects (which the COO may call with any method).
   { prefix: "/api/admin/cleanup", roles: ["SUPER_ADMIN"] },

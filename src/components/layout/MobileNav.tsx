@@ -9,6 +9,8 @@ import { usePush } from "@/hooks/use-push";
 import { signOutAndClear } from "@/lib/pwa/sign-out";
 import { LogoLockup } from "@/components/shared/Logo";
 import { isActive } from "@/components/layout/Sidebar";
+import { useSidebarAttention } from "@/components/layout/SidebarAttention";
+import { AttentionBadge } from "@/components/layout/AttentionBadge";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -26,6 +28,7 @@ import { cn } from "@/lib/utils";
 export function MobileNav({ role, userRole }: { role: NavRole; userRole?: string }) {
   const pathname = usePathname();
   const { mobile, sections, home } = navForRole(role, userRole);
+  const counts = useSidebarAttention();
   const [moreOpen, setMoreOpen] = React.useState(false);
   const { canInstall, promptInstall } = usePwa();
   const push = usePush();
@@ -46,10 +49,17 @@ export function MobileNav({ role, userRole }: { role: NavRole; userRole?: string
             const active = isMore
               ? overflow.some((o) => isActive(pathname, o, allItems))
               : isActive(pathname, item, mobile);
+            // The More slot carries the roll-up of everything that didn't fit.
+            const count = isMore
+              ? overflow.reduce((n, o) => n + (counts[o.href] ?? 0), 0)
+              : counts[item.href] ?? 0;
 
             const inner = (
               <>
-                <item.icon className="h-[22px] w-[22px] shrink-0" />
+                <span className="relative">
+                  <item.icon className="h-[22px] w-[22px] shrink-0" />
+                  {count > 0 && <AttentionBadge count={count} variant="overlay" />}
+                </span>
                 <span className="text-[10px] font-medium leading-none">{item.label}</span>
               </>
             );
@@ -111,6 +121,7 @@ export function MobileNav({ role, userRole }: { role: NavRole; userRole?: string
                     >
                       <item.icon className="h-[18px] w-[18px] shrink-0" />
                       <span className="truncate">{item.label}</span>
+                      <AttentionBadge count={counts[item.href] ?? 0} />
                     </Link>
                   </SheetClose>
                 </li>
