@@ -368,12 +368,12 @@ function chrome(t: ThemeTokens, meta: DeckMeta, kicker: string, title: string, i
 }
 
 /** A numbered list: a large accent number, then the point; a faint rule between rows, no boxes. */
-function numberedRows(t: ThemeTokens, x: number, y: number, w: number, h: number, items: string[], start = 1): Box[] {
+function numberedRows(t: ThemeTokens, x: number, y: number, w: number, h: number, items: string[], start = 1, floor = BODY_FLOOR_PT): Box[] {
   const out: Box[] = [];
   const n = items.length;
   const rowH = h / Math.max(1, n);
   const tw = w - 1.0;
-  const size = Math.min(...items.map((it) => fitSize([{ text: it }], tw, rowH - 0.18, "Calibri", 26, BODY_FLOOR_PT) ?? BODY_FLOOR_PT));
+  const size = Math.min(...items.map((it) => fitSize([{ text: it }], tw, rowH - 0.18, "Calibri", 26, floor) ?? floor));
   items.forEach((it, i) => {
     const ry = y + i * rowH;
     out.push(text(t, { x, y: ry, w: 0.85, h: rowH, paras: [{ text: pad2(start + i) }], font: "Arial", size: Math.min(30, Math.max(20, Math.round(rowH * 26))), bold: true, color: t.accent, valign: "middle" }));
@@ -523,6 +523,7 @@ function tableBoxes(t: ThemeTokens, s: TableSlide): Box[] {
 /** One report picture large, with up to three numbered points beside it; the side alternates. */
 /** The picture side of a figure slide: 7.6 in wide and the full height of the slide, edge to edge. */
 const FIG_SIDE_W = 7.6;
+const SIDE_FLOOR_PT = 16;
 
 /** The text column beside a half-slide picture. */
 function figureColumn(figIndex: number): { x: number; w: number; left: boolean } {
@@ -575,7 +576,8 @@ function figureSideBoxes(t: ThemeTokens, meta: DeckMeta, s: FigureSlide, media: 
   out.push(text(t, { x: col.x, y: 0.85, w: col.w, h: 1.3, paras: tParas, font: "Arial", size: tSize, bold: true, color: t.heading, upper, valign: "top", lineSpacing: 1.0, name: "!!slideTitle" }));
   if (meta.hasLogo) out.push({ type: "image", key: LOGO_KEY, x: LOGO.x, y: LOGO.y, w: LOGO.w, h: LOGO.h, name: "!!schoolLogo" });
   const bottom = s.source ? 6.2 : 6.6;
-  out.push(...numberedRows(t, col.x, 2.35, col.w, bottom - 2.35, s.points));
+  // The column beside a whole-side picture is narrow: its points may go down to 16 pt.
+  out.push(...numberedRows(t, col.x, 2.35, col.w, bottom - 2.35, s.points, 1, SIDE_FLOOR_PT));
   return out;
 }
 
@@ -844,7 +846,7 @@ export function textProblems(slide: LaidSlide): string[] {
     const isCaption = !!b.italic;
     const isLabel = b.font === "Arial" && (b.inline || ((b.upper || b.size <= 15) && b.paras.length === 1 && b.h <= 0.6));
     const isFooter = b.size === 12 && b.font === "Calibri";
-    const isDetail = slide.kind === "process" && b.font === "Calibri";
+    const isDetail = (slide.kind === "process" || slide.boxes.some((x) => x.name === "!!figurePanel")) && b.font === "Calibri" && b.size >= 16;
     const isHeroSmall = ["cover", "section", "closing"].includes(slide.kind);
     if (!isCaption && !isLabel && !isFooter && !isDetail && !isHeroSmall && b.size < BODY_FLOOR_PT) out.push(`text set at ${b.size} pt, below ${BODY_FLOOR_PT} pt`);
     const paras = b.inline ? [{ text: b.paras.map((p) => p.text).join("") }] : b.paras;
