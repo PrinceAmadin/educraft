@@ -21,6 +21,7 @@ import {
   CHART_TYPES,
   SLIDE_KINDS,
   SLIDE_LIMITS,
+  repairSlide,
   slideShapeProblems,
   slideText,
   type ChartType,
@@ -326,13 +327,14 @@ export function validateDeckPlan(
 ): DeckPlanCheck {
   const problems: string[] = [];
   const soft: string[] = [];
-  const list = raw && typeof raw === "object" && Array.isArray((raw as { slides?: unknown }).slides) ? (raw as { slides: unknown[] }).slides : null;
+  const list = slideListFrom(raw);
   if (!list) return { slides: [], problems: ["The plan has no list of slides."], soft };
   const slides: SlideSpec[] = [];
   list.forEach((r, i) => {
     const s = toSlideSpec(r);
     if (typeof s === "string") problems.push(`Slide ${i + 1} is ${s}.`);
-    else slides.push(s);
+    // Cosmetic slips are fixed here rather than sending the whole plan back.
+    else slides.push(repairSlide(s).slide);
   });
   // A slide without its own label takes the title of the section it sits in.
   let part = "Overview";
@@ -354,6 +356,29 @@ export function validateDeckPlan(
   if (ctx.refusalsSoFar < 2) problems.push(...numberFaults);
   else soft.push(...numberFaults);
   return { slides, problems, soft };
+}
+
+/**
+ * The slide list from a tool reply, however it came: { slides: [...] }, the
+ * list itself, or either sent as a line of JSON text (seen live on other runs).
+ */
+export function slideListFrom(raw: unknown, depth = 0): unknown[] | null {
+  if (depth > 3 || raw == null) return null;
+  if (typeof raw === "string") {
+    const t = raw.trim();
+    if (!t.startsWith("{") && !t.startsWith("[")) return null;
+    try {
+      return slideListFrom(JSON.parse(t), depth + 1);
+    } catch {
+      return null;
+    }
+  }
+  if (Array.isArray(raw)) return raw.length ? raw : null;
+  if (typeof raw === "object") {
+    const o = raw as Record<string, unknown>;
+    for (const k of ["slides", "plan", "deck"]) if (k in o) return slideListFrom(o[k], depth + 1);
+  }
+  return null;
 }
 
 /** The [IMAGE: key | WxH] pictures in the report text, each with the caption next to it. */

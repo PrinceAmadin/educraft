@@ -50,12 +50,13 @@ import { morphReport } from "./inject-morph";
 const LEASE_MS = 310_000;
 const MAX_HOPS = 6;
 const MAX_FAILURES = 3;
-const MAX_REFUSALS = 3;
+const MAX_REFUSALS = MAX_PLAN_ATTEMPTS;
 const QUIET_MS = 90_000;
 const ACTIVE: PresentationRun["status"][] = ["PENDING", "PLANNING"];
 
 /** Linked orders that pay for a deck. */
 export { SLIDE_ORDER_CODES } from "./sub-order";
+import { MAX_PLAN_ATTEMPTS } from "./slide-types";
 import { SLIDE_ORDER_CODES } from "./sub-order";
 
 export class DeckRunError extends Error {
@@ -260,7 +261,8 @@ async function planOnce(run: PresentationRun, info: DeckReportInfo): Promise<{ a
     toolName: DECK_PLAN_TOOL.name,
     toolDescription: DECK_PLAN_TOOL.description,
     inputSchema: DECK_PLAN_TOOL.input_schema as unknown as Record<string, unknown>,
-    maxTokens: 16_000,
+    // A master's or PhD deck (up to 30 slides with notes) plus thinking ran out at 16,000 and came back with no slide list.
+    maxTokens: 32_000,
     effort: "medium",
     timeoutMs: 230_000,
     usage: { projectId: run.projectId, subsystem: "presentation", step: `deck${run.deckNumber}_plan${run.refusals ? `_r${run.refusals}` : ""}` },
@@ -481,6 +483,8 @@ export interface DeckView {
   startedAt: string;
   completedAt: string | null;
   costNaira: number;
+  /** Plans sent back so far on this run (each is another attempt, up to MAX_PLAN_ATTEMPTS). */
+  refusals: number;
 }
 
 export interface PresentationState {
@@ -490,18 +494,37 @@ export interface PresentationState {
   /** A new deck can be started now (an unused allowance exists). */
   canStartNew: boolean;
   decks: DeckView[];
+  /** How long a deck usually takes, from the finished ones (a starting figure until there are three). */
+  estimateSeconds: number;
+}
+
+/** Until three decks have finished, a deck is estimated at this (measured: 63 to 141 s on the pilots). */
+const DEFAULT_DECK_SECONDS = 100;
+
+async function deckEstimateSeconds(): Promise<number> {
+  const done = await db.presentationRun.findMany({
+    where: { status: "COMPLETED", completedAt: { not: null } },
+    orderBy: { completedAt: "desc" },
+    take: 20,
+    select: { startedAt: true, completedAt: true },
+  });
+  const secs = done.map((d) => ((d.completedAt as Date).getTime() - d.startedAt.getTime()) / 1000).filter((x) => x > 5 && x < 1800);
+  if (secs.length < 3) return DEFAULT_DECK_SECONDS;
+  secs.sort((a, b) => a - b);
+  return Math.round(secs[Math.floor(secs.length / 2)]);
 }
 
 export async function presentationState(reportProjectDbId: string, opts: { restartStalled?: boolean } = {}): Promise<PresentationState> {
   const info = await deckReportInfo(reportProjectDbId);
-  const [allowance, runs, costs] = await Promise.all([
+  const [allowance, runs, costs, estimateSeconds] = await Promise.all([
     deckAllowance(info.id),
     db.presentationRun.findMany({
       where: { projectId: info.id },
       orderBy: { deckNumber: "asc" },
-      select: { id: true, deckNumber: true, status: true, fromChapter: true, toChapter: true, ofChapters: true, themeKey: true, themeTone: true, orderProjectId: true, plan: true, checks: true, lastError: true, lockedUntil: true, startedAt: true, completedAt: true, updatedAt: true },
+      select: { id: true, deckNumber: true, status: true, fromChapter: true, toChapter: true, ofChapters: true, themeKey: true, themeTone: true, orderProjectId: true, plan: true, checks: true, lastError: true, lockedUntil: true, startedAt: true, completedAt: true, updatedAt: true, refusals: true },
     }),
     db.aiUsageLog.groupBy({ by: ["step"], where: { projectId: info.id, subsystem: "presentation" }, _sum: { costNaira: true } }),
+    deckEstimateSeconds(),
   ]);
   const now = Date.now();
   const decks: DeckView[] = runs.map((r) => {
@@ -526,6 +549,7 @@ export async function presentationState(reportProjectDbId: string, opts: { resta
       startedAt: r.startedAt.toISOString(),
       completedAt: r.completedAt?.toISOString() ?? null,
       costNaira: Math.round(cost * 100) / 100,
+      refusals: r.refusals,
     };
   });
   const canStartNew = (allowance.included && allowance.includedUsedBy === null) || allowance.orders.some((o) => o.paid && o.deckNumber === null);
@@ -535,6 +559,7 @@ export async function presentationState(reportProjectDbId: string, opts: { resta
     allowance,
     canStartNew,
     decks,
+    estimateSeconds,
   };
 }
 
