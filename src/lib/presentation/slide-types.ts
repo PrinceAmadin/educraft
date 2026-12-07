@@ -20,6 +20,9 @@ export const SLIDE_KINDS = [
   "chart",
   "table",
   "figure",
+  "figures",
+  "statement",
+  "cards",
   "comparison",
   "process",
   "closing",
@@ -99,6 +102,25 @@ export interface FigureSlide extends Titled {
   caption: string;
   points: string[];
 }
+/** Two to four of the report's pictures side by side, each with its own (a), (b) caption. */
+export interface FiguresSlide extends Titled {
+  kind: "figures";
+  images: { imageKey: string; caption: string }[];
+  /** One line on what the pictures show together. */
+  takeaway?: string;
+}
+/** One key sentence, set large: a problem, a gap, a finding. */
+export interface StatementSlide extends Titled {
+  kind: "statement";
+  statement: string;
+  /** A supporting line under it (a figure, a source). */
+  support?: string;
+}
+/** Two to four numbered cards, each a short heading and a line or two. */
+export interface CardsSlide extends Titled {
+  kind: "cards";
+  cards: { heading: string; text: string }[];
+}
 export interface ComparisonSlide extends Titled {
   kind: "comparison";
   left: { heading: string; points: string[] };
@@ -124,6 +146,9 @@ export type SlideSpec =
   | ChartSlide
   | TableSlide
   | FigureSlide
+  | FiguresSlide
+  | StatementSlide
+  | CardsSlide
   | ComparisonSlide
   | ProcessSlide
   | ClosingSlide;
@@ -147,10 +172,19 @@ export const SLIDE_LIMITS = {
   tableColumns: 6,
   tableRows: 8,
   figurePoints: 3,
+  figures: { min: 2, max: 4 },
+  cards: { min: 2, max: 4 },
+  cardWords: 30, // two cards; three take 22 and four 16 (cardWordsFor), so 20 pt text fits a narrow column
+  statementWords: 40,
   comparisonPoints: 4,
   steps: { min: 3, max: 6 },
   notesWords: 160,
 } as const;
+
+/** Words a card may carry: the more cards side by side, the narrower each column (founder: large type). */
+export function cardWordsFor(cards: number): number {
+  return cards >= 4 ? 16 : cards === 3 ? 22 : SLIDE_LIMITS.cardWords;
+}
 
 export function isSlideKind(v: unknown): v is SlideKind {
   return typeof v === "string" && (SLIDE_KINDS as readonly string[]).includes(v);
@@ -181,6 +215,12 @@ export function slideText(s: SlideSpec): string[] {
       return [s.title, s.caption, ...s.header, ...s.rows.flat()];
     case "figure":
       return [s.title, s.caption, ...s.points];
+    case "figures":
+      return [s.title, ...s.images.map((i) => i.caption), s.takeaway ?? ""].filter(Boolean);
+    case "statement":
+      return [s.title, s.statement, s.support ?? ""].filter(Boolean);
+    case "cards":
+      return [s.title, ...s.cards.flatMap((c) => [c.heading, c.text])];
     case "comparison":
       return [s.title, s.left.heading, ...s.left.points, s.right.heading, ...s.right.points];
     case "process":
@@ -247,6 +287,19 @@ export function slideShapeProblems(s: SlideSpec, n: number): string[] {
       if (!s.caption.trim()) out.push(`${at} has no caption describing the picture.`);
       if (s.points.length > L.figurePoints) out.push(`${at}: keep to ${L.figurePoints} points beside a figure.`);
       long(s.points, "point");
+      break;
+    case "figures":
+      if (s.images.length < L.figures.min || s.images.length > L.figures.max) out.push(`${at}: show ${L.figures.min} to ${L.figures.max} pictures.`);
+      s.images.forEach((im, i) => {
+        if (!im.imageKey.trim()) out.push(`${at}: picture ${i + 1} names no picture.`);
+      });
+      break;
+    case "statement":
+      if (!s.statement.trim()) out.push(`${at} has no statement.`);
+      if (wordCount(s.statement) > L.statementWords) out.push(`${at}: the statement is longer than ${L.statementWords} words.`);
+      break;
+    case "cards":
+      if (s.cards.length < L.cards.min || s.cards.length > L.cards.max) out.push(`${at}: use ${L.cards.min} to ${L.cards.max} cards.`);
       break;
     case "comparison":
       if (s.left.points.length > L.comparisonPoints || s.right.points.length > L.comparisonPoints) out.push(`${at}: keep each side to ${L.comparisonPoints} points.`);
@@ -330,6 +383,15 @@ export function repairSlide(s: SlideSpec): { slide: SlideSpec; repairs: string[]
     case "figure":
       if (!x.caption.trim()) x.caption = fix("caption added", x.caption, x.title);
       x.points = points(x.points, L.figurePoints, "points beside the figure trimmed");
+      break;
+    case "figures":
+      x.images = fix("pictures trimmed", x.images, x.images.slice(0, L.figures.max).map((im, i) => ({ imageKey: im.imageKey.trim(), caption: im.caption.trim() || `(${"abcd"[i]})` })));
+      break;
+    case "statement":
+      x.statement = fix("statement shortened", x.statement, clipWords(x.statement, L.statementWords));
+      break;
+    case "cards":
+      x.cards = fix("cards tidied", x.cards, x.cards.slice(0, L.cards.max).map((c, _, all) => ({ heading: clipChars(c.heading, 40), text: clipWords(c.text, cardWordsFor(Math.min(all.length, L.cards.max))) })));
       break;
     case "comparison":
       x.left = { ...x.left, points: points(x.left.points, L.comparisonPoints, "comparison points trimmed") };

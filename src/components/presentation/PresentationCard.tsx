@@ -494,14 +494,19 @@ function DeckProgress({ deck, estimateSeconds }: { deck: DeckView; estimateSecon
   }, []);
   const spentMs = now - Date.parse(deck.startedAt);
   const usualMs = Math.max(30, estimateSeconds) * 1000;
-  const pct = Math.min(95, (spentMs / usualMs) * 100);
+  // Waiting to start reads 0 to 5%; planning moves against the usual time, held under 95% until the
+  // deck is really built (a plan sent back runs a little longer, never backwards).
+  const pct = Math.round(deck.status === "PENDING" ? Math.min(5, spentMs / 2000) : Math.min(95, 5 + (spentMs / usualMs) * 90));
   return (
     <div className="space-y-2" role="status">
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
         <LuLoaderCircle className="h-4 w-4 animate-spin text-primary" aria-hidden />
         {deck.stopped ? PRESENTATION_CARD_TEXT.stopped : PRESENTATION_CARD_TEXT.planning}
       </p>
-      <ProgressBar value={pct} label={PRESENTATION_CARD_TEXT.progressLabel} tone={deck.refusals ? "gold" : "primary"} className="max-w-xl" />
+      <div className="flex max-w-xl items-center gap-3">
+        <ProgressBar value={pct} label={PRESENTATION_CARD_TEXT.progressLabel} tone={deck.refusals ? "gold" : "primary"} className="flex-1" />
+        <span className="w-11 shrink-0 text-right font-mono text-sm font-medium tabular-nums text-foreground">{pct}%</span>
+      </div>
       <p className="font-mono text-xs text-muted-foreground">
         {spentMs > usualMs * 1.5 ? PRESENTATION_CARD_TEXT.overdue(duration(spentMs)) : PRESENTATION_CARD_TEXT.elapsed(duration(spentMs), duration(usualMs))}
       </p>

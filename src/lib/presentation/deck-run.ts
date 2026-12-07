@@ -41,7 +41,7 @@ import {
 } from "./deck-plan";
 import { DeckSourceError, deckMedia, deckReportInfo, readDeckSource, type DeckReportInfo } from "./deck-source";
 import { deckTheme, isThemeKey, isThemeTone, recommendTheme, type ThemeKey, type ThemeTone } from "./themes";
-import { layoutDeck, outOfBounds, textProblems, type LaidSlide } from "./layout";
+import { layoutDeck, outOfBounds, textProblems, type DeckMeta, type LaidSlide } from "./layout";
 import { slideText, type SlideSpec } from "./slide-types";
 import { buildDeckPptx, type DeckMedia } from "./build-pptx";
 import { morphReport } from "./inject-morph";
@@ -231,7 +231,19 @@ interface StoredPlan {
 }
 
 function budgetFor(info: DeckReportInfo, run: PresentationRun) {
-  return middleBudget(info.kind, info.level, rangeOf(run));
+  // The length follows the report's figures in the chosen chapters (founder, 7 Dec 2026).
+  return middleBudget(info.kind, info.level, rangeOf(run), picturesIn(run.sourceText).length);
+}
+
+/**
+ * The report's best photograph for the cover and the closing: a real photo (JPEG, never a drawn
+ * diagram or a chart PNG), landscape, the largest. None when the report has no such picture, and
+ * the cover is then the theme's own dark design.
+ */
+export function coverPhotoKey(pictures: { key: string; width: number; height: number }[]): string | null {
+  const photos = pictures.filter((p) => /\.(jpe?g)$/i.test(p.key) && !p.key.startsWith("diagram/") && p.width >= 800 && p.width / Math.max(1, p.height) >= 1.2 && p.width / Math.max(1, p.height) <= 2.4);
+  photos.sort((a, b) => b.width * b.height - a.width * a.height);
+  return photos[0]?.key ?? null;
 }
 
 async function planOnce(run: PresentationRun, info: DeckReportInfo): Promise<{ accepted: StoredPlan } | { refused: string[] }> {
@@ -392,8 +404,10 @@ export async function buildDeck(run: PresentationRun, override?: { themeKey: The
   const info = await deckReportInfo(run.projectId);
   const theme = deckTheme(override?.themeKey ?? (run.themeKey as ThemeKey), override?.themeTone ?? (run.themeTone as ThemeTone));
   const specs = deckSpecs(info, run, plan);
-  const pictures = new Map(picturesIn(run.sourceText).map((p) => [p.key, p]));
-  const keys = [...new Set(specs.flatMap((s) => (s.kind === "figure" ? [s.imageKey] : [])))];
+  const pictureList = picturesIn(run.sourceText);
+  const pictures = new Map(pictureList.map((p) => [p.key, p]));
+  const cover = coverPhotoKey(pictureList);
+  const keys = [...new Set([...specs.flatMap((s) => (s.kind === "figure" ? [s.imageKey] : s.kind === "figures" ? s.images.map((i) => i.imageKey) : [])), ...(cover ? [cover] : [])])];
   const loaded = await deckMedia(info, rangeOf(run), run.sourceText, keys);
   const media = new Map<string, DeckMedia>();
   for (const [k, m] of loaded) {
@@ -402,8 +416,23 @@ export async function buildDeck(run: PresentationRun, override?: { themeKey: The
   }
   const missing = keys.filter((k) => !media.has(k));
   // A picture that cannot be read is left out rather than shown as an empty frame.
-  const usable = specs.filter((s) => s.kind !== "figure" || media.has(s.imageKey));
-  const slides = layoutDeck(usable, theme, new Map([...media].map(([k, m]) => [k, { width: m.width, height: m.height }])));
+  const usable: SlideSpec[] = [];
+  for (const s of specs) {
+    if (s.kind === "figure" && !media.has(s.imageKey)) continue;
+    if (s.kind === "figures") {
+      const images = s.images.filter((i) => media.has(i.imageKey));
+      if (images.length >= 2) usable.push({ ...s, images });
+      else if (images.length === 1) usable.push({ kind: "figure", kicker: s.kicker, title: s.title, imageKey: images[0].imageKey, caption: images[0].caption, points: s.takeaway ? [s.takeaway] : [], notes: s.notes });
+      continue;
+    }
+    usable.push(s);
+  }
+  const meta: DeckMeta = {
+    footer: [info.student, info.matric].filter(Boolean).join(" · ") || undefined,
+    institution: info.university ?? undefined,
+    coverImageKey: cover && media.has(cover) ? cover : undefined,
+  };
+  const slides = layoutDeck(usable, theme, new Map([...media].map(([k, m]) => [k, { width: m.width, height: m.height }])), meta);
   const buffer = await buildDeckPptx({ slides, theme, media, title: info.title, author: info.student });
   return { buffer, slides, specs: usable, missingPictures: missing };
 }

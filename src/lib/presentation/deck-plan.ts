@@ -96,14 +96,25 @@ export const DECK_BUDGET: Record<"SEMINAR" | "IT" | DegreeLevel, { min: number; 
  * by code, and a contents slide when there are three or more sections). A
  * partial range gets a share of the whole budget, never fewer than 6.
  */
-export function middleBudget(kind: ReportKind, level: DegreeLevel, range: DeckRange): { min: number; max: number } {
+export function middleBudget(kind: ReportKind, level: DegreeLevel, range: DeckRange, pictures = 0): { min: number; max: number } {
   const base = kind === "PROJECT" ? DECK_BUDGET[level] : DECK_BUDGET[kind];
   const share = (range.to - range.from + 1) / Math.max(1, range.of);
   const whole = share >= 0.999;
-  const min = whole ? base.min : Math.max(8, Math.round(base.min * share + 3));
-  const max = whole ? base.max : Math.max(min + 4, Math.round(base.max * share + 4));
+  let min = whole ? base.min : Math.max(8, Math.round(base.min * share + 3));
+  let max = whole ? base.max : Math.max(min + 4, Math.round(base.max * share + 4));
+  // The length follows the report's figures (founder, 7 Dec 2026): a figure-heavy engineering
+  // defence reaches 40 to 60 slides (Prince & Dave's ran 60); a text-heavy report stays near 20.
+  const extra = figureAllowance(level, pictures);
+  min += Math.round(extra * 0.4);
+  max += extra;
   // Cover, contents and closing are three of the deck's slides.
   return { min: Math.max(6, min - 3), max: Math.max(8, max - 3) };
+}
+
+/** Extra slides a report's pictures earn: about one per one or two pictures, up to the level's ceiling. */
+export function figureAllowance(level: DegreeLevel, pictures: number): number {
+  const ceiling = level === "PHD" ? 40 : level === "MASTERS" ? 35 : 30;
+  return Math.min(ceiling, Math.ceil(Math.max(0, pictures) * 0.6));
 }
 
 // ── The spine for a range ─────────────────────────────────────────────
@@ -145,7 +156,15 @@ export const DECK_TEXT = {
   system: [
     "You plan the slides for a student's defence presentation at a Nigerian university, from their own report.",
     "You choose each slide from a fixed catalogue and write its words; the design is applied afterwards by code, so you never describe colours, fonts or layout.",
-    "Write for a panel listening in a room: one message per slide, short points, no paragraphs on a slide. Put what the student should SAY in the slide's notes (a short script, under 120 words).",
+    "The deck is led by the work itself: supervisors and panels are won by the student's own diagrams, photographs, plots, screenshots and tables, not by text. Wherever the report has a picture of what is being discussed, show it.",
+    "Pick the slide kind that fits what the slide has to show:",
+    "- figure: one picture large, with up to 3 short points beside it (a block diagram, a circuit, a plot, a photograph, a screenshot).",
+    "- figures: 2 to 4 related pictures side by side, each with its own caption (four views of a prototype, a set of simulation results, before and after).",
+    "- statement: one key sentence set large (the problem, the gap, the headline finding), with an optional supporting line.",
+    "- cards: 2 to 4 numbered cards, each a short heading and one plain sentence: at most 30 words with two cards, 22 with three, 16 with four (significance, scope, contributions, components of a system).",
+    "- bullets: up to 5 short numbered points, only when there is no picture to show.",
+    "- objectives, kpi, chart, table, comparison, process (3 to 6 steps), section, contents: as named.",
+    "Write for a panel listening in a room and for a client reading on a phone: one message per slide, short points, no paragraphs on a slide. Put what the student should SAY in the slide's notes (a short script, under 120 words); notes are kept for the defence prep document, never shown on the slide.",
     "Everything comes from the report. Never invent a number, a finding, a source or a name. Every number on a slide must be a number the report states, written as the report gives it (you may round it).",
     "A chart or table must use figures from one of the report's own tables; name that table in sourceTable. Choose a chart when it shows the pattern faster than the table would: bar or column to compare, line for change over time or along a scale, pie only for parts of one whole with at most six parts.",
     "A figure slide shows one of the report's own pictures, named by its picture key exactly as listed. Its caption says what the picture shows. Never ask for a picture that is not listed.",
@@ -169,8 +188,8 @@ export const DECK_TEXT = {
       "Start each part of the spine with a section slide (kind 'section', number '01', '02', ...).",
       "",
       p.pictures.length
-        ? `THE REPORT'S PICTURES (use only these keys):\n${p.pictures.map((x) => `- ${x.key}${x.caption ? ` — ${x.caption}` : ""}`).join("\n")}`
-        : "The chapters in this range have no pictures: do not plan figure slides.",
+        ? `THE REPORT'S PICTURES (use only these keys). Use every one that shows the work: give an important picture its own figure slide, and group related pictures on a figures slide. Only leave out a picture that repeats another or shows nothing of the work:\n${p.pictures.map((x) => `- ${x.key}${x.caption ? ` — ${x.caption}` : ""}`).join("\n")}`
+        : "The chapters in this range have no pictures: do not plan figure or figures slides; use statement, cards, process, kpi, chart and table slides so the deck is still visual.",
     ].join("\n"),
   sourceHeading: (range: string) => `THE REPORT (${range}), as written:`,
   refused: (problems: string[]) => `Your last plan was refused for these reasons. Plan again and fix every one:\n${problems.map((p) => `- ${p}`).join("\n")}`,
@@ -211,12 +230,16 @@ export const DECK_PLAN_TOOL = {
             categories: STRS,
             series: { type: "array", items: { type: "object", properties: { name: STR, values: { type: "array", items: { type: "number" } } }, required: ["name", "values"] } },
             caption: { ...STR, description: "chart, table, figure: what it shows, e.g. 'Table 4.3 · Respondents by age group'." },
-            takeaway: { ...STR, description: "chart: one sentence on what it shows." },
+            takeaway: { ...STR, description: "chart, figures: one sentence on what it shows." },
             sourceTable: { ...STR, description: "chart, table: the report table the figures come from, e.g. 'Table 4.3'." },
             header: STRS,
             rows: { type: "array", items: STRS },
             imageKey: { ...STR, description: "figure: a picture key from the list, exactly." },
             points: { ...STRS, description: "figure: up to 3 points beside it." },
+            images: { type: "array", items: { type: "object", properties: { imageKey: { ...STR, description: "A picture key from the list, exactly." }, caption: { ...STR, description: "What this picture shows, short." } }, required: ["imageKey", "caption"] }, description: "figures: 2 to 4 pictures." },
+            statement: { ...STR, description: "statement: the one sentence, up to 40 words." },
+            support: { ...STR, description: "statement: an optional supporting line." },
+            cards: { type: "array", items: { type: "object", properties: { heading: STR, text: STR }, required: ["heading", "text"] }, description: "cards: 2 to 4 cards, each a heading and one sentence: up to 30 words with two cards, 22 with three, 16 with four." },
             left: { type: "object", properties: { heading: STR, points: STRS } },
             right: { type: "object", properties: { heading: STR, points: STRS } },
             steps: { type: "array", items: { type: "object", properties: { label: STR, detail: STR }, required: ["label"] } },
@@ -279,6 +302,31 @@ export function toSlideSpec(raw: unknown): SlideSpec | string {
       return { kind, kicker, title, header: strs(r.header), rows: (Array.isArray(r.rows) ? r.rows : []).map((row) => (Array.isArray(row) ? row.map(str) : [])), caption: str(r.caption), sourceTable: str(r.sourceTable) || undefined, notes };
     case "figure":
       return { kind, kicker, title, imageKey: str(r.imageKey), caption: str(r.caption), points: strs(r.points).map(voice), notes };
+    case "figures":
+      return {
+        kind,
+        kicker,
+        title,
+        images: (Array.isArray(r.images) ? r.images : typeof r.images === "string" ? (slideListFrom(r.images) ?? []) : []).map((x) => {
+          const o = (x ?? {}) as Record<string, unknown>;
+          return { imageKey: str(o.imageKey), caption: voice(str(o.caption)) };
+        }),
+        takeaway: str(r.takeaway) ? voice(str(r.takeaway)) : undefined,
+        notes,
+      };
+    case "statement":
+      return { kind, kicker, title, statement: voice(str(r.statement) || str(r.lead) || title), support: str(r.support) ? voice(str(r.support)) : undefined, notes };
+    case "cards":
+      return {
+        kind,
+        kicker,
+        title,
+        cards: (Array.isArray(r.cards) ? r.cards : typeof r.cards === "string" ? (slideListFrom(r.cards) ?? []) : []).map((x) => {
+          const o = (x ?? {}) as Record<string, unknown>;
+          return { heading: voice(str(o.heading)), text: voice(str(o.text)) };
+        }),
+        notes,
+      };
     case "comparison":
       return { kind, kicker, title, left: side(r.left), right: side(r.right), notes };
     case "process":
@@ -347,6 +395,7 @@ export function validateDeckPlan(
   if (slides.length < ctx.budget.min || slides.length > ctx.budget.max + planOverrun(ctx.budget.max)) problems.push(`Plan ${ctx.budget.min} to ${ctx.budget.max} slides; this plan has ${slides.length}.`);
   slides.forEach((s, i) => {
     if (s.kind === "figure" && !ctx.pictureKeys.has(s.imageKey)) problems.push(`Slide ${i + 1} asks for picture "${s.imageKey}", which is not one of the report's pictures.`);
+    if (s.kind === "figures") for (const im of s.images) if (!ctx.pictureKeys.has(im.imageKey)) problems.push(`Slide ${i + 1} asks for picture "${im.imageKey}", which is not one of the report's pictures.`);
   });
   const numberFaults: string[] = [];
   slides.forEach((s, i) => {

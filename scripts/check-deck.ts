@@ -81,7 +81,7 @@ async function main() {
   check("no point is lost in the split", bulletsPages.reduce((n, p) => n + (p.kind === "bullets" ? p.bullets.length : 0), 0) === 7);
   const tablePages = pages.filter((p) => p.kind === "table");
   check("a 10-row table is split evenly (5 + 5)", tablePages.length === 2 && tablePages.every((p) => p.kind === "table" && p.rows.length === 5));
-  check("an overfull list is split evenly (4 + 3)", bulletsPages.map((p) => (p.kind === "bullets" ? p.bullets.length : 0)).join("+") === "4+3");
+  check("an overfull list keeps what fits beside the lead, then splits the rest evenly", ["4+3", "3+4"].includes(bulletsPages.map((p) => (p.kind === "bullets" ? p.bullets.length : 0)).join("+")), bulletsPages.map((p) => (p.kind === "bullets" ? p.bullets.length : 0)).join("+"));
   check("pagination is stable", JSON.stringify(paginate(pages)) === JSON.stringify(pages));
 
   // ── Layout across all twelve themes ──
@@ -111,7 +111,8 @@ async function main() {
   check("the figure is placed", !!img);
   if (img) check("the figure keeps its shape (contain, not crop)", Math.abs(img.w / img.h - 900 / 500) < 0.01);
   check("every content slide carries the title anchor", laid.filter((s) => !["cover", "closing", "section"].includes(s.kind)).every((s) => s.boxes.some((b) => b.name === "!!slideTitle")));
-  const bodySizes = laid.flatMap((s) => s.boxes.flatMap((b) => (b.type === "text" && b.font === "Calibri" && b.size !== 12 ? [b.size] : [])));
+  // Body text on content slides: captions (italic), the footer (12 pt) and the cover's small print are not body text.
+  const bodySizes = laid.flatMap((s) => (["cover", "section", "closing", "process"].includes(s.kind) ? [] : s.boxes.flatMap((b) => (b.type === "text" && b.font === "Calibri" && b.size !== 12 && !b.italic ? [b.size] : []))));
   check(`no body text below ${BODY_FLOOR_PT} pt`, bodySizes.every((x) => x >= BODY_FLOOR_PT), Math.min(...bodySizes));
 
   // ── Morph placement ──

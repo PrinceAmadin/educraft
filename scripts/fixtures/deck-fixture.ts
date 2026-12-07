@@ -126,6 +126,34 @@ export const DECK_FIXTURE: SlideSpec[] = [
     caption: "Table 4.3 · Daily solar yield, cooling load and battery state of charge",
   },
   {
+    kind: "statement",
+    kicker: "The problem",
+    title: "Why tomatoes rot before they sell",
+    statement: "Up to 42% of the tomatoes harvested in Kano are lost before they reach a buyer, most of them to heat in the first three days.",
+    support: "Field survey of 60 farmers, Chapter One",
+  },
+  {
+    kind: "figures",
+    kicker: "Construction",
+    title: "Building the cold room",
+    images: [
+      { imageKey: FIXTURE_FIGURE_KEY, caption: "Insulated walls before cladding" },
+      { imageKey: FIXTURE_FIGURE_KEY, caption: "The DC compressor mounted" },
+      { imageKey: FIXTURE_FIGURE_KEY, caption: "Panels on the roof frame" },
+    ],
+    takeaway: "Built from locally available materials in three weeks.",
+  },
+  {
+    kind: "cards",
+    kicker: "Significance",
+    title: "What the study gives",
+    cards: [
+      { heading: "Farmers", text: "A cold room a cooperative can own and run without fuel." },
+      { heading: "Engineers", text: "A tested sizing method for solar cold rooms in the Sahel." },
+      { heading: "Policy", text: "Evidence for funding shared cold rooms in rural markets." },
+    ],
+  },
+  {
     kind: "comparison",
     kicker: "Discussion",
     title: "Against the alternatives",
