@@ -80,7 +80,8 @@ function fieldChanges(row: ServiceRow, target: CatalogueService): Change[] {
   if (target.downpaymentPercentage !== undefined) {
     compare("downpayment %", row.downpaymentPercentage, target.downpaymentPercentage);
   }
-  if (!row.isActive) out.push({ field: "active", from: "no", to: "yes" });
+  // On/off is the founder's switch in the app (Settings > Services), never this
+  // file's: an existing service keeps whatever state it has (founder, 8 Dec 2026).
   return out;
 }
 
@@ -222,12 +223,12 @@ async function main() {
           ...fields,
           pricingModel: fields.pricingModel ?? PricingModel.FIXED,
           sortOrder: p.sortOrder,
-          isActive: true,
         };
         const saved = await tx.service.upsert({
           where: { serviceCode: fields.serviceCode },
+          // No isActive here: switching a service on or off belongs to the app.
           update: data,
-          create: { ...data, requiresDownpayment: true, downpaymentPercentage: fields.downpaymentPercentage ?? 45 },
+          create: { ...data, isActive: true, requiresDownpayment: true, downpaymentPercentage: fields.downpaymentPercentage ?? 45 },
         });
 
         if (variants) {
