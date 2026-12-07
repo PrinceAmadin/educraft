@@ -389,6 +389,10 @@ model Service {
   deliverables             String?
   expressDeliverySurcharge Float?
   sortOrder                Int             @default(0)
+  /// How the price follows other services (BUNDLE | SHARE | SAME_AS); null = its own price. See src/lib/price-rules.ts
+  pricingRule              Json?
+  /// FINAL_YEAR | GENERAL = the express fee follows that group's shared fee; null = its own fee
+  expressGroup             String?
   createdAt                DateTime        @default(now())
   updatedAt                DateTime        @updatedAt
 

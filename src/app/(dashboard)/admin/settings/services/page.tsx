@@ -3,12 +3,13 @@ import { auth } from "@/lib/auth";
 import { SettingsTabs } from "@/components/settings/SettingsTabs";
 import { ServiceCatalogManager } from "@/components/settings/ServiceCatalogManager";
 import { listServices } from "@/lib/services/service-catalog";
+import { loadPricingSettings } from "@/lib/services/pricing-engine";
 
 export const metadata: Metadata = { title: "Services" };
 export const dynamic = "force-dynamic";
 
 export default async function ServiceSettingsPage() {
-  const [session, services] = await Promise.all([auth(), listServices()]);
+  const [session, services, pricing] = await Promise.all([auth(), listServices(), loadPricingSettings()]);
   const canManage = session?.user?.role === "SUPER_ADMIN";
 
   return (
@@ -39,7 +40,7 @@ export default async function ServiceSettingsPage() {
           </p>
         ) : null}
         <div className="mt-4">
-          <ServiceCatalogManager services={services} canManage={canManage} />
+          <ServiceCatalogManager services={services} pricing={pricing} canManage={canManage} />
         </div>
       </div>
     </div>

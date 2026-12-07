@@ -37,8 +37,8 @@ export type CatalogueService = {
   downpaymentPercentage?: number;
 };
 
-const EXPRESS_GENERAL = 2000;
-const EXPRESS_FINAL_YEAR = 5000;
+export const EXPRESS_GENERAL = 2000;
+export const EXPRESS_FINAL_YEAR = 5000;
 
 export const SERVICE_CATALOGUE: CatalogueService[] = [
   // ── Section A.1: Final year report ──
@@ -57,7 +57,7 @@ export const SERVICE_CATALOGUE: CatalogueService[] = [
     serviceCode: "PPT-PG",
     serviceName: "PowerPoint (Postgraduate Defence Slides)",
     category: ServiceCategory.DESIGN,
-    basePrice: 13000,
+    basePrice: 15000,
     intakeFormTemplate: "design_presentation",
     estimatedDays: 5,
     expressDeliverySurcharge: EXPRESS_FINAL_YEAR,
@@ -91,11 +91,11 @@ export const SERVICE_CATALOGUE: CatalogueService[] = [
     serviceCode: "FYP-FULL",
     serviceName: "Final Year Project (Full)",
     category: ServiceCategory.ACADEMIC,
-    basePrice: 70000,
+    basePrice: 75000,
     intakeFormTemplate: "academic_fyp",
     estimatedDays: 30,
     description: "Full 5-chapter final year project report.",
-    expressDeliverySurcharge: EXPRESS_FINAL_YEAR,
+    expressDeliverySurcharge: 10000,
     variants: [{ name: "With Data Analysis", priceAddon: 20000 }],
   },
   {
@@ -138,26 +138,26 @@ export const SERVICE_CATALOGUE: CatalogueService[] = [
     serviceCode: "FYP-CH4",
     serviceName: "Final Year Project (Chapter 4 Only)",
     category: ServiceCategory.ACADEMIC,
-    basePrice: 25000,
+    basePrice: 26500,
     intakeFormTemplate: "academic_fyp_chapter",
     estimatedDays: 7,
     expressDeliverySurcharge: EXPRESS_FINAL_YEAR,
-    variants: [{ name: "With Data Analysis", priceAddon: 6500 }],
+    variants: [{ name: "With Data Analysis", priceAddon: 7000 }],
   },
   {
     serviceCode: "COMBO-PR",
     serviceName: "Proposal + Report (without DA)",
     category: ServiceCategory.ACADEMIC,
-    basePrice: 87000,
+    basePrice: 92000,
     intakeFormTemplate: "academic_fyp_combo",
     estimatedDays: 28,
-    expressDeliverySurcharge: EXPRESS_FINAL_YEAR,
+    expressDeliverySurcharge: 10000,
   },
   {
     serviceCode: "COMBO-PR-DA",
     serviceName: "Proposal + Report (with DA)",
     category: ServiceCategory.ACADEMIC,
-    basePrice: 107000,
+    basePrice: 112000,
     intakeFormTemplate: "academic_fyp_combo",
     estimatedDays: 28,
     expressDeliverySurcharge: EXPRESS_FINAL_YEAR,
@@ -166,7 +166,7 @@ export const SERVICE_CATALOGUE: CatalogueService[] = [
     serviceCode: "COMBO-RS",
     serviceName: "Report (without DA) + Slides",
     category: ServiceCategory.ACADEMIC,
-    basePrice: 80000,
+    basePrice: 85000,
     intakeFormTemplate: "academic_fyp_combo",
     estimatedDays: 25,
     expressDeliverySurcharge: EXPRESS_FINAL_YEAR,
@@ -175,7 +175,7 @@ export const SERVICE_CATALOGUE: CatalogueService[] = [
     serviceCode: "COMBO-RS-DA",
     serviceName: "Report (with DA) + Slides",
     category: ServiceCategory.ACADEMIC,
-    basePrice: 100000,
+    basePrice: 105000,
     intakeFormTemplate: "academic_fyp_combo",
     estimatedDays: 25,
     expressDeliverySurcharge: EXPRESS_FINAL_YEAR,
@@ -184,7 +184,7 @@ export const SERVICE_CATALOGUE: CatalogueService[] = [
     serviceCode: "COMBO-PRDS",
     serviceName: "Proposal + DA Report + Slides",
     category: ServiceCategory.ACADEMIC,
-    basePrice: 120000,
+    basePrice: 125000,
     intakeFormTemplate: "academic_fyp_combo",
     estimatedDays: 30,
     expressDeliverySurcharge: EXPRESS_FINAL_YEAR,
@@ -193,7 +193,7 @@ export const SERVICE_CATALOGUE: CatalogueService[] = [
     serviceCode: "COMBO-PFRS",
     serviceName: "Proposal + Full Report + Slides",
     category: ServiceCategory.ACADEMIC,
-    basePrice: 100000,
+    basePrice: 105000,
     intakeFormTemplate: "academic_fyp_combo",
     estimatedDays: 30,
     expressDeliverySurcharge: EXPRESS_FINAL_YEAR,
@@ -207,7 +207,7 @@ export const SERVICE_CATALOGUE: CatalogueService[] = [
     serviceCode: "FYP-CHAPTERS",
     serviceName: "Final Year Project (Chapter-based)",
     category: ServiceCategory.ACADEMIC,
-    basePrice: 70000,
+    basePrice: 75000,
     intakeFormTemplate: "academic_fyp",
     estimatedDays: 14,
     description:

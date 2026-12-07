@@ -145,6 +145,38 @@ const optionalMoney = z.preprocess(
   z.coerce.number().nonnegative().optional()
 );
 
+/** How a service's price follows others (see src/lib/price-rules.ts). */
+const serviceCodeRef = z.string().trim().toUpperCase().min(2).max(30);
+export const pricingRuleSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("BUNDLE"),
+    parts: z
+      .array(z.object({ code: serviceCodeRef, variant: z.string().trim().max(80).optional() }))
+      .min(2, "A bundle needs at least two services")
+      .max(8),
+    discount: z.union([z.literal("SHARED"), z.coerce.number().int("Whole naira only").nonnegative("Must be 0 or more")]),
+  }),
+  z.object({
+    kind: z.literal("SHARE"),
+    of: serviceCodeRef,
+    percent: z.coerce.number().gt(0, "More than 0").max(100, "At most 100"),
+  }),
+  z.object({ kind: z.literal("SAME_AS"), of: serviceCodeRef }),
+]);
+export const expressGroupSchema = z.enum(["FINAL_YEAR", "GENERAL"]);
+
+/** The shared figures on Settings > Services. */
+export const pricingSettingsSchema = z.object({
+  comboDiscount: z.coerce.number().int("Whole naira only").nonnegative("Must be 0 or more").optional(),
+  expressFees: z
+    .object({
+      FINAL_YEAR: z.coerce.number().int("Whole naira only").nonnegative("Must be 0 or more").nullable().optional(),
+      GENERAL: z.coerce.number().int("Whole naira only").nonnegative("Must be 0 or more").nullable().optional(),
+    })
+    .optional(),
+});
+export type PricingSettingsBody = z.infer<typeof pricingSettingsSchema>;
+
 export const createServiceSchema = z.object({
   serviceCode: z
     .string()
@@ -165,6 +197,10 @@ export const createServiceSchema = z.object({
   deliverables: text(1000),
   expressDeliverySurcharge: optionalMoney,
   sortOrder: z.coerce.number().int().optional(),
+  /** null = its own price. */
+  pricingRule: pricingRuleSchema.nullable().optional(),
+  /** null = its own express fee. */
+  expressGroup: expressGroupSchema.nullable().optional(),
 });
 export type CreateServiceInput = z.infer<typeof createServiceSchema>;
 

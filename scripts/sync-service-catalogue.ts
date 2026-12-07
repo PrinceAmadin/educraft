@@ -97,6 +97,29 @@ function fieldChanges(row: ServiceRow, target: CatalogueService): Change[] {
  * reported as an innocuous "active no → yes". Found by the dry run the standing
  * rule requires before applying, which is exactly what that rule is for.
  */
+/**
+ * A price that follows a rule (Settings > Services, `Service.pricingRule`) or
+ * an express fee that follows its group (`Service.expressGroup`) belongs to the
+ * pricing engine, not to this file: the sync keeps the live figure, so it can
+ * never undo a re-price the founder made in the app.
+ */
+function withLivePrices(row: ServiceRow, target: CatalogueService): CatalogueService {
+  const out: CatalogueService = { ...target };
+  if (row.pricingRule !== null) {
+    out.basePrice = row.basePrice;
+    if (out.variants) {
+      out.variants = out.variants.map((v) => {
+        const live = row.variants.find((x) => x.isActive && x.name === v.name);
+        return live ? { ...v, priceAddon: live.priceAddon } : v;
+      });
+    }
+  }
+  if (row.expressGroup !== null && out.expressDeliverySurcharge !== undefined) {
+    out.expressDeliverySurcharge = row.expressDeliverySurcharge ?? undefined;
+  }
+  return out;
+}
+
 function isRetired(serviceCode: string): boolean {
   return (RETIRED_SERVICE_CODES as readonly string[]).includes(serviceCode);
 }
@@ -137,9 +160,10 @@ async function main() {
     .map((target, sortOrder) => ({ target, sortOrder }))
     .filter(({ target }) => !isRetired(target.serviceCode))
     .filter(({ target }) => inScope(target.serviceCode))
-    .map(({ target, sortOrder }) => {
-      const row = byCode.get(target.serviceCode) ?? null;
-      if (!row) return { target, sortOrder, row, changes: [], reorderOnly: false };
+    .map(({ target: written, sortOrder }) => {
+      const row = byCode.get(written.serviceCode) ?? null;
+      if (!row) return { target: written, sortOrder, row, changes: [], reorderOnly: false };
+      const target = withLivePrices(row, written);
       const changes = [...fieldChanges(row, target), ...variantChanges(row, target)];
       return { target, sortOrder, row, changes, reorderOnly: changes.length === 0 && row.sortOrder !== sortOrder };
     });

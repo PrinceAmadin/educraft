@@ -1,6 +1,15 @@
 import { Prisma, type ServiceCategory, type PricingModel } from "@prisma/client";
 import { db } from "@/lib/db";
 import type { CreateServiceInput, UpdateServiceInput } from "@/lib/validations/settings";
+import {
+  parseExpressGroup,
+  parseRule,
+  validateRule,
+  type ExpressGroup,
+  type PriceChange,
+  type PricingRule,
+} from "@/lib/price-rules";
+import { PRICING_TX, loadPricedServices, repriceAll } from "@/lib/services/pricing-engine";
 
 export class ServiceCatalogError extends Error {}
 
@@ -20,6 +29,9 @@ export interface ServiceRow {
   deliverables: string | null;
   expressDeliverySurcharge: number | null;
   sortOrder: number;
+  pricingRule: PricingRule | null;
+  expressGroup: ExpressGroup | null;
+  variants: { name: string; priceAddon: number; isActive: boolean }[];
   variantCount: number;
   projectCount: number;
 }
@@ -27,7 +39,10 @@ export interface ServiceRow {
 export async function listServices(): Promise<ServiceRow[]> {
   const rows = await db.service.findMany({
     orderBy: [{ category: "asc" }, { sortOrder: "asc" }, { serviceName: "asc" }],
-    include: { _count: { select: { variants: true, projects: true } } },
+    include: {
+      _count: { select: { variants: true, projects: true } },
+      variants: { orderBy: { sortOrder: "asc" }, select: { name: true, priceAddon: true, isActive: true } },
+    },
   });
   return rows.map((r) => ({
     id: r.id,
@@ -45,31 +60,56 @@ export async function listServices(): Promise<ServiceRow[]> {
     deliverables: r.deliverables,
     expressDeliverySurcharge: r.expressDeliverySurcharge,
     sortOrder: r.sortOrder,
+    pricingRule: parseRule(r.pricingRule),
+    expressGroup: parseExpressGroup(r.expressGroup),
+    variants: r.variants,
     variantCount: r._count.variants,
     projectCount: r._count.projects,
   }));
 }
 
-export async function createService(input: CreateServiceInput): Promise<{ id: string }> {
+/** Refuse a rule that points at nothing, itself, a switched-off service or a circle. */
+async function assertRule(tx: Prisma.TransactionClient, code: string, rule: PricingRule | null | undefined) {
+  if (!rule) return;
+  const problems = validateRule(code, rule, await loadPricedServices(tx));
+  if (problems.length) throw new ServiceCatalogError(problems.join(" "));
+}
+
+function ruleJson(rule: PricingRule | null | undefined) {
+  if (rule === undefined) return undefined;
+  return rule === null ? Prisma.DbNull : (rule as unknown as Prisma.InputJsonValue);
+}
+
+export async function createService(
+  input: CreateServiceInput,
+  actorUserId: string,
+): Promise<{ id: string; repriced: PriceChange[] }> {
   try {
-    return await db.service.create({
-      data: {
-        serviceCode: input.serviceCode,
-        serviceName: input.serviceName,
-        category: input.category,
-        basePrice: input.basePrice,
-        pricingModel: input.pricingModel,
-        intakeFormTemplate: input.intakeFormTemplate,
-        estimatedDays: input.estimatedDays,
-        requiresDownpayment: input.requiresDownpayment,
-        downpaymentPercentage: input.downpaymentPercentage,
-        description: input.description || null,
-        deliverables: input.deliverables || null,
-        expressDeliverySurcharge: input.expressDeliverySurcharge ?? null,
-        sortOrder: input.sortOrder ?? 0,
-      },
-      select: { id: true },
-    });
+    return await db.$transaction(async (tx) => {
+      await assertRule(tx, input.serviceCode, input.pricingRule);
+      const created = await tx.service.create({
+        data: {
+          serviceCode: input.serviceCode,
+          serviceName: input.serviceName,
+          category: input.category,
+          basePrice: input.basePrice,
+          pricingModel: input.pricingModel,
+          intakeFormTemplate: input.intakeFormTemplate,
+          estimatedDays: input.estimatedDays,
+          requiresDownpayment: input.requiresDownpayment,
+          downpaymentPercentage: input.downpaymentPercentage,
+          description: input.description || null,
+          deliverables: input.deliverables || null,
+          expressDeliverySurcharge: input.expressDeliverySurcharge ?? null,
+          sortOrder: input.sortOrder ?? 0,
+          pricingRule: ruleJson(input.pricingRule),
+          expressGroup: input.expressGroup ?? null,
+        },
+        select: { id: true },
+      });
+      const repriced = await repriceAll(tx, actorUserId, `Service ${input.serviceCode} added`);
+      return { id: created.id, repriced };
+    }, PRICING_TX);
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
       throw new ServiceCatalogError("That service code is already in use");
@@ -78,7 +118,16 @@ export async function createService(input: CreateServiceInput): Promise<{ id: st
   }
 }
 
-export async function updateService(id: string, input: UpdateServiceInput): Promise<void> {
+/**
+ * Save a service and re-price everything that follows it, in one transaction.
+ * A rule-based price is worked out, so a typed price for such a service is
+ * overwritten by the rule.
+ */
+export async function updateService(
+  id: string,
+  input: UpdateServiceInput,
+  actorUserId: string,
+): Promise<{ repriced: PriceChange[] }> {
   const data: Prisma.ServiceUpdateInput = {};
   if (input.serviceName !== undefined) data.serviceName = input.serviceName;
   if (input.category !== undefined) data.category = input.category;
@@ -95,11 +144,20 @@ export async function updateService(id: string, input: UpdateServiceInput): Prom
     data.expressDeliverySurcharge = input.expressDeliverySurcharge ?? null;
   if (input.sortOrder !== undefined) data.sortOrder = input.sortOrder;
   if (input.isActive !== undefined) data.isActive = input.isActive;
+  if (input.pricingRule !== undefined) data.pricingRule = ruleJson(input.pricingRule);
+  if (input.expressGroup !== undefined) data.expressGroup = input.expressGroup;
 
-  if (Object.keys(data).length === 0) return;
+  if (Object.keys(data).length === 0) return { repriced: [] };
 
   try {
-    await db.service.update({ where: { id }, data });
+    return await db.$transaction(async (tx) => {
+      const current = await tx.service.findUnique({ where: { id }, select: { serviceCode: true } });
+      if (!current) throw new ServiceCatalogError("Service not found");
+      await assertRule(tx, current.serviceCode, input.pricingRule);
+      await tx.service.update({ where: { id }, data });
+      const repriced = await repriceAll(tx, actorUserId, `Service ${current.serviceCode} edited`);
+      return { repriced };
+    }, PRICING_TX);
   } catch (err) {
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2025") {
       throw new ServiceCatalogError("Service not found");

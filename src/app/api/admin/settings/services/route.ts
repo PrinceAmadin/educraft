@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { badRequest, requireSuperAdmin, serverError } from "@/lib/api";
+import { rateLimited } from "@/lib/rate-limit";
 import { createServiceSchema } from "@/lib/validations/settings";
 import { createService, ServiceCatalogError } from "@/lib/services/service-catalog";
 
@@ -18,7 +19,9 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return badRequest("Please check the form", parsed.error.flatten());
 
   try {
-    const service = await createService(parsed.data);
+    const limited = await rateLimited(guard.session.userId, "services:save", 30);
+    if (limited) return limited;
+    const service = await createService(parsed.data, guard.session.userId);
     return NextResponse.json(service, { status: 201 });
   } catch (error) {
     if (error instanceof ServiceCatalogError) {

@@ -125,6 +125,7 @@ const AUDITED: { file: string; fn: string; action: string }[] = [
   { file: "src/lib/services/finance/coupons.ts", fn: "setCooApproval", action: "changed_coupon_approval" },
   { file: "src/lib/services/anthropic-key.ts", fn: "setAnthropicKey", action: "changed_anthropic_key" },
   { file: "src/lib/services/anthropic-key.ts", fn: "clearAnthropicKey", action: "cleared_anthropic_key" },
+  { file: "src/lib/services/pricing-engine.ts", fn: "repriceAll", action: "repriced_services" },
 ];
 for (const a of AUDITED) {
   const full = join(ROOT, a.file);

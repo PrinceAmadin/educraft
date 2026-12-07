@@ -100,7 +100,9 @@
     "check:coupons": "tsx scripts/check-coupons.ts",
     "check:deck": "tsx scripts/check-deck.ts",
     "check:instalments": "tsx scripts/check-instalments.ts",
-    "check:removal": "tsx scripts/check-removal.ts"
+    "check:removal": "tsx scripts/check-removal.ts",
+    "check:pricing": "tsx scripts/check-pricing.ts",
+    "pricing:seed-rules": "dotenv -e .env.local -- tsx scripts/seed-pricing-rules.ts"
   },
   "prisma": {
     "seed": "dotenv -e .env.local -- tsx prisma/seed.ts"

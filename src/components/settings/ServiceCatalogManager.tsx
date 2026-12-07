@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useForm, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleAlert, Loader2, Plus, Pencil } from "lucide-react";
-import { LuLayers, LuPackage } from "react-icons/lu";
+import { LuLayers, LuPackage, LuLink2, LuTrash2 } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -24,6 +24,56 @@ import { createServiceSchema, updateServiceSchema } from "@/lib/validations/sett
 import type { CreateServiceInput } from "@/lib/validations/settings";
 import type { ServiceRow } from "@/lib/services/service-catalog";
 import { formatNaira } from "@/lib/utils";
+import {
+  EXPRESS_GROUPS,
+  PRICING_TEXT,
+  computePrices,
+  describeWorkedPrice,
+  fieldLabel,
+  ruleChip,
+  validateRule,
+  type ExpressGroup,
+  type PriceChange,
+  type PricedService,
+  type PricingRule,
+  type PricingSettings,
+  type RuleKind,
+} from "@/lib/price-rules";
+
+function toPriced(rows: ServiceRow[]): PricedService[] {
+  return rows.map((r) => ({
+    id: r.id,
+    code: r.serviceCode,
+    name: r.serviceName,
+    isActive: r.isActive,
+    basePrice: r.basePrice,
+    express: r.expressDeliverySurcharge,
+    expressGroup: r.expressGroup,
+    rule: r.pricingRule,
+    variants: r.variants.map((v) => ({ ...v })),
+  }));
+}
+
+const showNaira = (n: number | null) => (n === null ? "none" : formatNaira(n));
+
+/** "Saving this also changes N services": every before → after, for a confirm step. */
+function ChangeList({ changes }: { changes: PriceChange[] }) {
+  return (
+    <ul className="max-h-72 space-y-1.5 overflow-y-auto text-sm">
+      {changes.map((c, i) => (
+        <li key={i} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 rounded-lg bg-zone px-3 py-2">
+          <span className="min-w-0">
+            <span className="font-mono text-xs text-foreground">{c.code}</span>{" "}
+            <span className="text-muted-foreground">{fieldLabel(c.field)}</span>
+          </span>
+          <span className="font-mono tabular-nums text-foreground">
+            {showNaira(c.from)} <span className="text-muted-foreground">→</span> {showNaira(c.to)}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /** Shared shape the form works with — a superset of create/update inputs. */
 type ServiceFormValues = Omit<CreateServiceInput, "serviceCode"> & {
@@ -39,9 +89,11 @@ const PRICING_MODELS = [
 
 export function ServiceCatalogManager({
   services,
+  pricing,
   canManage,
 }: {
   services: ServiceRow[];
+  pricing: PricingSettings;
   canManage: boolean;
 }) {
   const router = useRouter();
@@ -76,6 +128,8 @@ export function ServiceCatalogManager({
 
   return (
     <div className="space-y-6">
+      <SharedPricing services={services} pricing={pricing} canManage={canManage} />
+
       {canManage ? (
         <div className="flex justify-end">
           <Button size="sm" onClick={openCreate}>
@@ -114,8 +168,11 @@ export function ServiceCatalogManager({
                   </Badge>
                 </div>
                 <div className="mt-2 flex items-center justify-between text-sm">
-                  <span className="font-mono tabular-nums text-foreground">
-                    {s.pricingModel === "FIXED" ? formatNaira(s.basePrice) : PRICING_MODELS.find((p) => p.value === s.pricingModel)?.label}
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono tabular-nums text-foreground">
+                      {s.pricingModel === "FIXED" ? formatNaira(s.basePrice) : PRICING_MODELS.find((p) => p.value === s.pricingModel)?.label}
+                    </span>
+                    <RuleChip rule={s.pricingRule} />
                   </span>
                   <span className="text-xs text-muted-foreground">{s.downpaymentPercentage}% down</span>
                 </div>
@@ -154,10 +211,13 @@ export function ServiceCatalogManager({
                       <p className="font-medium text-foreground">{s.serviceName}</p>
                       <p className="font-mono text-xs text-muted-foreground">{s.serviceCode}</p>
                     </td>
-                    <td className="px-4 py-3 font-mono tabular-nums text-foreground">
-                      {s.pricingModel === "FIXED"
-                        ? formatNaira(s.basePrice)
-                        : PRICING_MODELS.find((p) => p.value === s.pricingModel)?.label}
+                    <td className="px-4 py-3">
+                      <span className="font-mono tabular-nums text-foreground">
+                        {s.pricingModel === "FIXED"
+                          ? formatNaira(s.basePrice)
+                          : PRICING_MODELS.find((p) => p.value === s.pricingModel)?.label}
+                      </span>
+                      <div className="mt-1"><RuleChip rule={s.pricingRule} /></div>
                     </td>
                     <td className="px-4 py-3 font-mono tabular-nums text-muted-foreground">
                       {s.downpaymentPercentage}%
@@ -192,6 +252,8 @@ export function ServiceCatalogManager({
             <ServiceForm
               key={editing?.id ?? "new"}
               initial={editing}
+              services={services}
+              pricing={pricing}
               onDone={() => close(true)}
               onCancel={() => close(false)}
             />
@@ -202,21 +264,209 @@ export function ServiceCatalogManager({
   );
 }
 
+function RuleChip({ rule }: { rule: PricingRule | null }) {
+  const label = ruleChip(rule);
+  if (!label) return null;
+  return (
+    <Badge variant="info" className="gap-1 font-normal">
+      <LuLink2 className="size-3" aria-hidden />
+      {label}
+    </Badge>
+  );
+}
+
+/** The figures several services share: the combo discount and the express fees. */
+function SharedPricing({
+  services,
+  pricing,
+  canManage,
+}: {
+  services: ServiceRow[];
+  pricing: PricingSettings;
+  canManage: boolean;
+}) {
+  const router = useRouter();
+  const [discount, setDiscount] = React.useState(String(pricing.comboDiscount));
+  const [fees, setFees] = React.useState<Record<ExpressGroup, string>>({
+    FINAL_YEAR: pricing.expressFees.FINAL_YEAR === null ? "" : String(pricing.expressFees.FINAL_YEAR),
+    GENERAL: pricing.expressFees.GENERAL === null ? "" : String(pricing.expressFees.GENERAL),
+  });
+  const [confirm, setConfirm] = React.useState<PriceChange[] | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [saving, setSaving] = React.useState(false);
+
+  const usedBy = (g: ExpressGroup) => services.filter((s) => s.isActive && s.expressGroup === g).length;
+  const comboCount = services.filter((s) => s.isActive && s.pricingRule?.kind === "BUNDLE" && s.pricingRule.discount === "SHARED").length;
+
+  function next(): PricingSettings | null {
+    const num = (v: string) => (v.trim() === "" ? null : Number(v));
+    const d = Number(discount);
+    const f = { FINAL_YEAR: num(fees.FINAL_YEAR), GENERAL: num(fees.GENERAL) };
+    const bad = (n: number | null) => n !== null && (!Number.isInteger(n) || n < 0);
+    if (discount.trim() === "" || bad(d) || bad(f.FINAL_YEAR) || bad(f.GENERAL)) {
+      setError("Use whole naira, 0 or more.");
+      return null;
+    }
+    return { comboDiscount: d, expressFees: f };
+  }
+
+  function review() {
+    setError(null);
+    const settings = next();
+    if (!settings) return;
+    const { changes } = computePrices(toPriced(services), settings);
+    if (changes.length === 0) {
+      setError("Nothing would change.");
+      return;
+    }
+    setConfirm(changes);
+  }
+
+  async function save() {
+    const settings = next();
+    if (!settings) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/settings/services/pricing", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(settings),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(body?.error ?? "That could not be saved.");
+      }
+      setConfirm(null);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That could not be saved.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="rounded-xl bg-zone p-4 sm:p-5">
+      <h3 className="text-sm font-semibold text-foreground">Shared pricing</h3>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Change one figure here and every service that uses it is re-priced. {PRICING_TEXT.frozen}
+      </p>
+      <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <Field
+          label="Combo discount (₦)"
+          htmlFor="comboDiscount"
+          hint={`Taken off ${comboCount} combo${comboCount === 1 ? "" : "s"} using the shared discount`}
+        >
+          <Input
+            id="comboDiscount"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            disabled={!canManage}
+            value={discount}
+            onChange={(e) => setDiscount(e.target.value)}
+          />
+        </Field>
+        {EXPRESS_GROUPS.map((g) => (
+          <Field
+            key={g}
+            label={g === "FINAL_YEAR" ? "Final-year express fee (₦)" : "General express fee (₦)"}
+            htmlFor={`express-${g}`}
+            hint={`${usedBy(g)} service${usedBy(g) === 1 ? "" : "s"} use it. Blank = no express.`}
+          >
+            <Input
+              id={`express-${g}`}
+              type="number"
+              inputMode="numeric"
+              min={0}
+              disabled={!canManage}
+              value={fees[g]}
+              onChange={(e) => setFees((f) => ({ ...f, [g]: e.target.value }))}
+            />
+          </Field>
+        ))}
+      </div>
+      {error && !confirm ? <p className="mt-3 text-sm text-danger">{error}</p> : null}
+      {canManage ? (
+        <div className="mt-4 flex justify-end">
+          <Button size="sm" onClick={review}>Review changes</Button>
+        </div>
+      ) : null}
+
+      <Dialog open={confirm !== null} onOpenChange={(o) => !o && !saving && setConfirm(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Re-price {confirm?.length ?? 0} figure{confirm?.length === 1 ? "" : "s"}?</DialogTitle>
+            <DialogDescription>{PRICING_TEXT.frozen}</DialogDescription>
+          </DialogHeader>
+          {confirm ? <ChangeList changes={confirm} /> : null}
+          {error ? <p className="text-sm text-danger">{error}</p> : null}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="ghost" size="sm" disabled={saving} onClick={() => setConfirm(null)}>Back</Button>
+            <Button size="sm" disabled={saving} onClick={save}>
+              {saving ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+              Save and re-price
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </section>
+  );
+}
+
+type RuleChoice = RuleKind | "OWN";
+type ExpressChoice = ExpressGroup | "OWN";
+
 function ServiceForm({
   initial,
+  services,
+  pricing,
   onDone,
   onCancel,
 }: {
   initial: ServiceRow | null;
+  services: ServiceRow[];
+  pricing: PricingSettings;
   onDone: () => void;
   onCancel: () => void;
 }) {
   const isEdit = initial !== null;
   const [submitError, setSubmitError] = React.useState<string | null>(null);
+  const [pending, setPending] = React.useState<{ data: ServiceFormValues; changes: PriceChange[] } | null>(null);
+
+  // How the price is worked out.
+  const rule0 = initial?.pricingRule ?? null;
+  const [kind, setKind] = React.useState<RuleChoice>(rule0?.kind ?? "OWN");
+  const [parts, setParts] = React.useState<{ code: string; variant: string }[]>(
+    rule0?.kind === "BUNDLE" ? rule0.parts.map((p) => ({ code: p.code, variant: p.variant ?? "" })) : [{ code: "", variant: "" }, { code: "", variant: "" }],
+  );
+  const [ownDiscount, setOwnDiscount] = React.useState<string>(
+    rule0?.kind === "BUNDLE" && rule0.discount !== "SHARED" ? String(rule0.discount) : "",
+  );
+  const [of, setOf] = React.useState(rule0 && rule0.kind !== "BUNDLE" ? rule0.of : "");
+  const [percent, setPercent] = React.useState(rule0?.kind === "SHARE" ? String(rule0.percent) : "");
+  const [expressChoice, setExpressChoice] = React.useState<ExpressChoice>(initial?.expressGroup ?? (isEdit ? "OWN" : "FINAL_YEAR"));
+
+  const sources = services.filter((s) => s.isActive && s.id !== initial?.id);
+
+  function buildRule(): PricingRule | null {
+    if (kind === "OWN") return null;
+    if (kind === "BUNDLE") {
+      return {
+        kind: "BUNDLE",
+        parts: parts.filter((p) => p.code).map((p) => (p.variant ? { code: p.code, variant: p.variant } : { code: p.code })),
+        discount: ownDiscount.trim() === "" ? "SHARED" : Number(ownDiscount),
+      };
+    }
+    if (kind === "SHARE") return { kind: "SHARE", of, percent: Number(percent) };
+    return { kind: "SAME_AS", of };
+  }
 
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<ServiceFormValues>({
     resolver: zodResolver(isEdit ? updateServiceSchema : createServiceSchema) as Resolver<ServiceFormValues>,
@@ -252,15 +502,56 @@ function ServiceForm({
         },
   });
 
-  const onSubmit = async (data: ServiceFormValues) => {
+  const code = (isEdit ? initial!.serviceCode : watch("serviceCode") ?? "").trim().toUpperCase();
+  const typedPrice = Number(watch("basePrice")) || 0;
+  const typedExpress = watch("expressDeliverySurcharge");
+  const rule = buildRule();
+
+  /** The catalogue as it would be after this save, worked out the same way the server does. */
+  const preview = React.useMemo(() => {
+    const base = toPriced(services);
+    const mine: PricedService = {
+      id: initial?.id,
+      code: code || "NEW",
+      name: initial?.serviceName ?? "New service",
+      isActive: initial?.isActive ?? true,
+      basePrice: typedPrice,
+      express: expressChoice === "OWN" ? (typedExpress === undefined || (typedExpress as unknown) === "" ? null : Number(typedExpress)) : (initial?.expressDeliverySurcharge ?? null),
+      expressGroup: expressChoice === "OWN" ? null : expressChoice,
+      rule,
+      variants: (initial?.variants ?? []).map((v) => ({ ...v })),
+    };
+    const after = isEdit ? base.map((s) => (s.code === initial!.serviceCode ? mine : s)) : [...base, mine];
+    const problems = validateRule(mine.code, rule, after);
+    if (problems.length) return { problems, worked: null, changes: [] as PriceChange[] };
+    try {
+      const { services: computed, changes } = computePrices(after, pricing);
+      return {
+        problems: [] as string[],
+        worked: describeWorkedPrice(mine.code, computed, pricing, formatNaira),
+        // Only other services: this one's own figures are on the form.
+        changes: changes.filter((c) => c.code !== mine.code),
+      };
+    } catch {
+      return { problems: [PRICING_TEXT.errors.cycle("")], worked: null, changes: [] as PriceChange[] };
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [services, pricing, code, typedPrice, typedExpress, expressChoice, JSON.stringify(rule)]);
+
+  async function send(data: ServiceFormValues) {
     setSubmitError(null);
     try {
+      const payload = {
+        ...data,
+        pricingRule: rule,
+        expressGroup: expressChoice === "OWN" ? null : expressChoice,
+      };
       const res = await fetch(
         isEdit ? `/api/admin/settings/services/${initial!.id}` : "/api/admin/settings/services",
         {
           method: isEdit ? "PATCH" : "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(data),
+          body: JSON.stringify(payload),
         }
       );
       if (!res.ok) {
@@ -269,9 +560,45 @@ function ServiceForm({
       }
       onDone();
     } catch (err) {
+      setPending(null);
       setSubmitError(err instanceof Error ? err.message : "That could not be saved.");
     }
+  }
+
+  const onSubmit = async (data: ServiceFormValues) => {
+    if (preview.problems.length) {
+      setSubmitError(preview.problems.join(" "));
+      return;
+    }
+    if (preview.changes.length > 0) {
+      setPending({ data, changes: preview.changes });
+      return;
+    }
+    await send(data);
   };
+
+  if (pending) {
+    return (
+      <>
+        <DialogHeader>
+          <DialogTitle>
+            Saving this also changes {new Set(pending.changes.map((c) => c.code)).size} service
+            {new Set(pending.changes.map((c) => c.code)).size === 1 ? "" : "s"}
+          </DialogTitle>
+          <DialogDescription>{PRICING_TEXT.frozen}</DialogDescription>
+        </DialogHeader>
+        <ChangeList changes={pending.changes} />
+        {submitError ? <p className="text-sm text-danger">{submitError}</p> : null}
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="ghost" size="sm" disabled={isSubmitting} onClick={() => setPending(null)}>Back</Button>
+          <Button size="sm" disabled={isSubmitting} onClick={handleSubmit(send)}>
+            {isSubmitting ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+            Save and re-price
+          </Button>
+        </div>
+      </>
+    );
+  }
 
   return (
     <>
@@ -318,8 +645,14 @@ function ServiceForm({
               ))}
             </Select>
           </Field>
-          <Field label="Base price (₦)" required htmlFor="basePrice" error={errors.basePrice?.message}>
-            <Input id="basePrice" type="number" inputMode="numeric" min={0} {...register("basePrice")} />
+          <Field
+            label="Base price (₦)"
+            required
+            htmlFor="basePrice"
+            error={errors.basePrice?.message}
+            hint={kind === "OWN" ? undefined : "Worked out from the rule below"}
+          >
+            <Input id="basePrice" type="number" inputMode="numeric" min={0} readOnly={kind !== "OWN"} className={kind !== "OWN" ? "opacity-60" : undefined} {...register("basePrice")} />
           </Field>
           <Field label="Estimated days" required htmlFor="estimatedDays" error={errors.estimatedDays?.message}>
             <Input id="estimatedDays" type="number" inputMode="numeric" min={1} max={180} {...register("estimatedDays")} />
@@ -340,21 +673,145 @@ function ServiceForm({
               {...register("downpaymentPercentage")}
             />
           </Field>
-          <Field
-            label="Express surcharge (₦)"
-            htmlFor="expressDeliverySurcharge"
-            error={errors.expressDeliverySurcharge?.message}
-            hint="Leave blank if not offered"
-          >
-            <Input
-              id="expressDeliverySurcharge"
-              type="number"
-              inputMode="numeric"
-              min={0}
-              {...register("expressDeliverySurcharge")}
-            />
+          <Field label="Express fee" htmlFor="expressChoice">
+            <Select id="expressChoice" value={expressChoice} onChange={(e) => setExpressChoice(e.target.value as ExpressChoice)}>
+              {EXPRESS_GROUPS.map((g) => (
+                <option key={g} value={g}>
+                  {PRICING_TEXT.express[g]} ({showNaira(pricing.expressFees[g])})
+                </option>
+              ))}
+              <option value="OWN">{PRICING_TEXT.express.OWN}</option>
+            </Select>
           </Field>
+          {expressChoice === "OWN" ? (
+            <Field
+              label="Express surcharge (₦)"
+              htmlFor="expressDeliverySurcharge"
+              error={errors.expressDeliverySurcharge?.message}
+              hint="Leave blank if not offered"
+            >
+              <Input
+                id="expressDeliverySurcharge"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                {...register("expressDeliverySurcharge")}
+              />
+            </Field>
+          ) : null}
         </div>
+
+        <section className="space-y-3 rounded-xl bg-zone p-4">
+          <Field label="How is this priced?" htmlFor="ruleKind">
+            <Select id="ruleKind" value={kind} onChange={(e) => setKind(e.target.value as RuleChoice)}>
+              {(["OWN", "BUNDLE", "SHARE", "SAME_AS"] as const).map((k) => (
+                <option key={k} value={k}>{PRICING_TEXT.kinds[k]}</option>
+              ))}
+            </Select>
+          </Field>
+
+          {kind === "BUNDLE" ? (
+            <div className="space-y-2">
+              {parts.map((p, i) => {
+                const src = services.find((x) => x.serviceCode === p.code);
+                const options = (src?.variants ?? []).filter((v) => v.isActive);
+                return (
+                  <div key={i} className="grid grid-cols-[1fr_auto] gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                    <Select
+                      aria-label={`Service ${i + 1}`}
+                      value={p.code}
+                      onChange={(e) => setParts((ps) => ps.map((x, j) => (j === i ? { code: e.target.value, variant: "" } : x)))}
+                    >
+                      <option value="">Choose a service</option>
+                      {sources.map((x) => (
+                        <option key={x.id} value={x.serviceCode}>{x.serviceCode} · {x.serviceName}</option>
+                      ))}
+                    </Select>
+                    <Select
+                      aria-label={`Option for service ${i + 1}`}
+                      className="col-span-2 row-start-2 sm:col-span-1 sm:row-start-auto"
+                      value={p.variant}
+                      disabled={options.length === 0}
+                      onChange={(e) => setParts((ps) => ps.map((x, j) => (j === i ? { ...x, variant: e.target.value } : x)))}
+                    >
+                      <option value="">No option</option>
+                      {options.map((v) => (
+                        <option key={v.name} value={v.name}>{v.name} (+{formatNaira(v.priceAddon)})</option>
+                      ))}
+                    </Select>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-12 sm:row-start-auto"
+                      aria-label="Remove this service"
+                      disabled={parts.length <= 2}
+                      onClick={() => setParts((ps) => ps.filter((_, j) => j !== i))}
+                    >
+                      <LuTrash2 aria-hidden />
+                    </Button>
+                  </div>
+                );
+              })}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={parts.length >= 8}
+                onClick={() => setParts((ps) => [...ps, { code: "", variant: "" }])}
+              >
+                <Plus className="size-4" aria-hidden />
+                Add a service
+              </Button>
+              <Field
+                label="Discount (₦)"
+                htmlFor="ownDiscount"
+                hint={`Blank = the shared combo discount (${formatNaira(pricing.comboDiscount)})`}
+              >
+                <Input
+                  id="ownDiscount"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  placeholder={String(pricing.comboDiscount)}
+                  value={ownDiscount}
+                  onChange={(e) => setOwnDiscount(e.target.value)}
+                />
+              </Field>
+            </div>
+          ) : null}
+
+          {kind === "SHARE" || kind === "SAME_AS" ? (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label="Of which service" htmlFor="ruleOf">
+                <Select id="ruleOf" value={of} onChange={(e) => setOf(e.target.value)}>
+                  <option value="">Choose a service</option>
+                  {sources.map((x) => (
+                    <option key={x.id} value={x.serviceCode}>{x.serviceCode} · {x.serviceName}</option>
+                  ))}
+                </Select>
+              </Field>
+              {kind === "SHARE" ? (
+                <Field label="Percentage" htmlFor="rulePercent" hint={PRICING_TEXT.rounding}>
+                  <Input id="rulePercent" type="number" inputMode="decimal" min={1} max={100} value={percent} onChange={(e) => setPercent(e.target.value)} />
+                </Field>
+              ) : null}
+            </div>
+          ) : null}
+
+          {kind !== "OWN" ? (
+            preview.problems.length ? (
+              <p className="text-sm text-danger">{preview.problems.join(" ")}</p>
+            ) : preview.worked ? (
+              <p className="font-mono text-xs tabular-nums text-foreground">{preview.worked}</p>
+            ) : null
+          ) : null}
+          {kind !== "OWN" ? (
+            <p className="text-xs text-muted-foreground">
+              Options with the same name as the source&apos;s (e.g. With Data Analysis) follow it too.
+            </p>
+          ) : null}
+        </section>
 
         <Field
           label="Intake form template"

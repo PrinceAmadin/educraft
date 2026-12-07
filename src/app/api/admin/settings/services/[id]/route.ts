@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { badRequest, requireSuperAdmin, serverError } from "@/lib/api";
+import { rateLimited } from "@/lib/rate-limit";
 import { updateServiceSchema } from "@/lib/validations/settings";
 import { updateService, ServiceCatalogError } from "@/lib/services/service-catalog";
 
@@ -18,8 +19,10 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (!parsed.success) return badRequest("Please check the form", parsed.error.flatten());
 
   try {
-    await updateService(params.id, parsed.data);
-    return NextResponse.json({ ok: true });
+    const limited = await rateLimited(guard.session.userId, "services:save", 30);
+    if (limited) return limited;
+    const { repriced } = await updateService(params.id, parsed.data, guard.session.userId);
+    return NextResponse.json({ ok: true, repriced });
   } catch (error) {
     if (error instanceof ServiceCatalogError) {
       const status = error.message === "Service not found" ? 404 : 409;
