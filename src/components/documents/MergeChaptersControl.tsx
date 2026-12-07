@@ -1,5 +1,6 @@
 "use client";
 
+import { DownloadLink } from "@/components/shared/DownloadLink";
 import { useMemo, useState } from "react";
 import { LuDownload } from "react-icons/lu";
 import { Select } from "@/components/ui/select";
@@ -13,27 +14,34 @@ import { cn } from "@/lib/utils";
  * `href` is the merged route without a query (…/documents/merged).
  */
 export function MergeChaptersControl({
-  runs,
+  runs: allRuns,
+  approvedRuns,
   href,
   variant = "client",
 }: {
   /** Consecutive chapters that can be merged, each run at least two long (mergeRuns). */
   runs: number[][];
+  /** Staff only: the runs of chapters that have an approved version ("Approved only" offers just these). */
+  approvedRuns?: number[][];
   href: string;
   variant?: "client" | "admin" | "specialist";
 }) {
+  const [workingCopy, setWorkingCopy] = useState(false);
+  const runs = variant === "admin" && !workingCopy && approvedRuns ? approvedRuns : allRuns;
   const runOf = useMemo(() => {
     const m = new Map<number, number[]>();
     for (const r of runs) for (const n of r) m.set(n, r);
     return m;
   }, [runs]);
   const firstRun = runs[0] ?? [];
-  const [from, setFrom] = useState<number>(firstRun[0] ?? 1);
-  const [to, setTo] = useState<number>(firstRun[firstRun.length - 1] ?? 2);
-  const [workingCopy, setWorkingCopy] = useState(false);
+  const [fromPick, setFrom] = useState<number>(firstRun[0] ?? 1);
+  const [toPick, setTo] = useState<number>(firstRun[firstRun.length - 1] ?? 2);
 
-  if (runs.length === 0) return null;
+  if (allRuns.length === 0) return null;
 
+  // The choices change with the Approved only / Working copy switch: keep a pick only while it is offered.
+  const from = runOf.has(fromPick) && (runOf.get(fromPick) ?? []).some((n) => n > fromPick) ? fromPick : (firstRun[0] ?? 1);
+  const to = toPick;
   const fromChoices = runs.flatMap((r) => r.slice(0, -1));
   const toChoices = (runOf.get(from) ?? []).filter((n) => n > from);
   const validTo = toChoices.includes(to) ? to : toChoices[toChoices.length - 1];
@@ -46,6 +54,9 @@ export function MergeChaptersControl({
         <p className="text-sm font-semibold text-foreground">{MERGE_TEXT.heading}</p>
         <p className="mt-0.5 text-[13px] text-muted-foreground">{variant === "client" ? MERGE_TEXT.intro : MERGE_TEXT.adminIntro}</p>
       </div>
+      {runs.length === 0 ? (
+        <p className="text-[13px] text-muted-foreground">No two approved chapters in a row yet. Switch to Working copy to include the chapters not approved yet.</p>
+      ) : (
       <div className="flex flex-wrap items-end gap-3">
         <label className="min-w-[8.5rem] flex-1 space-y-1 sm:flex-none">
           <span className="meta-label">{MERGE_TEXT.from}</span>
@@ -75,14 +86,15 @@ export function MergeChaptersControl({
             ))}
           </Select>
         </label>
-        <a
+        <DownloadLink
           href={`${href}?${query.toString()}`}
           className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover sm:w-auto"
         >
           <LuDownload className="size-4" aria-hidden />
           {MERGE_TEXT.button(from, validTo)}
-        </a>
+        </DownloadLink>
       </div>
+      )}
       {variant === "admin" ? (
         <div className="space-y-1">
           <div className="inline-flex rounded-lg bg-card p-1 shadow-soft" role="group">

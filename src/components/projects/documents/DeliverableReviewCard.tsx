@@ -1,5 +1,6 @@
 "use client";
 
+import { DownloadLink } from "@/components/shared/DownloadLink";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -208,7 +209,7 @@ export function DeliverableReviewCard({
         <ChapterReviewPanel projectCode={projectCode} deliverable={d} pending={pending} isSuperAdmin={isSuperAdmin} onApproved={(url) => setWaUrl(url)} />
       ) : pending ? (
         <div className="space-y-3 rounded-2xl bg-zone p-4">
-          <a
+          <DownloadLink
             href={`/api/admin/projects/${code}/files/${pending.fileId}`}
             className="flex items-center gap-3 text-sm text-foreground hover:underline"
           >
@@ -221,7 +222,7 @@ export function DeliverableReviewCard({
                 {pending.fileSize ? ` · ${humanSize(pending.fileSize)}` : ""}
               </span>
             </span>
-          </a>
+          </DownloadLink>
           {pending.workerNote ? (
             <p className="whitespace-pre-wrap text-sm text-foreground">
               <span className="meta-label mr-1.5">Note</span>
@@ -302,7 +303,7 @@ export function DeliverableReviewCard({
           <ul className="mt-1.5 space-y-0.5">
             {released.map((v) => (
               <li key={v.id}>
-                <a
+                <DownloadLink
                   href={`/api/admin/projects/${code}/files/${v.formattedFile?.id ?? v.fileId}`}
                   className="flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-elevated"
                 >
@@ -312,11 +313,11 @@ export function DeliverableReviewCard({
                     {v.fileName}
                   </span>
                   <span className="shrink-0 text-xs text-muted-foreground">{formatDate(v.releasedAt)}</span>
-                </a>
+                </DownloadLink>
                 {v.formattedFile ? (
-                  <a href={`/api/admin/projects/${code}/files/${v.fileId}`} className="ml-9 inline-flex min-h-8 items-center text-xs text-muted-foreground hover:underline">
+                  <DownloadLink href={`/api/admin/projects/${code}/files/${v.fileId}`} className="ml-9 inline-flex min-h-8 items-center text-xs text-muted-foreground hover:underline">
                     {CHAPTER_REVIEW_TEXT.check.specialistFile}
-                  </a>
+                  </DownloadLink>
                 ) : null}
               </li>
             ))}
@@ -586,7 +587,7 @@ function ChapterReviewPanel({
 
       {upload ? (
         <div className="space-y-3">
-          <a href={`/api/admin/projects/${code}/files/${upload.fileId}`} className="flex items-center gap-3 text-sm text-foreground hover:underline">
+          <DownloadLink href={`/api/admin/projects/${code}/files/${upload.fileId}`} className="flex items-center gap-3 text-sm text-foreground hover:underline">
             <LuDownload className="size-4 shrink-0 text-primary" aria-hidden />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{upload.fileName}</span>
@@ -595,7 +596,7 @@ function ChapterReviewPanel({
                 {upload.fileSize ? ` · ${humanSize(upload.fileSize)}` : ""}
               </span>
             </span>
-          </a>
+          </DownloadLink>
           {upload.workerNote ? (
             <p className="whitespace-pre-wrap text-sm text-foreground">
               <span className="meta-label mr-1.5">Specialist&apos;s note</span>
@@ -614,13 +615,13 @@ function ChapterReviewPanel({
             />
           ) : null}
           {upload.formattedFile ? (
-            <a href={`/api/admin/projects/${code}/files/${upload.formattedFile.id}`} className="flex items-center gap-3 text-sm text-foreground hover:underline">
+            <DownloadLink href={`/api/admin/projects/${code}/files/${upload.formattedFile.id}`} className="flex items-center gap-3 text-sm text-foreground hover:underline">
               <LuDownload className="size-4 shrink-0 text-primary" aria-hidden />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{CHAPTER_REVIEW_TEXT.check.formattedCopy}</span>
                 <span className="block text-xs text-muted-foreground">The checked Word file the client and the specialist get once you approve it</span>
               </span>
-            </a>
+            </DownloadLink>
           ) : null}
         </div>
       ) : aiChecking && (!draft || state === "WRITING") ? (
@@ -634,13 +635,13 @@ function ChapterReviewPanel({
         />
       ) : draft && (state === "DRAFT_READY" || state === "RETURNED" || state === "WRITING" || (state === "UPDATE_WAITING" && draftTarget)) ? (
         <div className="space-y-2">
-          <a href={`/api/admin/projects/${code}/files/${draft.fileId}`} className="flex items-center gap-3 text-sm text-foreground hover:underline">
+          <DownloadLink href={`/api/admin/projects/${code}/files/${draft.fileId}`} className="flex items-center gap-3 text-sm text-foreground hover:underline">
             <LuDownload className="size-4 shrink-0 text-muted-foreground" aria-hidden />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{draft.fileName}</span>
               <span className="block text-xs text-muted-foreground">AI draft · {formatDate(draft.createdAt)} · approve it as it is, or let the specialist upload a corrected version</span>
             </span>
-          </a>
+          </DownloadLink>
           {d.aiText?.check ? (
             <ChapterCheckResult
               check={d.aiText.check}

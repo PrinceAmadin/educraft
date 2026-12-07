@@ -1,5 +1,6 @@
 "use client";
 
+import { DownloadLink } from "@/components/shared/DownloadLink";
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { LuCircleAlert, LuCircleCheck, LuDownload, LuFileCheck, LuLoaderCircle, LuTriangleAlert } from "react-icons/lu";
@@ -211,13 +212,13 @@ function DeliverableRow({ projectCode, deliverable: d }: { projectCode: string; 
 
       {draft && !mine ? (
         <div className="space-y-2 rounded-2xl bg-zone p-3.5">
-          <a
+          <DownloadLink
             href={`/api/worker/projects/${code}/files/${draft.fileId}`}
             className="flex items-center gap-3 text-sm font-medium text-foreground hover:underline focus-visible:underline focus-visible:outline-none"
           >
             <LuFileCheck className="size-4 shrink-0 text-primary" aria-hidden />
             Download the AI draft of {d.title} (.docx)
-          </a>
+          </DownloadLink>
           {gateStage ? (
             <ChapterCheckResult check={null} checking label="This draft was made before the chapter check; a checked draft replaces it" audience="specialist" />
           ) : d.aiText?.check ? (
@@ -242,7 +243,7 @@ function DeliverableRow({ projectCode, deliverable: d }: { projectCode: string; 
         <ul className="space-y-1">
           {d.versions.slice(0, 4).map((v) => (
             <li key={v.id}>
-              <a
+              <DownloadLink
                 href={`/api/worker/projects/${code}/files/${v.status === "RELEASED" && v.formattedFile ? v.formattedFile.id : v.fileId}`}
                 className="flex items-center gap-3 rounded-lg px-2 py-2 text-sm transition-colors hover:bg-elevated focus-visible:bg-elevated focus-visible:outline-none"
               >
@@ -258,7 +259,7 @@ function DeliverableRow({ projectCode, deliverable: d }: { projectCode: string; 
                     {v.fileSize ? ` · ${humanSize(v.fileSize)}` : ""} · {versionLabel(v, Boolean(review))}
                   </span>
                 </span>
-              </a>
+              </DownloadLink>
             </li>
           ))}
         </ul>

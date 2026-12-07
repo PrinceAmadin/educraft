@@ -64,6 +64,23 @@ export async function DocumentsTab({
     else mergeRuns.push([n]);
   }
   const runs = mergeRuns.filter((r) => r.length >= MIN_MERGE);
+  // "Approved only" offers just the chapters that have an approved version (else the route refuses with a 409).
+  const hasApproval = new Set(["APPROVED", "CHANGES_REQUESTED", "UPDATE_WAITING"]);
+  const approvedNumbers = active
+    .filter((d) => d.kind === "CHAPTER" && d.chapter != null && d.review && hasApproval.has(d.review.state))
+    .map((d) => d.chapter as number);
+  const approvedRuns = runs
+    .flatMap((r) => {
+      const parts: number[][] = [];
+      for (const n of r) {
+        if (!approvedNumbers.includes(n)) continue;
+        const last = parts[parts.length - 1];
+        if (last && last[last.length - 1] === n - 1) last.push(n);
+        else parts.push([n]);
+      }
+      return parts;
+    })
+    .filter((r) => r.length >= MIN_MERGE);
 
   return (
     <div className="space-y-12">
@@ -82,7 +99,7 @@ export async function DocumentsTab({
           </p>
         </div>
         {chapterReview && runs.length > 0 ? (
-          <MergeChaptersControl runs={runs} href={`/api/admin/projects/${encodeURIComponent(project.projectId)}/documents/merged`} variant="admin" />
+          <MergeChaptersControl runs={runs} approvedRuns={approvedRuns} href={`/api/admin/projects/${encodeURIComponent(project.projectId)}/documents/merged`} variant="admin" />
         ) : null}
         <div className="divide-y divide-border/80">
           {active.map((d) => (

@@ -1,4 +1,5 @@
 import { LuCircleCheck, LuDownload, LuFileText, LuHourglass, LuMessageCircle, LuReceipt, LuWallet } from "react-icons/lu";
+import { DownloadLink } from "@/components/shared/DownloadLink";
 import { StatsCard, STATS_GRID } from "@/components/dashboard/StatsCard";
 import { ClientPayButton } from "@/components/client/ClientPayButton";
 import type { ClientPaymentRow, ClientProjectView } from "@/lib/services/client-portal";
@@ -116,7 +117,7 @@ export function ClientPaymentsPanel({
                   </p>
                 </div>
                 {p.status === "Confirmed" ? (
-                  <a
+                  <DownloadLink
                     href={`/api/client/projects/${encodeURIComponent(project.code)}/payments/${p.id}/receipt`}
                     className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium text-primary transition-colors hover:bg-zone"
                   >
@@ -124,9 +125,9 @@ export function ClientPaymentsPanel({
                     Receipt
                     <LuDownload className="size-3.5" aria-hidden />
                     <span className="sr-only"> for {p.receiptNo}</span>
-                  </a>
+                  </DownloadLink>
                 ) : p.status === "Pending" ? (
-                  <a
+                  <DownloadLink
                     href={`/api/client/projects/${encodeURIComponent(project.code)}/payments/${p.id}/invoice`}
                     className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium text-primary transition-colors hover:bg-zone"
                     data-invoice-link
@@ -135,7 +136,7 @@ export function ClientPaymentsPanel({
                     Invoice
                     <LuDownload className="size-3.5" aria-hidden />
                     <span className="sr-only"> for {p.receiptNo}</span>
-                  </a>
+                  </DownloadLink>
                 ) : null}
               </li>
             ))}

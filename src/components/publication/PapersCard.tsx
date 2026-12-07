@@ -1,8 +1,9 @@
 "use client";
 
+import { DownloadLink } from "@/components/shared/DownloadLink";
 import * as React from "react";
 import { LuChevronDown, LuCircleAlert, LuCircleCheck, LuDownload, LuFileText, LuLoaderCircle, LuPenLine, LuRefreshCw, LuTriangleAlert } from "react-icons/lu";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useConfirm } from "@/components/ui/confirm";
 import { formatDateTime } from "@/lib/utils";
@@ -133,12 +134,10 @@ function PaperBlock({ view, endpoint, onChange, specialist, showCost }: { view: 
         </div>
         {view.status === "COMPLETED" ? (
           <div className="flex flex-wrap gap-2">
-            <Button asChild size="sm">
-              <a href={`${endpoint}/${n}/docx`}>
-                <LuDownload className="h-4 w-4" aria-hidden />
-                {PAPERS_CARD_TEXT.download}
-              </a>
-            </Button>
+            <DownloadLink href={`${endpoint}/${n}/docx`} className={buttonVariants({ size: "sm" })}>
+              <LuDownload className="h-4 w-4" aria-hidden />
+              {PAPERS_CARD_TEXT.download}
+            </DownloadLink>
             <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => post({ action: "recheck", paper: n }, "recheck")}>
               {busy === "recheck" ? <LuLoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <LuRefreshCw className="h-4 w-4" aria-hidden />}
               {PAPERS_CARD_TEXT.checkAgain}

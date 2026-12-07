@@ -1,8 +1,10 @@
 "use client";
 
+import { DownloadLink } from "@/components/shared/DownloadLink";
 import Link from "next/link";
 import { LuCircleCheck, LuCircleDot, LuDownload } from "react-icons/lu";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 /** Chapter review: which chapters are approved, and whose download this is. */
 export interface ReportReviewSummary {
@@ -66,16 +68,13 @@ export function ReportDownload({
         }
       >
         {live ? (
-          <Button
-            asChild
-            variant={workingCopy ? "outline" : "default"}
-            className="h-12 w-full sm:h-11 sm:w-auto"
+          <DownloadLink
+            href={href}
+            className={cn(buttonVariants({ variant: workingCopy ? "outline" : "default" }), "h-12 w-full sm:h-11 sm:w-auto")}
           >
-            <a href={href} download>
-              <LuDownload aria-hidden />
-              {label}
-            </a>
-          </Button>
+            <LuDownload aria-hidden />
+            {label}
+          </DownloadLink>
         ) : (
           <Button
             disabled

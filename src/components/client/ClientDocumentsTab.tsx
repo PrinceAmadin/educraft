@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { DownloadLink } from "@/components/shared/DownloadLink";
 import { LuBookOpen, LuDownload, LuExternalLink, LuFileText, LuLock } from "react-icons/lu";
 import type { ClientDocument, ClientProjectView } from "@/lib/services/client-portal";
 import { getClientDocuments } from "@/lib/services/client-portal";
@@ -76,13 +77,13 @@ export async function ClientDocumentsTab({
                 : `${research.downloadableCount === 1 ? "1 is" : `${research.downloadableCount} are`} free to download here; for the rest, your university library can give you the full text.`}
             </p>
           </div>
-          <a
+          <DownloadLink
             href={`${api}/research/references`}
             className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
           >
             <LuDownload className="size-4" aria-hidden />
             Download the reference list (Word)
-          </a>
+          </DownloadLink>
           <ul className="divide-y divide-border/80">
             {research.papers.map((p) => (
               <li key={p.id} className="flex items-start gap-3 py-3.5">
@@ -105,13 +106,13 @@ export async function ClientDocumentsTab({
                   ) : null}
                 </div>
                 {p.downloadable ? (
-                  <a
+                  <DownloadLink
                     href={`${api}/research/papers/${p.id}`}
                     className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     aria-label={`Download ${p.title}`}
                   >
                     <LuDownload className="size-4" aria-hidden />
-                  </a>
+                  </DownloadLink>
                 ) : null}
               </li>
             ))}
@@ -154,13 +155,13 @@ function DocumentRow({
           </p>
         </div>
         {d.state === "open" && href ? (
-          <a
+          <DownloadLink
             href={href}
             className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
           >
             <LuDownload className="size-4" aria-hidden />
             Download
-          </a>
+          </DownloadLink>
         ) : d.state === "locked" && d.lockReason === "balance" ? (
           <Link
             href={`${basePath}?tab=payments`}
@@ -178,10 +179,10 @@ function DocumentRow({
           <ul className="mt-1.5 space-y-1">
             {d.earlier.map((v) => (
               <li key={v.fileId}>
-                <a href={`${api}/files/${v.fileId}`} className="inline-flex min-h-8 items-center gap-1.5 text-xs text-primary hover:underline">
+                <DownloadLink href={`${api}/files/${v.fileId}`} className="inline-flex min-h-8 items-center gap-1.5 text-xs text-primary hover:underline">
                   <LuDownload className="size-3.5" aria-hidden />
                   Version {v.releaseNo} · {formatDate(v.releasedAt)}
-                </a>
+                </DownloadLink>
               </li>
             ))}
           </ul>

@@ -1,4 +1,5 @@
 import { LuDownload } from "react-icons/lu";
+import { DownloadLink } from "@/components/shared/DownloadLink";
 import type { WeeklyStatement } from "@/lib/finance/statement-rules";
 import { cn, formatNaira } from "@/lib/utils";
 
@@ -15,12 +16,12 @@ export function StatementView({ id, data }: { id: string; data: WeeklyStatement 
           <p className="text-xs text-muted-foreground">{data.isoWeek}</p>
         </div>
         <div className="flex gap-2">
-          <a href={`/api/admin/finance/statements/${id}/download?format=pdf`} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-input px-3 text-sm text-foreground hover:bg-elevated">
+          <DownloadLink href={`/api/admin/finance/statements/${id}/download?format=pdf`} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-input px-3 text-sm text-foreground hover:bg-elevated">
             <LuDownload className="size-4" aria-hidden /> PDF
-          </a>
-          <a href={`/api/admin/finance/statements/${id}/download?format=xlsx`} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-input px-3 text-sm text-foreground hover:bg-elevated">
+          </DownloadLink>
+          <DownloadLink href={`/api/admin/finance/statements/${id}/download?format=xlsx`} className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-input px-3 text-sm text-foreground hover:bg-elevated">
             <LuDownload className="size-4" aria-hidden /> Excel
-          </a>
+          </DownloadLink>
         </div>
       </div>
 
