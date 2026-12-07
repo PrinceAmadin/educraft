@@ -12,6 +12,7 @@ import {
   type PerformanceLabel,
 } from "@/lib/operations/worker-performance";
 import type { ExpectedHours } from "@/lib/operations/pipeline-stages";
+import { NOT_SUB_ORDER } from "@/lib/presentation/sub-order";
 
 /**
  * The COO's monthly operations report: the headline rates, how long
@@ -154,7 +155,7 @@ export async function getOperationsReport(rawMonth?: string, now: Date = new Dat
 
   const [delivered, approvedLogs, completedThisMonth, completedLastMonth, expected] = await Promise.all([
     db.project.findMany({
-      where: { deliveryDate: inRange, status: { in: ["DELIVERED", "SUPERVISOR_CORRECTIONS", "COMPLETED"] } },
+      where: { deliveryDate: inRange, status: { in: ["DELIVERED", "SUPERVISOR_CORRECTIONS", "COMPLETED"] }, ...NOT_SUB_ORDER },
       select: {
         id: true,
         projectId: true,
@@ -175,8 +176,8 @@ export async function getOperationsReport(rawMonth?: string, now: Date = new Dat
       },
     }),
     db.projectStatusLog.findMany({ where: { toStatus: "APPROVED", createdAt: inRange }, select: { projectId: true }, distinct: ["projectId"] }),
-    db.project.count({ where: { finalCompletionDate: inRange } }),
-    db.project.count({ where: { finalCompletionDate: { gte: lastMonthStart, lt: start } } }),
+    db.project.count({ where: { finalCompletionDate: inRange, ...NOT_SUB_ORDER } }),
+    db.project.count({ where: { finalCompletionDate: { gte: lastMonthStart, lt: start }, ...NOT_SUB_ORDER } }),
     getExpectedHours(),
   ]);
 

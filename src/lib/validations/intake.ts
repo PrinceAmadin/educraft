@@ -165,6 +165,8 @@ export const intakeSubmitSchema = z
     referralCode: z.string().trim().max(40).optional().or(z.literal("")),
     /** A coupon code the client typed. Priced on the server, never trusted. */
     couponCode: z.string().trim().max(32).optional().or(z.literal("")),
+    /** An instalment plan link's token (?plan=). Resolved on the server, never trusted. */
+    planToken: z.string().trim().max(64).optional().or(z.literal("")),
 
     // Topic / project
     projectTitle: z.string().trim().max(300).optional().or(z.literal("")),

@@ -20,6 +20,7 @@ import { execRoleForRecord } from "@/lib/executive-identity";
 import type { ExecRole } from "@/lib/rbac";
 import { loadExecIndex } from "@/lib/services/executives";
 import type { Actor } from "@/lib/services/operations/actor";
+import { NOT_SUB_ORDER } from "@/lib/presentation/sub-order";
 
 /**
  * Worker management for the COO: the directory with live status and
@@ -72,8 +73,8 @@ export async function trustSignalsFor(workerIds: string[]): Promise<Map<string, 
   const out = new Map<string, TrustSignals>();
   if (workerIds.length === 0) return out;
   const [completed, revisions, flags] = await Promise.all([
-    db.project.groupBy({ by: ["workerId"], where: { workerId: { in: workerIds }, status: "COMPLETED" }, _count: { _all: true } }),
-    db.project.groupBy({ by: ["workerId"], where: { workerId: { in: workerIds }, status: "REVISION_NEEDED" }, _count: { _all: true } }),
+    db.project.groupBy({ by: ["workerId"], where: { workerId: { in: workerIds }, status: "COMPLETED", ...NOT_SUB_ORDER }, _count: { _all: true } }),
+    db.project.groupBy({ by: ["workerId"], where: { workerId: { in: workerIds }, status: "REVISION_NEEDED", ...NOT_SUB_ORDER }, _count: { _all: true } }),
     openFlagCounts(workerIds),
   ]);
   const completedBy = new Map(completed.map((r) => [r.workerId, r._count._all]));

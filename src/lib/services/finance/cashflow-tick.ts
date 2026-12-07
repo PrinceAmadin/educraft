@@ -82,6 +82,9 @@ export async function runCashflowTick(now: Date = new Date()): Promise<CashflowT
     const remindersSent = due.length ? (await sendBankReminders(now)).sent : 0;
     // Once a day (self-gated): the cancelled-with-money-in decision reminders (decision 6).
     const cancelRemindersSent = (await sendCancelReminders(now).catch(() => ({ sent: 0 }))).sent;
+    // Once a day (self-gated): clients on an instalment plan whose next part has fallen due.
+    const { sendInstalmentReminders } = await import("@/lib/services/finance/instalment-reminders");
+    await sendInstalmentReminders(now).catch((e) => console.error("[cashflow-tick] instalment reminders", e));
     // Once a week (self-gated): the completed week's financial statement email (Phase 7).
     const weeklyStatementSent = (await sendWeeklyStatement(now).catch(() => ({ sent: 0 }))).sent;
     // Once a day (self-gated): topic package reminders, and closing packages whose credit hold ended.

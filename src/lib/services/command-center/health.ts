@@ -54,6 +54,7 @@ import {
 import { getThresholds } from "./settings";
 import { contentConsistency } from "./sources/phase3";
 import { correctionRoundCounts, tier2FlagCounts, type Tier2FlagCounts } from "./sources/phase4";
+import { NOT_SUB_ORDER } from "@/lib/presentation/sub-order";
 
 /**
  * The Business health tab (Phase 5): four KPIs with six-month sparklines,
@@ -126,7 +127,7 @@ function activeAtWhere(t: Date): Prisma.ProjectWhereInput {
 async function activeProjectSeries(months: string[], now: Date): Promise<number[]> {
   const current = currentMonthKey(now);
   const instants = months.map((m) => (m === current ? now : new Date(monthBounds(m).end.getTime() - 1)));
-  return Promise.all(instants.map((t) => db.project.count({ where: activeAtWhere(t) })));
+  return Promise.all(instants.map((t) => db.project.count({ where: { AND: [activeAtWhere(t), NOT_SUB_ORDER] } })));
 }
 
 // ── Operating month ───────────────────────────────────────────────
@@ -234,7 +235,7 @@ export async function getHealth(now: Date = new Date()): Promise<HealthPayload> 
 
   // 2. This month's deliveries, judged the way the Operations report judges them (Phase 4).
   const delivered = await db.project.findMany({
-    where: { deliveryDate: { gte: monthStart, lt: monthEnd }, status: { in: DELIVERED_STATUSES } },
+    where: { deliveryDate: { gte: monthStart, lt: monthEnd }, status: { in: DELIVERED_STATUSES }, ...NOT_SUB_ORDER },
     select: { id: true, status: true, deliveryDate: true, internalDeadline: true, supervisorCorrectionCount: true },
   });
   // Rounds recorded in Phase 4's corrections table; before the merge there is none and the counter says it all.
@@ -245,13 +246,13 @@ export async function getHealth(now: Date = new Date()): Promise<HealthPayload> 
   //    after another on a single connection.)
   const [inCorrections, projectsAllTime, workersActive, projectsThisYear, clientsThisYear] = await Promise.all([
     db.project.count({ where: { status: "SUPERVISOR_CORRECTIONS" } }),
-    db.project.count(),
+    db.project.count({ where: NOT_SUB_ORDER }),
     db.worker.count({ where: { status: "Active" } }),
-    db.project.count({ where: { createdAt: { gte: yearStart } } }),
+    db.project.count({ where: { createdAt: { gte: yearStart }, ...NOT_SUB_ORDER } }),
     db.client.count({ where: { createdAt: { gte: yearStart } } }),
   ]);
   const [projectsThisMonth, clientsThisMonth, targetSetting, firstPayment, firstProject] = await Promise.all([
-    db.project.count({ where: { createdAt: { gte: monthStart, lt: monthEnd } } }),
+    db.project.count({ where: { createdAt: { gte: monthStart, lt: monthEnd }, ...NOT_SUB_ORDER } }),
     db.client.count({ where: { createdAt: { gte: monthStart, lt: monthEnd } } }),
     db.setting.findUnique({ where: { key: ANNUAL_TARGET_KEY }, select: { value: true } }),
     db.payment.findFirst({

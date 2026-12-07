@@ -849,6 +849,11 @@ export async function reviewVersion(input: {
 
   // Everything paid and the complete document released: that is delivery.
   if (isFinal) await deliverIfFinalReleased(project.id);
+  // On an instalment plan, Chapters 1 and 2 in the client's hands make the middle part due.
+  if (!deliverable.clientHidden && (deliverable.title === "Chapter 1" || deliverable.title === "Chapter 2")) {
+    const { remindInstalmentIfDue } = await import("@/lib/services/finance/instalment-reminders");
+    await remindInstalmentIfDue(project.id);
+  }
 
   return { released: true, whatsappUrl: told ? await releaseMessage(project.id, deliverable.title, isFinal) : null };
 

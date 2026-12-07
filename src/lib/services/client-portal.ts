@@ -1,5 +1,7 @@
-import type { ProjectStatus, TopicStage } from "@prisma/client";
+import type { Prisma, ProjectStatus, TopicStage } from "@prisma/client";
 import { clientFacingStatus, hiddenUpdatesFrom } from "@/lib/trust";
+import { INSTALMENT_TEXT, isDue, planOf } from "@/lib/finance/instalment-rules";
+import { instalmentNumbersFor, progressFor, receiptPartLabel } from "@/lib/services/finance/instalments";
 import { isFinishedWork } from "@/lib/deliverables";
 import { db } from "@/lib/db";
 import type { ClientScope } from "@/lib/api";
@@ -18,6 +20,7 @@ import { ensureDeliverables } from "@/lib/services/deliverables";
 import { deliverableGate, type LockReason } from "@/lib/files/policy";
 import { notReadyHint } from "@/lib/client-document-text";
 import { isWordFile } from "@/lib/chapter-review";
+import { NOT_SUB_ORDER } from "@/lib/presentation/sub-order";
 
 /**
  * Everything a client page reads comes through here. Two rules:
@@ -64,6 +67,7 @@ const viewSelect = {
   downpaymentStatus: true,
   balanceAmount: true,
   balanceStatus: true,
+  paymentPlan: true,
   expectedDeliveryAt: true,
   deadlinePausedAt: true,
   createdAt: true,
@@ -71,7 +75,7 @@ const viewSelect = {
   researchJob: { select: { status: true } },
   deliverables: {
     where: { archivedAt: null, kind: "CHAPTER" },
-    select: { versions: { where: { releaseNo: { not: null } }, select: { id: true }, take: 1 } },
+    select: { title: true, versions: { where: { releaseNo: { not: null } }, select: { id: true }, take: 1 } },
   },
   // D4: the report waiting for the client's data files (a ready request only).
   pauses: CLIENT_PAUSE_SELECT,
@@ -90,12 +94,13 @@ type ViewRow = {
   downpaymentStatus: string;
   balanceAmount: number;
   balanceStatus: string;
+  paymentPlan: Prisma.JsonValue | null;
   expectedDeliveryAt: Date | null;
   deadlinePausedAt: Date | null;
   createdAt: Date;
   service: { serviceName: string };
   researchJob: { status: string } | null;
-  deliverables: { versions: { id: string }[] }[];
+  deliverables: { title: string; versions: { id: string }[] }[];
   pauses: { status: string }[];
   topicStage: TopicStage | null;
   startedOnTrustAt: Date | null;
@@ -133,6 +138,8 @@ export interface ClientProjectView {
   topicStage: TopicStage | null;
   /** A trusted order not yet paid: client updates written from this moment stay hidden (src/lib/trust.ts). */
   hideUpdatesFrom: string | null;
+  /** An instalment plan, when the order is on one. */
+  plan: ClientPlanView | null;
 }
 
 async function heldFromFor(projectDbId: string, status: ProjectStatus): Promise<ProjectStatus | null> {
@@ -192,6 +199,44 @@ function toView(raw: ViewRow, heldFrom: ProjectStatus | null, unreadMessages: nu
     dataPause,
     topicStage: row.topicStage && row.topicStage !== "UPGRADED" ? row.topicStage : null,
     hideUpdatesFrom: hideFrom ? hideFrom.toISOString() : null,
+    plan: null,
+  };
+}
+
+export interface ClientPlanView {
+  summary: string;
+  rows: { number: number; percent: number; amount: number; dueLabel: string; paid: boolean }[];
+  /** The next part to pay; `isDue` once its milestone is reached. */
+  next: { number: number; count: number; amount: number; dueLabel: string; isDue: boolean; label: string } | null;
+}
+
+/** Chapters 1 and 2 are both in the client's hands (the middle instalment's milestone). */
+function chapters12Released(row: ViewRow): boolean {
+  const released = new Set(row.deliverables.filter((d) => d.versions.length > 0).map((d) => d.title));
+  return released.has("Chapter 1") && released.has("Chapter 2");
+}
+
+async function planViewFor(row: ViewRow): Promise<ClientPlanView | null> {
+  const plan = planOf(row.paymentPlan);
+  if (!plan || row.isProBono) return null;
+  const progress = await progressFor(db, row);
+  if (!progress) return null;
+  const ctx = { chapters12Released: chapters12Released(row), approved: row.status === "APPROVED" };
+  const next = progress.next;
+  const nextRow = next ? progress.rows.find((r) => r.number === next.number) : undefined;
+  return {
+    summary: INSTALMENT_TEXT.summary(plan.shares),
+    rows: progress.rows.map((r) => ({ number: r.number, percent: r.percent, amount: r.amount, dueLabel: INSTALMENT_TEXT.dueLabel[r.due], paid: r.paid })),
+    next: next && nextRow
+      ? {
+          number: next.number,
+          count: next.count,
+          amount: next.amount,
+          dueLabel: INSTALMENT_TEXT.dueLabel[next.due],
+          isDue: isDue(nextRow, ctx),
+          label: INSTALMENT_TEXT.partLabel(next.number, next.count),
+        }
+      : null,
   };
 }
 
@@ -247,6 +292,7 @@ export async function getClientProjectView(scope: ClientScope, code: string): Pr
   ]);
   return {
     ...toView(row, heldFrom, unread.get(row.id) ?? 0),
+    plan: await planViewFor(row),
     balanceUnlocks: describeUnlocks(balanceItems.map((d) => d.title)),
     balanceUnlockCount: balanceItems.length,
   };
@@ -275,7 +321,8 @@ function cardGroup(view: ClientProjectView): ClientCardGroup {
  */
 export async function listClientProjectCards(scope: ClientScope): Promise<ClientProjectCard[]> {
   const rows = await db.project.findMany({
-    where: { clientId: { in: scope.clientIds } },
+    // Slides added to a report later are shown and paid inside that report, never as a card of their own.
+    where: { clientId: { in: scope.clientIds }, ...NOT_SUB_ORDER },
     orderBy: { createdAt: "desc" },
     select: viewSelect,
   });
@@ -283,11 +330,14 @@ export async function listClientProjectCards(scope: ClientScope): Promise<Client
   const cards = await Promise.all(
     rows.map(async (row) => {
       const view = toView(row, await heldFromFor(row.id, row.status), unread.get(row.id) ?? 0);
+      view.plan = await planViewFor(row);
       let nextAction: string | null = null;
       if (view.canPayDownpayment) nextAction = "Pay your downpayment";
       else if (view.dataPause === "waiting") nextAction = "Upload your data files";
       else if (view.status === "AWAITING_CLIENT_INPUT") nextAction = "We need something from you";
       else if (view.unreadMessages > 0) nextAction = view.unreadMessages === 1 ? "1 new message" : `${view.unreadMessages} new messages`;
+      else if (view.plan?.next?.isDue && view.canPayBalance && view.plan.next.number > 1)
+        nextAction = `Pay ${view.plan.next.label.toLowerCase()}`;
       else if (view.status === "APPROVED" && view.canPayBalance) nextAction = "Pay your balance to unlock delivery";
       return { ...view, nextAction, group: cardGroup(view) };
     })
@@ -307,6 +357,8 @@ export interface ClientPaymentRow {
   id: string;
   receiptNo: string;
   leg: "downpayment" | "balance";
+  /** On an instalment plan: "Instalment 2 of 3". */
+  partLabel?: string | null;
   amount: number;
   /** Duplicate = paid twice (a refund is due); Refunded = sent back. Only Confirmed counts as paid. */
   status: "Confirmed" | "Pending" | "Duplicate" | "Refunded";
@@ -321,6 +373,8 @@ export interface ClientPaymentRow {
  * "being confirmed" forever.
  */
 export async function getClientPayments(projectDbId: string): Promise<ClientPaymentRow[]> {
+  const planRow = await db.project.findUnique({ where: { id: projectDbId }, select: { paymentPlan: true } });
+  const plan = planOf(planRow?.paymentPlan);
   const rows = await db.payment.findMany({
     where: {
       projectId: projectDbId,
@@ -336,10 +390,18 @@ export async function getClientPayments(projectDbId: string): Promise<ClientPaym
     orderBy: { date: "desc" },
     select: { id: true, paymentId: true, type: true, amount: true, status: true, paymentMethod: true, date: true },
   });
+  const pieceNo = plan ? instalmentNumbersFor(rows) : new Map<string, number>();
   return rows.map((r) => ({
     id: r.id,
     receiptNo: r.paymentId,
     leg: r.type === "CLIENT_BALANCE" ? "balance" : "downpayment",
+    partLabel: plan
+      ? r.type === "CLIENT_DOWNPAYMENT"
+        ? INSTALMENT_TEXT.partLabel(1, plan.shares.length)
+        : pieceNo.has(r.id)
+          ? INSTALMENT_TEXT.partLabel(pieceNo.get(r.id) as number, plan.shares.length)
+          : null
+      : null,
     amount: r.amount,
     status: r.status === "Confirmed" ? "Confirmed" : r.status === "Duplicate" ? "Duplicate" : r.status === "Reversed" ? "Refunded" : "Pending",
     method: r.paymentMethod,
@@ -380,11 +442,14 @@ export async function reconcileClientPayments(projectDbId: string, reference?: s
 
 // ── Receipts ─────────────────────────────────────────────────
 
+
 export interface ReceiptData {
   receiptNo: string;
   date: Date;
   amount: number;
   leg: "downpayment" | "balance";
+  /** On an instalment plan: "Instalment 2 of 3" (printed instead of the leg). */
+  partLabel?: string | null;
   method: string | null;
   reference: string | null;
   clientName: string;
@@ -451,6 +516,7 @@ export async function getReceiptData(scope: ClientScope, code: string, paymentDb
       projectId: true,
       projectTitle: true,
       price: true,
+      paymentPlan: true,
       service: { select: { serviceName: true } },
       client: { select: { fullName: true, clientId: true } },
       payments: {
@@ -470,6 +536,7 @@ export async function getReceiptData(scope: ClientScope, code: string, paymentDb
     date: payment.date,
     amount: payment.amount,
     leg: payment.type === "CLIENT_BALANCE" ? "balance" : "downpayment",
+    partLabel: receiptPartLabel(project.paymentPlan, project.payments, payment),
     method: payment.paymentMethod,
     reference: payment.reference,
     clientName: project.client.fullName,

@@ -7,7 +7,7 @@ import { projectNotFound } from "@/lib/generation/route-helpers";
 import { presentationState, refreshDeckChecks, setDeckTheme, startDeck } from "@/lib/presentation/deck-run";
 import { deckError, deckScope } from "@/lib/presentation/deck-respond";
 import { THEME_KEYS } from "@/lib/presentation/themes";
-import { addSlidesOrder, requestSlidesFree, slidesOffer, SlidesOrderError } from "@/lib/services/presentation/slides-order";
+import { addSlidesOrder, reconcileSubOrders, requestSlidesFree, slidesOffer, SlidesOrderError } from "@/lib/services/presentation/slides-order";
 import { TransitionError } from "@/lib/services/projects";
 import { actorFor } from "@/lib/services/operations/actor";
 
@@ -25,6 +25,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     if (!project) return projectNotFound();
     const scope = await deckScope(project.id);
     if (!scope) return NextResponse.json({ error: "This project has no report to build slides from." }, { status: 404 });
+    await reconcileSubOrders({ reportProjectDbId: scope.reportId }).catch((e) => console.error("[slides] reconcile failed", e));
     const [state, offer] = await Promise.all([presentationState(scope.reportId, { restartStalled: true }), scope.onlyOrderId ? null : slidesOffer(scope.reportId)]);
     const can = { addOrder: !scope.onlyOrderId, giveFree: !scope.onlyOrderId && guard.session.role === "SUPER_ADMIN", requestFree: !scope.onlyOrderId && guard.session.role !== "SUPER_ADMIN" };
     const body = { ...state, offer, can };

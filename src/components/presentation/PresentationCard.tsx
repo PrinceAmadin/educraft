@@ -9,15 +9,19 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime } from "@/lib/utils";
 import { allThemes, deckTheme, type ThemeKey, type ThemeTone } from "@/lib/presentation/themes";
 import type { DeckView, PresentationState, StoredDeckChecks } from "@/lib/presentation/deck-run";
+import { MAX_PLAN_ATTEMPTS } from "@/lib/presentation/slide-types";
+import { ProgressBar } from "@/components/generation/ProgressBar";
 
 /** Every sentence on this card, for the founder to read in one place. */
 export const PRESENTATION_CARD_TEXT = {
   heading: "Defence slides",
   intro:
     "HQ builds the slides from the report itself: pick the chapters the defence covers and a theme, and one Claude run plans the slides and the speaker notes. Every number is checked against the report and every figure is one of its own pictures. Download it, correct it in PowerPoint, and upload the corrected deck under Documents.",
-  specialistIntro: "Download the deck HQ built from the report, correct it in PowerPoint against the report, and upload your version under Documents.",
+  specialistIntro:
+    "The slides are part of your report. Pick the chapters the defence covers and a theme, and HQ plans the slides and the speaker notes from your chapters. Download the deck, correct it in PowerPoint against the report, and upload your version under Documents.",
+  specialistNone: "This report has no defence slides yet. When the client adds them they appear here, and they are yours to build.",
   notIncluded: "This order does not include slides yet. Add a presentation to it (a paid slides order, or free from the CEO) and the deck can be built here.",
-  waitingPayment: (code: string) => `The slides order ${code} is waiting for its payment.`,
+  waitingPayment: "Defence slides were added to this report and are waiting for the client's payment. They come to the report's specialist the moment it is paid.",
   nothingWritten: "No chapter is written yet. Decks are built from written chapters.",
   newDeck: "New deck",
   from: "From",
@@ -50,10 +54,16 @@ export const PRESENTATION_CARD_TEXT = {
   slides: (n: number) => `${n} slides`,
   outline: "The slides",
   checks: (failed: number, warned: number) => (failed ? `${failed} check(s) to fix before release, ${warned} to look at` : warned ? `All checks pass; ${warned} to look at` : "Every check passes"),
-  paidBy: (code: string, free: boolean) => (free ? `Free deck (${code})` : `Paid by ${code}`),
+  paidBy: (free: boolean) => (free ? "Free slides" : "Paid slides"),
   included: "Included in the order",
   cost: (naira: number) => `Claude cost so far: ₦${naira.toLocaleString("en-NG", { maximumFractionDigits: 2 })}`,
   loadError: "The slides could not be loaded.",
+  progressLabel: "Deck progress",
+  attempt: (n: number, of: number) => `Planning again, attempt ${n} of ${of}. The last plan had a fault HQ could not fix by itself.`,
+  elapsed: (spent: string, usual: string) => `${spent} so far · usually about ${usual}`,
+  overdue: (spent: string) => `${spent} so far · taking longer than usual`,
+  builtIn: (t: string) => `Built in ${t}`,
+  stoppedAfter: (t: string) => `Stopped after ${t}`,
   addHeading: "Add slides to this report",
   addIntro: (code: string, price: number | null) =>
     price === null ? `Slides for this report are sold as ${code}.` : `A linked ${code} order for ₦${price.toLocaleString("en-NG")}: the client gets a pay link on their dashboard, and the deck can be built here once it is paid.`,
@@ -241,7 +251,7 @@ function DeckBlock({ deck, endpoint, state, specialist, onChange }: { deck: Deck
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="meta-label">
-            Deck {deck.deckNumber} · {deck.order ? PRESENTATION_CARD_TEXT.paidBy(deck.order.code, deck.order.proBono) : PRESENTATION_CARD_TEXT.included}
+            Deck {deck.deckNumber} · {deck.order ? PRESENTATION_CARD_TEXT.paidBy(deck.order.proBono) : PRESENTATION_CARD_TEXT.included}
           </p>
           <h3 id={`deck-${deck.deckNumber}`} className="text-base font-semibold text-foreground">
             {whole ? PRESENTATION_CARD_TEXT.wholeDocument : deck.rangeLabel.charAt(0).toUpperCase() + deck.rangeLabel.slice(1)} · {theme.name}
@@ -253,31 +263,27 @@ function DeckBlock({ deck, endpoint, state, specialist, onChange }: { deck: Deck
               <LuDownload className="h-4 w-4" aria-hidden />
               {PRESENTATION_CARD_TEXT.download}
             </DownloadLink>
-            {!specialist ? (
-              <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => post({ action: "recheck", deckNumber: deck.deckNumber }, "recheck")}>
-                {busy === "recheck" ? <LuLoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <LuRefreshCw className="h-4 w-4" aria-hidden />}
-                {PRESENTATION_CARD_TEXT.checkAgain}
-              </Button>
-            ) : null}
+            <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => post({ action: "recheck", deckNumber: deck.deckNumber }, "recheck")}>
+              {busy === "recheck" ? <LuLoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <LuRefreshCw className="h-4 w-4" aria-hidden />}
+              {PRESENTATION_CARD_TEXT.checkAgain}
+            </Button>
           </div>
         ) : null}
       </div>
 
-      {running ? (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-          <LuLoaderCircle className="h-4 w-4 animate-spin text-primary" aria-hidden />
-          {deck.stopped ? PRESENTATION_CARD_TEXT.stopped : PRESENTATION_CARD_TEXT.planning}
-        </p>
+      {running ? <DeckProgress deck={deck} estimateSeconds={state.estimateSeconds} /> : null}
+      {deck.status === "COMPLETED" && deck.completedAt ? (
+        <p className="text-xs text-muted-foreground">{PRESENTATION_CARD_TEXT.builtIn(duration(Date.parse(deck.completedAt) - Date.parse(deck.startedAt)))}</p>
       ) : null}
       {deck.status === "FAILED" ? (
         <p className="flex items-start gap-2 text-sm text-danger">
           <LuCircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           <span>
             {PRESENTATION_CARD_TEXT.failed} {deck.lastError}
+            <span className="mt-1 block text-xs text-muted-foreground">{PRESENTATION_CARD_TEXT.stoppedAfter(duration(Date.parse(deck.completedAt ?? deck.startedAt) - Date.parse(deck.startedAt)))}</span>
           </span>
         </p>
       ) : null}
-      {running && deck.lastError ? <p className="text-xs text-muted-foreground">{deck.lastError}</p> : null}
 
       {deck.slideTitles.length ? (
         <details className="text-sm">
@@ -294,7 +300,7 @@ function DeckBlock({ deck, endpoint, state, specialist, onChange }: { deck: Deck
 
       {deck.checks ? <CheckList checks={deck.checks} /> : null}
 
-      {!specialist && deck.status === "COMPLETED" ? (
+      {deck.status === "COMPLETED" ? (
         <div className="space-y-3">
           <p className="text-sm font-medium text-foreground">{PRESENTATION_CARD_TEXT.theme}</p>
           <ThemePicker value={themeKey} tone={tone} recommended={state.recommended.key} onChange={(k, t) => { setThemeKey(k); setTone(t); }} />
@@ -308,7 +314,7 @@ function DeckBlock({ deck, endpoint, state, specialist, onChange }: { deck: Deck
         </div>
       ) : null}
 
-      {!specialist && !running ? (
+      {!running ? (
         <details className="text-sm">
           <summary className="cursor-pointer font-medium text-foreground">{PRESENTATION_CARD_TEXT.rebuild}</summary>
           <div className="mt-3 space-y-3">
@@ -329,7 +335,7 @@ function DeckBlock({ deck, endpoint, state, specialist, onChange }: { deck: Deck
       ) : null}
 
       {error ? <p className="text-sm text-danger">{error}</p> : null}
-      {deck.costNaira > 0 ? <p className="text-xs text-muted-foreground">{PRESENTATION_CARD_TEXT.cost(deck.costNaira)}</p> : null}
+      {!specialist && deck.costNaira > 0 ? <p className="text-xs text-muted-foreground">{PRESENTATION_CARD_TEXT.cost(deck.costNaira)}</p> : null}
       {deck.completedAt ? <p className="text-xs text-muted-foreground">Planned {formatDateTime(deck.completedAt)}</p> : null}
     </section>
   );
@@ -465,6 +471,50 @@ function AddSlides({ endpoint, offer, can, onChange }: { endpoint: string; offer
   );
 }
 
+
+/** "1 min 23 s", "45 s", "1 h 4 min". */
+function duration(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min ${s % 60} s`;
+  return `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+/**
+ * A deck being planned: a bar that fills against how long decks usually take
+ * (held at 95% until it is done), the time so far, and which attempt this is
+ * when a plan was sent back. The clock ticks every second between polls.
+ */
+function DeckProgress({ deck, estimateSeconds }: { deck: DeckView; estimateSeconds: number }) {
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const spentMs = now - Date.parse(deck.startedAt);
+  const usualMs = Math.max(30, estimateSeconds) * 1000;
+  // Waiting to start reads 0 to 5%; planning moves against the usual time, held under 95% until the
+  // deck is really built (a plan sent back runs a little longer, never backwards).
+  const pct = Math.round(deck.status === "PENDING" ? Math.min(5, spentMs / 2000) : Math.min(95, 5 + (spentMs / usualMs) * 90));
+  return (
+    <div className="space-y-2" role="status">
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <LuLoaderCircle className="h-4 w-4 animate-spin text-primary" aria-hidden />
+        {deck.stopped ? PRESENTATION_CARD_TEXT.stopped : PRESENTATION_CARD_TEXT.planning}
+      </p>
+      <div className="flex max-w-xl items-center gap-3">
+        <ProgressBar value={pct} label={PRESENTATION_CARD_TEXT.progressLabel} tone={deck.refusals ? "gold" : "primary"} className="flex-1" />
+        <span className="w-11 shrink-0 text-right font-mono text-sm font-medium tabular-nums text-foreground">{pct}%</span>
+      </div>
+      <p className="font-mono text-xs text-muted-foreground">
+        {spentMs > usualMs * 1.5 ? PRESENTATION_CARD_TEXT.overdue(duration(spentMs)) : PRESENTATION_CARD_TEXT.elapsed(duration(spentMs), duration(usualMs))}
+      </p>
+      {deck.refusals > 0 ? <p className="text-xs text-gold">{PRESENTATION_CARD_TEXT.attempt(Math.min(deck.refusals + 1, MAX_PLAN_ATTEMPTS), MAX_PLAN_ATTEMPTS)}</p> : null}
+    </div>
+  );
+}
+
 /** The Presentation tab of a report: build, follow, check, re-theme and download its defence decks. */
 export function PresentationCard({ endpoint, specialist = false }: { endpoint: string; specialist?: boolean }) {
   const [state, setState] = React.useState<(PresentationState & CardExtras) | null>(null);
@@ -514,15 +564,19 @@ export function PresentationCard({ endpoint, specialist = false }: { endpoint: s
           Loading
         </p>
       ) : null}
-      {state && !specialist ? (
+      {state ? (
         <>
           {unpaid.map((o) => (
             <p key={o.id} className="rounded-xl bg-gold/10 p-3 text-sm text-foreground">
-              {PRESENTATION_CARD_TEXT.waitingPayment(o.code)}
+              {PRESENTATION_CARD_TEXT.waitingPayment}
             </p>
           ))}
-          {state.canStartNew ? <NewDeck state={state} endpoint={endpoint} onChange={() => void load()} /> : !state.decks.length && !unpaid.length ? <p className="text-sm text-muted-foreground">{PRESENTATION_CARD_TEXT.notIncluded}</p> : null}
-          {state.offer && state.can && (state.can.addOrder || state.can.giveFree || state.can.requestFree) ? <AddSlides endpoint={endpoint} offer={state.offer} can={state.can} onChange={() => void load()} /> : null}
+          {state.canStartNew ? (
+            <NewDeck state={state} endpoint={endpoint} onChange={() => void load()} />
+          ) : !state.decks.length && !unpaid.length ? (
+            <p className="text-sm text-muted-foreground">{specialist ? PRESENTATION_CARD_TEXT.specialistNone : PRESENTATION_CARD_TEXT.notIncluded}</p>
+          ) : null}
+          {!specialist && state.offer && state.can && (state.can.addOrder || state.can.giveFree || state.can.requestFree) ? <AddSlides endpoint={endpoint} offer={state.offer} can={state.can} onChange={() => void load()} /> : null}
         </>
       ) : null}
       {state?.decks.length ? (

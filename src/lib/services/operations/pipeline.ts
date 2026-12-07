@@ -16,6 +16,7 @@ import {
 } from "@/lib/operations/pipeline-stages";
 import { deadlineInfo } from "@/lib/utils";
 import { clockPause, liveDeadline, type ClockPause } from "@/lib/pause-clock";
+import { NOT_SUB_ORDER } from "@/lib/presentation/sub-order";
 
 /**
  * The COO's pipeline: counts per stage with what needs a look, and the
@@ -90,8 +91,8 @@ function deadlineOf(p: BoardProject, now: Date): { deadline: Date | null; pause:
 
 export async function loadBoard(): Promise<BoardProject[]> {
   const rows = await db.project.findMany({
-    // An open topic package is a deposit, not work in the pipeline: it has its own list (Topic clients).
-    where: { status: { in: [...BOARD_STATUSES] }, topicDeposit: false },
+    // An open topic package is a deposit, not work in the pipeline: it has its own list (Topic packages).
+    where: { status: { in: [...BOARD_STATUSES] }, topicDeposit: false, ...NOT_SUB_ORDER },
     select: boardSelect,
     orderBy: { createdAt: "asc" },
   });

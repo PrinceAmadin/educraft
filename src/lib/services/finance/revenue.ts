@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { planOf } from "@/lib/finance/instalment-rules";
 import { db } from "@/lib/db";
 import { agingBand } from "@/lib/finance/commission-config";
 import {
@@ -326,6 +327,7 @@ export async function listOutstandingBalances(now: Date = new Date()): Promise<O
       status: true,
       balanceAmount: true,
       balanceStatus: true,
+      paymentPlan: true,
       downpaymentDate: true,
       createdAt: true,
       client: { select: { fullName: true, clientId: true, phone: true } },
@@ -333,6 +335,22 @@ export async function listOutstandingBalances(now: Date = new Date()): Promise<O
     },
     orderBy: { downpaymentDate: "asc" },
   });
+
+  // An instalment plan pays the balance in pieces: what is owed is the
+  // balance less the pieces already confirmed.
+  const planIds = projects.filter((p) => planOf(p.paymentPlan)).map((p) => p.id);
+  const paidPieces = planIds.length
+    ? await db.payment.groupBy({
+        by: ["projectId"],
+        where: { projectId: { in: planIds }, type: "CLIENT_BALANCE", direction: "INFLOW", status: "Confirmed" },
+        _sum: { amount: true },
+      })
+    : [];
+  const paidBy = new Map(paidPieces.map((r) => [r.projectId, r._sum.amount ?? 0]));
+  for (const p of projects) {
+    const paid = paidBy.get(p.id);
+    if (paid) p.balanceAmount = Math.max(0, p.balanceAmount - paid);
+  }
 
   const rows: OutstandingRow[] = projects.map((p) => {
     const since = p.downpaymentDate ?? p.createdAt;

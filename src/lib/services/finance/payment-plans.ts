@@ -1,0 +1,255 @@
+/**
+ * Instalment plan links and plan switches (6 Dec 2026). Founder + COO make
+ * them; the CFO reads them. Rules: src/lib/finance/instalment-rules.ts.
+ */
+
+import { randomBytes } from "node:crypto";
+import { Prisma } from "@prisma/client";
+import { db } from "@/lib/db";
+import { getActiveCashflow, cashflowForProject } from "@/lib/services/cashflow";
+import {
+  DEFAULT_SHARES,
+  INSTALMENT_TEXT,
+  legsForPlan,
+  minFirstShare,
+  planOf,
+  planProblems,
+  validatePlan,
+  PlanRuleError,
+} from "@/lib/finance/instalment-rules";
+import { siteUrl } from "@/lib/site-url";
+
+export class PaymentPlanError extends Error {
+  constructor(message: string, public status = 400) {
+    super(message);
+  }
+}
+
+export const PLAN_LINK_DAYS = 14;
+
+export interface PlanActor {
+  userId: string;
+}
+
+function planLink(token: string, serviceCode: string | null): string {
+  return serviceCode
+    ? `${siteUrl()}/intake/${encodeURIComponent(serviceCode)}?plan=${token}`
+    : `${siteUrl()}/intake?plan=${token}`;
+}
+
+function sharesOf(value: Prisma.JsonValue): number[] {
+  return Array.isArray(value) ? value.filter((n): n is number => typeof n === "number") : [];
+}
+
+// ── Making a link ────────────────────────────────────────────────────────
+
+export async function createPlanOffer(
+  input: { shares: number[]; serviceCode: string; clientEmail?: string | null; note?: string | null; days?: number },
+  actor: PlanActor
+) {
+  const { structure } = await getActiveCashflow();
+  try {
+    validatePlan(input.shares, structure);
+  } catch (error) {
+    if (error instanceof PlanRuleError) throw new PaymentPlanError(error.message);
+    throw error;
+  }
+  const service = await db.service.findFirst({
+    where: { serviceCode: input.serviceCode, isActive: true },
+    select: { serviceCode: true, pricingModel: true },
+  });
+  if (!service) throw new PaymentPlanError("That service is not on sale.", 404);
+
+  const token = randomBytes(16).toString("hex");
+  const expiresAt = new Date(Date.now() + (input.days ?? PLAN_LINK_DAYS) * 86_400_000);
+  const offer = await db.paymentPlanOffer.create({
+    data: {
+      token,
+      shares: input.shares,
+      serviceCode: service.serviceCode,
+      clientEmail: input.clientEmail?.trim().toLowerCase() || null,
+      note: input.note?.trim() || null,
+      createdById: actor.userId,
+      expiresAt,
+    },
+    select: { id: true },
+  });
+  await db.cashflowAuditLog.create({
+    data: {
+      actorUserId: actor.userId,
+      action: "created_payment_plan",
+      entityType: "PaymentPlanOffer",
+      entityId: offer.id,
+      afterJson: { shares: input.shares, serviceCode: service.serviceCode } as Prisma.InputJsonValue,
+      reason: input.note?.trim() || null,
+    },
+  });
+  return { id: offer.id, token, link: planLink(token, service.serviceCode), expiresAt };
+}
+
+export async function revokePlanOffer(id: string, actor: PlanActor) {
+  const offer = await db.paymentPlanOffer.findUnique({ where: { id }, select: { usedAt: true, revokedAt: true } });
+  if (!offer) throw new PaymentPlanError("That link no longer exists.", 404);
+  if (offer.usedAt) throw new PaymentPlanError("That link has already been used for an order.", 409);
+  if (!offer.revokedAt) {
+    await db.paymentPlanOffer.update({ where: { id }, data: { revokedAt: new Date(), revokedById: actor.userId } });
+    await db.cashflowAuditLog.create({
+      data: { actorUserId: actor.userId, action: "revoked_payment_plan", entityType: "PaymentPlanOffer", entityId: id },
+    });
+  }
+  return { id };
+}
+
+export async function listPlanOffers() {
+  const [offers, { structure }] = await Promise.all([
+    db.paymentPlanOffer.findMany({ orderBy: { createdAt: "desc" }, take: 50 }),
+    getActiveCashflow(),
+  ]);
+  const projectIds = offers.map((o) => o.projectId).filter((x): x is string => !!x);
+  const projects = projectIds.length
+    ? await db.project.findMany({ where: { id: { in: projectIds } }, select: { id: true, projectId: true } })
+    : [];
+  const codeOf = new Map(projects.map((p) => [p.id, p.projectId]));
+  const now = Date.now();
+  return {
+    minFirstShare: minFirstShare(structure),
+    defaultShares: [...DEFAULT_SHARES],
+    offers: offers.map((o) => ({
+      id: o.id,
+      shares: sharesOf(o.shares),
+      summary: INSTALMENT_TEXT.summary(sharesOf(o.shares)),
+      serviceCode: o.serviceCode,
+      clientEmail: o.clientEmail,
+      note: o.note,
+      link: planLink(o.token, o.serviceCode),
+      createdAt: o.createdAt,
+      expiresAt: o.expiresAt,
+      state: (o.usedAt ? "used" : o.revokedAt ? "revoked" : o.expiresAt.getTime() < now ? "expired" : "open") as
+        | "used"
+        | "revoked"
+        | "expired"
+        | "open",
+      projectCode: o.projectId ? (codeOf.get(o.projectId) ?? null) : null,
+    })),
+  };
+}
+
+// ── Using a link ─────────────────────────────────────────────────────────
+
+export type PlanLinkState =
+  | { ok: true; offerId: string; shares: number[]; summary: string }
+  | { ok: false; reason: "invalid" | "wrong_service" };
+
+/**
+ * What a ?plan= token gives this order. A bad, used, expired or revoked link,
+ * or one locked to another email, falls back to the standard terms — the
+ * client is told so, never blocked from ordering.
+ */
+export async function resolvePlanOffer(
+  token: string | null | undefined,
+  ctx: { serviceCode: string; email?: string | null }
+): Promise<PlanLinkState | null> {
+  const t = token?.trim();
+  if (!t) return null;
+  if (!/^[a-f0-9]{32}$/.test(t)) return { ok: false, reason: "invalid" };
+  const offer = await db.paymentPlanOffer.findUnique({ where: { token: t } });
+  if (!offer || offer.usedAt || offer.revokedAt || offer.expiresAt.getTime() < Date.now()) {
+    return { ok: false, reason: "invalid" };
+  }
+  if (offer.serviceCode && offer.serviceCode !== ctx.serviceCode) return { ok: false, reason: "wrong_service" };
+  const email = ctx.email?.trim().toLowerCase();
+  if (offer.clientEmail && email && offer.clientEmail !== email) return { ok: false, reason: "invalid" };
+  const shares = sharesOf(offer.shares);
+  if (!planOf({ shares })) return { ok: false, reason: "invalid" };
+  return { ok: true, offerId: offer.id, shares, summary: INSTALMENT_TEXT.summary(shares) };
+}
+
+/** Inside the transaction that creates the project: the link is spent. A link used twice in a race is honoured (the client already paid). */
+export async function consumePlanOffer(tx: Prisma.TransactionClient, offerId: string, projectDbId: string) {
+  await tx.paymentPlanOffer.updateMany({
+    where: { id: offerId, usedAt: null },
+    data: { usedAt: new Date(), projectId: projectDbId },
+  });
+}
+
+// ── An existing project ──────────────────────────────────────────────────
+
+/**
+ * Put an existing order on a plan (or change its shares) while nothing beyond
+ * the first part has been paid. Once the downpayment is verified the first part
+ * is fixed: only the split of the balance can change.
+ */
+export async function switchProjectToPlan(projectIdOrCode: string, shares: number[] | null, actor: PlanActor) {
+  const project = await db.project.findFirst({
+    where: { OR: [{ id: projectIdOrCode }, { projectId: projectIdOrCode }] },
+    select: {
+      id: true,
+      projectId: true,
+      isProBono: true,
+      price: true,
+      discountAmount: true,
+      downpaymentAmount: true,
+      downpaymentStatus: true,
+      balanceAmount: true,
+      balanceStatus: true,
+      paymentPlan: true,
+      cashflowVersionId: true,
+      createdAt: true,
+      service: { select: { downpaymentPercentage: true } },
+    },
+  });
+  if (!project) throw new PaymentPlanError("Project not found.", 404);
+  if (project.isProBono) throw new PaymentPlanError("A pro bono project has nothing to pay.", 409);
+  if (project.downpaymentStatus === "Paid" || project.balanceStatus === "Paid") {
+    throw new PaymentPlanError("A payment is waiting for finance to confirm. Settle it first.", 409);
+  }
+  if (project.balanceStatus === "Verified") throw new PaymentPlanError("This order is fully paid.", 409);
+  const balancePaid = await db.payment.count({
+    where: { projectId: project.id, type: "CLIENT_BALANCE", status: "Confirmed" },
+  });
+  if (balancePaid > 0) {
+    throw new PaymentPlanError("Part of the balance is already paid, so the plan can no longer change.", 409);
+  }
+
+  const payable = Math.max(0, Math.round(project.price - project.discountAmount));
+  const downVerified = project.downpaymentStatus === "Verified";
+  let data: Prisma.ProjectUpdateInput;
+  if (shares === null) {
+    // Back to the standard terms.
+    const pct = project.service.downpaymentPercentage;
+    const down = downVerified ? project.downpaymentAmount : Math.round((payable * pct) / 100);
+    data = {
+      paymentPlan: Prisma.DbNull,
+      downpaymentAmount: down,
+      balanceAmount: payable - down,
+    };
+  } else {
+    const structure = await cashflowForProject(project);
+    const problems = planProblems(shares, structure);
+    if (problems.length) throw new PaymentPlanError(problems[0]);
+    const legs = legsForPlan(payable, { shares });
+    if (downVerified && Math.abs(legs.downpaymentAmount - project.downpaymentAmount) > 1) {
+      throw new PaymentPlanError(
+        `The first part is already paid (${project.downpaymentAmount.toLocaleString("en-NG")} naira), so it must stay ${Math.round((project.downpaymentAmount / payable) * 100)}% of the order.`,
+        409
+      );
+    }
+    data = {
+      paymentPlan: { shares } as Prisma.InputJsonValue,
+      downpaymentAmount: downVerified ? project.downpaymentAmount : legs.downpaymentAmount,
+      balanceAmount: downVerified ? payable - project.downpaymentAmount : legs.balanceAmount,
+    };
+  }
+  await db.project.update({ where: { id: project.id }, data });
+  await db.cashflowAuditLog.create({
+    data: {
+      actorUserId: actor.userId,
+      action: shares ? "switched_payment_plan" : "cleared_payment_plan",
+      entityType: "Project",
+      entityId: project.id,
+      beforeJson: { plan: project.paymentPlan ?? null } as Prisma.InputJsonValue,
+      afterJson: { plan: shares ? { shares } : null } as Prisma.InputJsonValue,
+    },
+  });
+  return { projectId: project.projectId };
+}

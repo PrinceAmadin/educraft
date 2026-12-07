@@ -81,7 +81,7 @@ async function main() {
   check("no point is lost in the split", bulletsPages.reduce((n, p) => n + (p.kind === "bullets" ? p.bullets.length : 0), 0) === 7);
   const tablePages = pages.filter((p) => p.kind === "table");
   check("a 10-row table is split evenly (5 + 5)", tablePages.length === 2 && tablePages.every((p) => p.kind === "table" && p.rows.length === 5));
-  check("an overfull list is split evenly (4 + 3)", bulletsPages.map((p) => (p.kind === "bullets" ? p.bullets.length : 0)).join("+") === "4+3");
+  check("an overfull list keeps what fits beside the lead, then splits the rest evenly", ["4+3", "3+4"].includes(bulletsPages.map((p) => (p.kind === "bullets" ? p.bullets.length : 0)).join("+")), bulletsPages.map((p) => (p.kind === "bullets" ? p.bullets.length : 0)).join("+"));
   check("pagination is stable", JSON.stringify(paginate(pages)) === JSON.stringify(pages));
 
   // ── Layout across all twelve themes ──
@@ -111,7 +111,8 @@ async function main() {
   check("the figure is placed", !!img);
   if (img) check("the figure keeps its shape (contain, not crop)", Math.abs(img.w / img.h - 900 / 500) < 0.01);
   check("every content slide carries the title anchor", laid.filter((s) => !["cover", "closing", "section"].includes(s.kind)).every((s) => s.boxes.some((b) => b.name === "!!slideTitle")));
-  const bodySizes = laid.flatMap((s) => s.boxes.flatMap((b) => (b.type === "text" && b.font === "Calibri" && b.size !== 12 ? [b.size] : [])));
+  // Body text on content slides: captions (italic), the footer (12 pt) and the cover's small print are not body text.
+  const bodySizes = laid.flatMap((s) => (["cover", "section", "closing", "process"].includes(s.kind) ? [] : s.boxes.flatMap((b) => (b.type === "text" && b.font === "Calibri" && b.size !== 12 && !b.italic ? [b.size] : []))));
   check(`no body text below ${BODY_FLOOR_PT} pt`, bodySizes.every((x) => x >= BODY_FLOOR_PT), Math.min(...bodySizes));
 
   // ── Morph placement ──
@@ -166,6 +167,25 @@ async function main() {
   check("a few slides over the budget are kept", !over(13).problems.some((p) => p.startsWith("Plan ")), over(13).problems);
   check("the overrun allowance is 30%", planOverrun(10) === 3 && planOverrun(17) === 6);
   check("a far longer plan goes back", over(14).problems.some((p) => p.startsWith("Plan 6 to 10")), over(14).problems);
+  // Cosmetic slips are repaired, never a reason to send a plan back (EC-00032's three runs, 7 Dec).
+  const sloppy = validateDeckPlan(
+    {
+      slides: [
+        sec, sec, sec, sec,
+        { kind: "table", kicker: "Results", title: "Model scores", header: ["Model", "Accuracy"], rows: [["LR", "63.5"], ["RF"]], caption: "", sourceTable: "Table 4.2" },
+        { kind: "kpi", kicker: "Results", title: "Headline", stats: [{ value: "63.5%", label: "Share of respondents who agreed with every statement in the scale" }, { value: "3.84", label: "mean" }] },
+      ],
+    },
+    { sourceText: source, pictureKeys: new Set(), budget: { min: 6, max: 10 }, refusalsSoFar: 0 },
+  );
+  check("a table with no caption takes its source table's name", sloppy.problems.length === 0 && sloppy.slides[4]?.kind === "table" && sloppy.slides[4].caption === "Table 4.2", sloppy.problems);
+  const kpiFixed = sloppy.slides[5];
+  check("a long figure label is cut at a word", kpiFixed?.kind === "kpi" && kpiFixed.stats[0].label.length <= 48 && !kpiFixed.stats[0].label.endsWith(" "), kpiFixed);
+  check("a short table row is padded to the header", sloppy.slides[4]?.kind === "table" && sloppy.slides[4].rows[1].length === 2);
+  const asText = validateDeckPlan({ slides: JSON.stringify([sec, sec, sec, sec, sec, sec]) }, { sourceText: source, pictureKeys: new Set(), budget: { min: 6, max: 10 }, refusalsSoFar: 0 });
+  check("a slide list sent as text is read", asText.slides.length === 6 && asText.problems.length === 0, asText.problems);
+  const wrapped = validateDeckPlan(JSON.stringify({ slides: [sec, sec, sec, sec, sec, sec] }), { sourceText: source, pictureKeys: new Set(), budget: { min: 6, max: 10 }, refusalsSoFar: 0 });
+  check("a whole reply sent as text is read", wrapped.slides.length === 6, wrapped.problems);
   const few = validateDeckPlan({ slides: [sec] }, { sourceText: source, pictureKeys: new Set(), budget: { min: 6, max: 10 }, refusalsSoFar: 0 });
   check("too few slides are refused", few.problems.some((p) => p.includes("Plan 6 to 10")), few.problems);
   check("contents is built from three or more sections", contentsFrom([{ kind: "section", number: "01", title: "A" }, { kind: "section", number: "02", title: "B" }, { kind: "section", number: "03", title: "C" }])?.kind === "contents" && contentsFrom([{ kind: "section", number: "01", title: "A" }]) === null);

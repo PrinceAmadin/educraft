@@ -35,6 +35,8 @@ const TARGETS = [
   // The topic package: every sentence the student reads (their topics, the
   // page for their supervisor, reminders, Start my project).
   "src/lib/topics/rules.ts",
+  // Instalment plans: the client reads the plan, the due notice and the reminders.
+  "src/lib/finance/instalment-rules.ts",
   // The public ambassador recruitment page. Not a client page, but public —
   // anyone who scans a printed card lands on it, clients and competitors
   // included — so the same external rule applies, and this is the only

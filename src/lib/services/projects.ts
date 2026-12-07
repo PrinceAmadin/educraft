@@ -1,4 +1,6 @@
 import { Prisma, type ProjectStatus } from "@prisma/client";
+import { balancePaidSoFar, nextBalanceCharge } from "@/lib/services/finance/instalments";
+import { balanceComplete, INSTALMENT_TEXT } from "@/lib/finance/instalment-rules";
 import { FINISHED_STATUSES } from "@/lib/project-display";
 import { FINISHED_WORK_WHERE } from "@/lib/deliverables";
 import { waitUntil } from "@vercel/functions";
@@ -47,6 +49,7 @@ import { recordUpdate } from "@/lib/services/client-updates";
 import { notifyClient } from "@/lib/services/client-notify";
 import { loginForEmail } from "@/lib/services/account-links";
 import type { CreateProjectInput } from "@/lib/validations/projects";
+import { NOT_SUB_ORDER } from "@/lib/presentation/sub-order";
 
 export { TRANSITIONS, allowedTransitions } from "@/lib/pipeline";
 export type { TransitionRule, TransitionCandidate } from "@/lib/pipeline";
@@ -243,7 +246,8 @@ export async function listProjects(
   now: Date = new Date()
 ): Promise<ProjectListResult> {
   const page = Math.max(1, filters.page ?? 1);
-  const base = buildWhere(filters, now);
+  // Slides added to a report later are part of that report, never a row of their own.
+  const base: Prisma.ProjectWhereInput = { AND: [buildWhere(filters, now), NOT_SUB_ORDER] };
   const view = effectiveView(filters);
   const scoped = viewWhere(view);
   const where = scoped ? { AND: [base, scoped] } : base;
@@ -842,6 +846,7 @@ export async function verifyPayment(
       downpaymentAmount: true,
       balanceStatus: true,
       balanceAmount: true,
+      paymentPlan: true,
     },
   });
 
@@ -853,7 +858,14 @@ export async function verifyPayment(
 
   const now = new Date();
   const paidOn = paymentDate ? new Date(paymentDate) : now;
-  const amount = leg === "downpayment" ? project.downpaymentAmount : project.balanceAmount;
+  // On an instalment plan the balance is confirmed one part at a time; the leg
+  // only closes when the confirmed parts cover all of it.
+  const charge = leg === "downpayment" ? null : await nextBalanceCharge(db, project);
+  const amount = leg === "downpayment" ? project.downpaymentAmount : (charge?.amount ?? project.balanceAmount);
+  const closesBalance =
+    leg === "downpayment" || !charge?.instalment
+      ? true
+      : balanceComplete(project.balanceAmount, (await balancePaidSoFar(db, project.id)) + amount);
   const paymentType = leg === "downpayment" ? ("CLIENT_DOWNPAYMENT" as const) : ("CLIENT_BALANCE" as const);
 
   const data: Prisma.ProjectUpdateManyMutationInput =
@@ -864,7 +876,7 @@ export async function verifyPayment(
           downpaymentReference: reference || null,
         }
       : {
-          balanceStatus: "Verified",
+          balanceStatus: closesBalance ? "Verified" : "Unpaid",
           balanceDate: paidOn,
           balanceReference: reference || null,
         };
@@ -872,14 +884,18 @@ export async function verifyPayment(
   const advance =
     leg === "downpayment" && project.status === "NEW"
       ? ("DOWNPAYMENT_VERIFIED" as const)
-      : leg === "balance" && project.status === "APPROVED"
+      : leg === "balance" && closesBalance && project.status === "APPROVED"
         ? ("BALANCE_VERIFIED" as const)
         : null;
 
   if (advance) data.status = advance;
 
   const paymentId = await nextId("PAYMENT");
-  const legLabel = leg === "downpayment" ? "downpayment" : "balance";
+  const legLabel = leg === "downpayment"
+    ? "downpayment"
+    : charge?.instalment
+      ? INSTALMENT_TEXT.partLabel(charge.instalment.number, charge.instalment.count).toLowerCase()
+      : "balance";
   // D10: captured inside the transaction, read after commit for storeReceipt.
   let confirmedRowId: string | null = null;
 
@@ -1186,6 +1202,7 @@ export async function markPaymentPaid(
       downpaymentAmount: true,
       balanceStatus: true,
       balanceAmount: true,
+      paymentPlan: true,
       ambassadorId: true,
       client: { select: { fullName: true } },
     },
@@ -1198,8 +1215,14 @@ export async function markPaymentPaid(
 
   const now = new Date();
   const paidOn = details.paymentDate ? new Date(details.paymentDate) : now;
-  const amount = leg === "downpayment" ? project.downpaymentAmount : project.balanceAmount;
-  const legLabel = leg === "downpayment" ? "downpayment" : "balance";
+  const charge = leg === "downpayment" ? null : await nextBalanceCharge(db, project);
+  const amount = leg === "downpayment" ? project.downpaymentAmount : (charge?.amount ?? project.balanceAmount);
+  if (!(amount > 0)) throw new TransitionError("Nothing is owed on that leg");
+  const legLabel = leg === "downpayment"
+    ? "downpayment"
+    : charge?.instalment
+      ? INSTALMENT_TEXT.partLabel(charge.instalment.number, charge.instalment.count).toLowerCase()
+      : "balance";
   const paymentId = await nextId("PAYMENT");
 
   await db.$transaction([

@@ -37,6 +37,7 @@ import { cn, formatNaira } from "@/lib/utils";
 import { AccountFields, AccountStateContext, PreferredNameField, type AccountState } from "@/components/intake/AccountFields";
 import { INTAKE_ACCOUNT_TEXT, INTAKE_PASSWORD_MIN } from "@/lib/intake-account";
 import { TOPIC_TEXT } from "@/lib/topics/rules";
+import { INSTALMENT_TEXT, dueOf, legsForPlan, planAmounts } from "@/lib/finance/instalment-rules";
 
 interface ServiceProp {
   variants?: ServiceVariantProp[];
@@ -61,6 +62,12 @@ export interface ProBonoMode {
 }
 
 const ProBonoContext = React.createContext(false);
+/** An instalment plan link (?plan=), resolved on the server; the server prices it again on submit. */
+export interface IntakePlan {
+  token: string;
+  shares: number[];
+}
+const PlanContext = React.createContext<IntakePlan | null>(null);
 
 /** A project a topic-package student may say they plan to order, with its options. */
 export interface TopicUpgradeOption {
@@ -149,6 +156,7 @@ export function IntakeForm({
   initialVariantId = "",
   proBono,
   topicUpgradeOptions = [],
+  plan = null,
 }: {
   template: IntakeTemplate;
   service: ServiceProp;
@@ -160,6 +168,7 @@ export function IntakeForm({
   proBono?: ProBonoMode;
   /** Topic package only: the projects the student may name as the one they plan to order. */
   topicUpgradeOptions?: TopicUpgradeOption[];
+  plan?: IntakePlan | null;
 }) {
   const router = useRouter();
   const steps = TEMPLATE_STEPS[template];
@@ -193,6 +202,7 @@ export function IntakeForm({
       level: "",
       matricNumber: "",
       referralCode: initialReferralCode,
+      planToken: plan?.token ?? "",
       projectTitle: "",
       supervisorName: "",
       hodName: "",
@@ -246,7 +256,7 @@ export function IntakeForm({
   // only feeds the figures on screen, and the order is priced again on submit.
   const [coupon, setCoupon] = React.useState<AppliedCoupon | null>(null);
 
-  const price = computePrice({
+  const standardPrice = computePrice({
     basePrice: intakeBasePrice({
       serviceCode: service.serviceCode,
       basePrice: service.basePrice,
@@ -259,6 +269,8 @@ export function IntakeForm({
     downpaymentPercentage: service.downpaymentPercentage,
     discountAmount: coupon?.discountAmount ?? 0,
   });
+  // On an instalment plan the first part is what is charged today.
+  const price = plan && !proBono ? { ...standardPrice, ...legsForPlan(standardPrice.payable, plan) } : standardPrice;
 
   // Variable-priced services (amount confirmed on WhatsApp, not upfront) have
   // no fixed downpayment to charge before submission — they keep the old
@@ -445,6 +457,7 @@ export function IntakeForm({
     <AccountStateContext.Provider value={accountCtx}>
     <TopicOptionsContext.Provider value={topicUpgradeOptions}>
     <ProBonoContext.Provider value={Boolean(proBono)}>
+    <PlanContext.Provider value={proBono ? null : plan}>
     <UploadBusyContext.Provider value={setUploading}>
     <FormProvider {...form}>
       <form onSubmit={handleSubmit(onSubmit, onInvalid)} noValidate className="space-y-9">
@@ -504,6 +517,7 @@ export function IntakeForm({
       </form>
     </FormProvider>
     </UploadBusyContext.Provider>
+    </PlanContext.Provider>
     </ProBonoContext.Provider>
     </TopicOptionsContext.Provider>
     </AccountStateContext.Provider>
@@ -1511,6 +1525,8 @@ function ReviewStep({
   const proBono = React.useContext(ProBonoContext);
   const topicOptions = React.useContext(TopicOptionsContext);
   const variablePrice = !proBono && service.pricingModel === "VARIABLE" && service.basePrice === 0;
+  const plan = React.useContext(PlanContext);
+  const planParts = plan && !variablePrice ? planAmounts(price.payable, plan.shares) : null;
 
   return (
     <div className="space-y-5">
@@ -1581,7 +1597,22 @@ function ReviewStep({
             <span className="font-mono tabular-nums">− {formatNaira(price.discountAmount)}</span>
           </div>
         ) : null}
-        {!variablePrice ? (
+        {plan && planParts ? (
+          <>
+            <p className="mt-3 font-medium text-foreground">{INSTALMENT_TEXT.intakeHeading}</p>
+            {planParts.map((amount, i) => (
+              <div
+                key={i}
+                className={`mt-1 flex items-center justify-between ${i === 0 ? "font-medium text-foreground" : "text-muted-foreground"}`}
+              >
+                <span>
+                  {i === 0 ? "Pay now" : `Instalment ${i + 1}`} ({plan.shares[i]}%{i === 0 ? "" : `, ${INSTALMENT_TEXT.dueLabel[dueOf(i + 1, plan.shares.length)]}`})
+                </span>
+                <span className="font-mono tabular-nums">{formatNaira(amount)}</span>
+              </div>
+            ))}
+          </>
+        ) : !variablePrice ? (
           <>
             <div className="mt-1 flex items-center justify-between text-muted-foreground">
               <span>Pay now ({service.downpaymentPercentage}% downpayment)</span>
@@ -1612,7 +1643,9 @@ function ReviewStep({
         <span>
           {proBono
             ? "I agree to EduCraft's terms: up to 3 rounds of revisions within scope."
-            : `I agree to EduCraft's terms: ${variablePrice ? "a" : `${service.downpaymentPercentage}%`} downpayment to begin, balance on approval, and up to 3 rounds of revisions within scope.`}
+            : plan && !variablePrice
+              ? `I agree to EduCraft's terms: I pay in parts (${INSTALMENT_TEXT.summary(plan.shares)}), my complete project is released once every part is paid, and up to 3 rounds of revisions within scope.`
+              : `I agree to EduCraft's terms: ${variablePrice ? "a" : `${service.downpaymentPercentage}%`} downpayment to begin, balance on approval, and up to 3 rounds of revisions within scope.`}
         </span>
       </label>
       {errors.agreeTerms ? <p className="text-xs text-danger">{errors.agreeTerms.message as string}</p> : null}

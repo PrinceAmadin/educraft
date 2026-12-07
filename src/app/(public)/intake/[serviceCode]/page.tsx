@@ -11,6 +11,8 @@ import { isChapterService, normalizeChapters } from "@/lib/chapter-pricing";
 import { isPublicationService, normalizePaperCount } from "@/lib/publication-pricing";
 import { getHqContact } from "@/lib/services/hq-contact";
 import { listTopicUpgradeOptions } from "@/lib/services/topic-view";
+import { resolvePlanOffer } from "@/lib/services/finance/payment-plans";
+import { INSTALMENT_TEXT } from "@/lib/finance/instalment-rules";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +30,7 @@ export default async function IntakeServicePage({
   searchParams,
 }: {
   params: { serviceCode: string };
-  searchParams: { ref?: string; chapters?: string; papers?: string; option?: string };
+  searchParams: { ref?: string; chapters?: string; papers?: string; option?: string; plan?: string };
 }) {
   const [service, hq] = await Promise.all([getServiceByCode(params.serviceCode), getHqContact()]);
   if (!service) notFound();
@@ -60,6 +62,10 @@ export default async function IntakeServicePage({
       ? ref
       : undefined;
 
+  // An instalment plan link. A bad one falls back to the standard terms, said plainly.
+  const planLink = await resolvePlanOffer(searchParams.plan, { serviceCode: service.serviceCode });
+  const plan = planLink?.ok ? { token: (searchParams.plan ?? "").trim(), shares: planLink.shares } : null;
+
   return (
     <div className="mx-auto w-full max-w-2xl px-4 py-8 sm:py-12">
       <Link
@@ -86,8 +92,22 @@ export default async function IntakeServicePage({
         </p>
       </div>
 
+      {planLink?.ok ? (
+        <div className="mb-8 rounded-2xl bg-zone p-4 text-sm">
+          <p className="font-semibold text-foreground">{INSTALMENT_TEXT.intakeHeading}</p>
+          <p className="mt-1 text-muted-foreground">
+            {INSTALMENT_TEXT.intakeBody} {INSTALMENT_TEXT.summary(planLink.shares)}.
+          </p>
+        </div>
+      ) : planLink ? (
+        <p role="status" className="mb-8 rounded-2xl bg-zone p-4 text-sm text-muted-foreground">
+          {planLink.reason === "wrong_service" ? INSTALMENT_TEXT.linkWrongService : INSTALMENT_TEXT.linkInvalid}
+        </p>
+      ) : null}
+
       {template ? (
         <IntakeForm
+          plan={plan}
           template={template}
           service={{
             serviceCode: service.serviceCode,

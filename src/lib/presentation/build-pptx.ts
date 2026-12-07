@@ -100,6 +100,7 @@ function addText(slide: PptxGenJS.Slide, b: TextBox): void {
         breakLine: !b.inline && !last,
         color: p.color ?? b.color,
         bold: p.bold ?? b.bold,
+        italic: b.italic,
         paraSpaceAfter: b.paraSpaceAfter,
       },
     };
@@ -228,7 +229,7 @@ export async function buildDeckPptx(input: BuildDeckInput): Promise<Buffer> {
             y: b.y,
             w: b.w,
             h: b.h,
-            fill: { color: b.fill },
+            fill: { color: b.fill, transparency: b.transparency },
             line: b.line ? { color: b.line, width: 0.75 } : { type: "none" },
             rectRadius: b.radius ? Math.min(b.radius / Math.min(b.w, b.h), 0.5) : undefined,
             objectName: b.name,
@@ -239,7 +240,18 @@ export async function buildDeckPptx(input: BuildDeckInput): Promise<Buffer> {
           break;
         case "image": {
           const m = input.media.get(b.key);
-          if (m) slide.addImage({ data: `data:${m.mime};base64,${Buffer.from(m.data).toString("base64")}`, x: b.x, y: b.y, w: b.w, h: b.h, objectName: b.name });
+          if (!m) break;
+          const data = `data:${m.mime};base64,${Buffer.from(m.data).toString("base64")}`;
+          if (b.fit === "cover") {
+            // pptxgenjs crops to the frame from the picture's own proportions (its w/h) and the frame (sizing).
+            const ratio = (b.src?.height ?? m.height) / (b.src?.width ?? m.width);
+            slide.addImage({ data, x: b.x, y: b.y, w: b.w, h: b.w * ratio, sizing: { type: "cover", w: b.w, h: b.h }, objectName: b.name });
+          } else if (b.key === "school-logo") {
+            // A logo keeps its own proportions inside its square, set against the slide's right edge.
+            const w = Math.min(b.w, (b.h * m.width) / m.height);
+            const h = (w * m.height) / m.width;
+            slide.addImage({ data, x: b.x + b.w - w, y: b.y + (b.h - h) / 2, w, h, objectName: b.name });
+          } else slide.addImage({ data, x: b.x, y: b.y, w: b.w, h: b.h, objectName: b.name });
           break;
         }
         case "chart":
@@ -250,7 +262,8 @@ export async function buildDeckPptx(input: BuildDeckInput): Promise<Buffer> {
           break;
       }
     }
-    if (laid.notes) slide.addNotes(laid.notes);
+    // No speaker notes in the file (founder, 7 Dec 2026): on a phone they read as clutter under every
+    // slide. What to say lives in the defence prep document instead.
   }
 
   const raw = (await pptx.write({ outputType: "nodebuffer", compression: true })) as Buffer;
