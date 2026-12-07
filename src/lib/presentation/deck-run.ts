@@ -41,7 +41,9 @@ import {
 } from "./deck-plan";
 import { DeckSourceError, deckMedia, deckReportInfo, readDeckSource, type DeckReportInfo } from "./deck-source";
 import { deckTheme, isThemeKey, isThemeTone, recommendTheme, type ThemeKey, type ThemeTone } from "./themes";
-import { layoutDeck, outOfBounds, textProblems, type DeckMeta, type LaidSlide } from "./layout";
+import { schoolLogoFor } from "./school-logos";
+import { siteUrl } from "@/lib/site-url";
+import { LOGO_KEY, layoutDeck, outOfBounds, textProblems, type DeckMeta, type LaidSlide } from "./layout";
 import { slideText, type SlideSpec } from "./slide-types";
 import { buildDeckPptx, type DeckMedia } from "./build-pptx";
 import { morphReport } from "./inject-morph";
@@ -398,7 +400,20 @@ export interface BuiltDeck {
   missingPictures: string[];
 }
 
-export async function buildDeck(run: PresentationRun, override?: { themeKey: ThemeKey; themeTone: ThemeTone }): Promise<BuiltDeck> {
+/** A logo from public/school-logos, fetched from the live site; null when there is none or it cannot be read. */
+async function builtInLogo(university: string | null): Promise<DeckMedia | null> {
+  const row = schoolLogoFor(university);
+  if (!row) return null;
+  try {
+    const res = await fetch(`${siteUrl()}${row.file}`, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return null;
+    return { data: new Uint8Array(await res.arrayBuffer()), mime: "image/png", width: row.width, height: row.height };
+  } catch {
+    return null;
+  }
+}
+
+export async function buildDeck(run: PresentationRun, override?: { themeKey: ThemeKey; themeTone: ThemeTone }, extra: { logo?: DeckMedia } = {}): Promise<BuiltDeck> {
   const plan = run.plan as StoredPlan | null;
   if (run.status !== "COMPLETED" || !plan?.slides?.length) throw new DeckRunError(DECK_RUN_TEXT.notBuilt, 409, "NOT_BUILT");
   const info = await deckReportInfo(run.projectId);
@@ -432,6 +447,12 @@ export async function buildDeck(run: PresentationRun, override?: { themeKey: The
     institution: info.university ?? undefined,
     coverImageKey: cover && media.has(cover) ? cover : undefined,
   };
+  // The school's logo, small in the top-right corner of every slide (the logo store comes later).
+  const logo = extra.logo ?? (await builtInLogo(info.university));
+  if (logo) {
+    media.set(LOGO_KEY, logo);
+    meta.hasLogo = true;
+  }
   const slides = layoutDeck(usable, theme, new Map([...media].map(([k, m]) => [k, { width: m.width, height: m.height }])), meta);
   const buffer = await buildDeckPptx({ slides, theme, media, title: info.title, author: info.student });
   return { buffer, slides, specs: usable, missingPictures: missing };

@@ -40,6 +40,10 @@ interface Titled extends Base {
   /** Small uppercase label above the title ("METHODOLOGY"). */
   kicker: string;
   title: string;
+  /** References for what the slide reports, set at its foot ("Source: Okafor (2021); WHO (2023)"). */
+  source?: string;
+  /** A continuation slide carries on the numbering (03, 04 after 01, 02). */
+  startAt?: number;
 }
 
 export interface CoverSlide extends Base {

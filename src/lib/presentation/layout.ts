@@ -286,9 +286,13 @@ export function paginate(specs: readonly SlideSpec[]): SlideSpec[] {
         chunks.length < 2 || even.every((c, i) => pointsFit(i ? undefined : lead, c))
           ? even
           : [chunks[0], ...balance(items.slice(chunks[0].length), chunks.length - 1)];
+      let done = 0;
       runs.forEach((c, i) => {
-        if (s.kind === "bullets") out.push({ ...s, title: i ? continued(s.title) : s.title, lead: i ? undefined : s.lead, bullets: c, notes: i ? undefined : s.notes });
-        else out.push({ ...s, title: i ? continued(s.title) : s.title, aim: i ? undefined : s.aim, items: c, notes: i ? undefined : s.notes });
+        // Numbering carries on across the continuation (01, 02 then 03, 04).
+        const startAt = (s.startAt ?? 1) + done;
+        done += c.length;
+        if (s.kind === "bullets") out.push({ ...s, title: i ? continued(s.title) : s.title, lead: i ? undefined : s.lead, bullets: c, notes: i ? undefined : s.notes, startAt });
+        else out.push({ ...s, title: i ? continued(s.title) : s.title, aim: i ? undefined : s.aim, items: c, notes: i ? undefined : s.notes, startAt });
       });
       continue;
     }
@@ -357,7 +361,6 @@ function chrome(t: ThemeTokens, meta: DeckMeta, kicker: string, title: string, i
       inline: true,
       name: "!!idxTab",
     },
-    { type: "rect", x: MARGIN, y: FOOTER_Y, w: SLIDE_W - MARGIN * 2, h: 0.012, fill: t.line },
   ];
   if (meta.hasLogo) out.push({ type: "image", key: LOGO_KEY, x: LOGO.x, y: LOGO.y, w: LOGO.w, h: LOGO.h, name: "!!schoolLogo" });
   if (meta.footer) out.push(text(t, { x: MARGIN, y: FOOTER_Y + 0.06, w: 9, h: 0.36, paras: [{ text: meta.footer }], font: "Calibri", size: 12, color: t.mute, valign: "middle" }));
@@ -365,7 +368,7 @@ function chrome(t: ThemeTokens, meta: DeckMeta, kicker: string, title: string, i
 }
 
 /** A numbered list: a large accent number, then the point; a faint rule between rows, no boxes. */
-function numberedRows(t: ThemeTokens, x: number, y: number, w: number, h: number, items: string[]): Box[] {
+function numberedRows(t: ThemeTokens, x: number, y: number, w: number, h: number, items: string[], start = 1): Box[] {
   const out: Box[] = [];
   const n = items.length;
   const rowH = h / Math.max(1, n);
@@ -373,9 +376,8 @@ function numberedRows(t: ThemeTokens, x: number, y: number, w: number, h: number
   const size = Math.min(...items.map((it) => fitSize([{ text: it }], tw, rowH - 0.18, "Calibri", 26, BODY_FLOOR_PT) ?? BODY_FLOOR_PT));
   items.forEach((it, i) => {
     const ry = y + i * rowH;
-    out.push(text(t, { x, y: ry, w: 0.85, h: rowH, paras: [{ text: pad2(i + 1) }], font: "Arial", size: Math.min(30, Math.max(20, Math.round(rowH * 26))), bold: true, color: t.accent, valign: "middle" }));
+    out.push(text(t, { x, y: ry, w: 0.85, h: rowH, paras: [{ text: pad2(start + i) }], font: "Arial", size: Math.min(30, Math.max(20, Math.round(rowH * 26))), bold: true, color: t.accent, valign: "middle" }));
     out.push(text(t, { x: x + 1.0, y: ry + 0.06, w: tw, h: rowH - 0.12, paras: [{ text: it }], font: "Calibri", size, color: t.heading, valign: "middle", lineSpacing: 1.1 }));
-    if (i < n - 1) out.push({ type: "rect", x: x + 1.0, y: ry + rowH - 0.006, w: tw, h: 0.012, fill: t.line });
   });
   return out;
 }
@@ -397,7 +399,7 @@ function bulletsBoxes(t: ThemeTokens, s: BulletsSlide): Box[] {
     out.push(text(t, { x: CONTENT.x, y, w: CONTENT.w, h, paras, font: "Calibri", size, color: t.body }));
     y += h + 0.25;
   }
-  out.push(...numberedRows(t, CONTENT.x, y, CONTENT.w, CONTENT.y + CONTENT.h - y, s.bullets));
+  out.push(...numberedRows(t, CONTENT.x, y, CONTENT.w, CONTENT.y + CONTENT.h - y, s.bullets, s.startAt));
   return out;
 }
 
@@ -431,7 +433,7 @@ function objectivesBoxes(t: ThemeTokens, s: ObjectivesSlide): Box[] {
     out.push(text(t, { x: CONTENT.x + 1.35, y: y + 0.1, w, h: 1.05, paras: aimParas, font: "Calibri", size, color: t.onAccent, valign: "middle" }));
     y += 1.5;
   }
-  out.push(...numberedRows(t, CONTENT.x, y, CONTENT.w, CONTENT.y + CONTENT.h - y, s.items));
+  out.push(...numberedRows(t, CONTENT.x, y, CONTENT.w, CONTENT.y + CONTENT.h - y, s.items, s.startAt));
   return out;
 }
 
@@ -462,7 +464,6 @@ function kpiBoxes(t: ThemeTokens, s: KpiSlide): Box[] {
   const top = CONTENT.y + 0.4;
   s.stats.forEach((st, i) => {
     const x = CONTENT.x + i * w;
-    if (i) out.push({ type: "rect", x, y: top, w: 0.012, h: 2.7, fill: t.line });
     const vParas: Para[] = [{ text: st.value }];
     // A figure is never broken across lines ("+5dB" / "m"): the largest size at which it sits on one.
     let vSize = 28;
@@ -520,6 +521,64 @@ function tableBoxes(t: ThemeTokens, s: TableSlide): Box[] {
 }
 
 /** One report picture large, with up to three numbered points beside it; the side alternates. */
+/** The picture side of a figure slide: 7.6 in wide and the full height of the slide, edge to edge. */
+const FIG_SIDE_W = 7.6;
+
+/** The text column beside a half-slide picture. */
+function figureColumn(figIndex: number): { x: number; w: number; left: boolean } {
+  const left = figIndex % 2 === 0;
+  const w = SLIDE_W - FIG_SIDE_W - 0.5 - MARGIN;
+  return { x: left ? FIG_SIDE_W + 0.5 : MARGIN, w, left };
+}
+
+/**
+ * A picture with points (founder, 7 Dec 2026): the picture takes one whole side of the slide, edge to
+ * edge and top to bottom, so a screenshot or a circuit can be read; the title and points sit on the
+ * other side. Sides alternate from one figure slide to the next.
+ */
+function figureSideBoxes(t: ThemeTokens, meta: DeckMeta, s: FigureSlide, media: MediaSizes, figIndex: number, index: number, total: number): Box[] {
+  const col = figureColumn(figIndex);
+  const px = col.left ? 0 : SLIDE_W - FIG_SIDE_W;
+  const out: Box[] = [
+    { type: "rect", x: 0, y: 0, w: SLIDE_W, h: SLIDE_H, fill: t.base, name: "!!backdrop" },
+    { type: "rect", x: px, y: 0, w: FIG_SIDE_W, h: SLIDE_H, fill: t.panel, name: "!!figurePanel" },
+  ];
+  // The logo keeps its top-right corner on every slide; a picture on the right starts below it.
+  const top = meta.hasLogo && !col.left ? 1.15 : 0.3;
+  const img = contained(s.imageKey, media, { x: px + 0.3, y: top, w: FIG_SIDE_W - 0.6, h: SLIDE_H - 0.75 - top });
+  if (img) out.push(img);
+  out.push(captionBox(t, px + 0.3, SLIDE_H - 0.65, FIG_SIDE_W - 0.6, s.caption, "center"));
+  const tabW = 1.2;
+  const colRight = col.left && meta.hasLogo ? col.x + col.w - LOGO.w - 0.2 : col.x + col.w;
+  out.push(
+    { type: "rect", x: col.x, y: 0.5, w: 0.42, h: 0.07, fill: t.accent, name: "!!kickerBar" },
+    text(t, { x: col.x + 0.55, y: 0.36, w: colRight - col.x - 0.55 - tabW, h: 0.34, paras: [{ text: s.kicker }], font: "Arial", size: 12, bold: true, color: t.accent, upper: true, charSpacing: 3, valign: "middle" }),
+    {
+      type: "text",
+      x: colRight - tabW,
+      y: 0.36,
+      w: tabW,
+      h: 0.34,
+      paras: [{ text: pad2(index), color: t.accent, bold: true }, { text: ` / ${pad2(total)}`, color: t.mute }],
+      font: "Arial",
+      size: 13,
+      color: t.mute,
+      align: "right",
+      valign: "middle",
+      inline: true,
+      name: "!!idxTab",
+    },
+  );
+  const tParas: Para[] = [{ text: s.title }];
+  const upper = s.title.length <= 30;
+  const tSize = fitSize(tParas, col.w, 1.3, "Arial", 30, 20, { bold: true, upper, lineSpacing: 1.0 }) ?? 20;
+  out.push(text(t, { x: col.x, y: 0.85, w: col.w, h: 1.3, paras: tParas, font: "Arial", size: tSize, bold: true, color: t.heading, upper, valign: "top", lineSpacing: 1.0, name: "!!slideTitle" }));
+  if (meta.hasLogo) out.push({ type: "image", key: LOGO_KEY, x: LOGO.x, y: LOGO.y, w: LOGO.w, h: LOGO.h, name: "!!schoolLogo" });
+  const bottom = s.source ? 6.2 : 6.6;
+  out.push(...numberedRows(t, col.x, 2.35, col.w, bottom - 2.35, s.points));
+  return out;
+}
+
 function figureBoxes(t: ThemeTokens, s: FigureSlide, media: MediaSizes, figIndex: number): Box[] {
   const hasPoints = s.points.length > 0;
   const fw = hasPoints ? 7.5 : CONTENT.w;
@@ -573,7 +632,6 @@ function cardsBoxes(t: ThemeTokens, s: CardsSlide): Box[] {
   s.cards.forEach((c, i) => {
     const x = CONTENT.x + i * (w + gap);
     out.push(text(t, { x, y: CONTENT.y, w, h: 1.0, paras: [{ text: pad2(i + 1) }], font: "Arial", size: 48, bold: true, color: t.accent, valign: "bottom" }));
-    out.push({ type: "rect", x, y: CONTENT.y + 1.12, w: w - 0.2, h: 0.03, fill: t.accent });
     const hp: Para[] = [{ text: c.heading }];
     const hs = fitSize(hp, w - 0.1, 0.95, "Arial", 24, 20, { bold: true }) ?? 20;
     out.push(text(t, { x, y: CONTENT.y + 1.3, w: w - 0.1, h: 0.95, paras: hp, font: "Arial", size: hs, bold: true, color: t.heading }));
@@ -635,7 +693,8 @@ function heroBoxes(
     out.push({ type: "rect", x: 0, y: 0, w: SLIDE_W, h: SLIDE_H, fill: h.base, transparency: 22, name: "!!heroShade" });
   } else {
     out.push({ type: "decor", decor: "backdrop", x: 0, y: 0, w: SLIDE_W, h: SLIDE_H, name: "!!backdrop" });
-    out.push({ type: "decor", decor: "arcs", x: SLIDE_W - 5.6, y: -1.4, w: 7.2, h: 7.2, name: "!!arcMotif" });
+    // A clean accent edge, as in the house templates (founder: no rings or spirals).
+    out.push({ type: "rect", x: 0, y: 0, w: 0.16, h: SLIDE_H, fill: h.accent, name: "!!accentEdge" });
   }
   if (meta.hasLogo) out.push({ type: "image", key: LOGO_KEY, x: SLIDE_W - MARGIN - 1.0, y: 0.45, w: 1.0, h: 1.0, name: "!!schoolLogo" });
   let y = 1.55;
@@ -736,7 +795,8 @@ export function layoutDeck(specs: readonly SlideSpec[], theme: DeckTheme, media:
         boxes = [...ch(s.kicker, s.title), ...tableBoxes(t, s)];
         break;
       case "figure":
-        boxes = [...ch(s.kicker, s.title), ...figureBoxes(t, s, media, figIndex++)];
+        boxes = s.points.length ? figureSideBoxes(t, meta, s, media, figIndex, index, total) : [...ch(s.kicker, s.title), ...figureBoxes(t, s, media, figIndex)];
+        figIndex++;
         break;
       case "figures":
         boxes = [...ch(s.kicker, s.title), ...figuresBoxes(t, s, media)];
@@ -751,6 +811,15 @@ export function layoutDeck(specs: readonly SlideSpec[], theme: DeckTheme, media:
         boxes = [...ch(s.kicker, s.title), ...processBoxes(t, s)];
         break;
     }
+    // References at the foot of the slide (founder: always required where the slide cites work).
+    if ("source" in s && s.source) {
+      const side = s.kind === "figure" && s.points.length ? figureColumn(figIndex - 1) : null;
+      const sx = side ? side.x : MARGIN;
+      const sw = side ? side.w : SLIDE_W - MARGIN * 2;
+      const sp: Para[] = [{ text: s.source }];
+      const ss = fitSize(sp, sw, 0.42, "Calibri", 13, 10) ?? 10;
+      boxes.push(text(t, { x: sx, y: side ? 6.25 : 6.6, w: sw, h: 0.42, paras: sp, font: "Calibri", size: ss, italic: true, color: t.mute, valign: "bottom" }));
+    }
     return { index, kind: s.kind, boxes, notes: s.notes };
   });
 }
@@ -760,6 +829,9 @@ export function outOfBounds(slide: LaidSlide): Box[] {
   return slide.boxes.filter((b) => {
     if (b.type === "decor") return false;
     if (b.x === 0 && b.y === 0 && b.w >= SLIDE_W - 1e-6 && b.h >= SLIDE_H - 1e-6) return false;
+    // Edge-to-edge on purpose: the accent edge of the dark slides and a figure slide's picture side.
+    if (b.type === "rect" && b.y === 0 && b.h >= SLIDE_H - 1e-6) return false;
+    if (slide.boxes.some((x) => x.name === "!!figurePanel")) return b.x < 0.25 || b.y < 0.25 || b.x + b.w > SLIDE_W - 0.25 + 1e-6 || b.y + b.h > SLIDE_H - 0.1 + 1e-6;
     return b.x < MARGIN - 0.25 || b.y < 0.3 || b.x + b.w > SLIDE_W - MARGIN + 0.25 + 1e-6 || b.y + b.h > SLIDE_H - 0.1 + 1e-6;
   });
 }

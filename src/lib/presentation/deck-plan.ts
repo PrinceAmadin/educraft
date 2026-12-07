@@ -107,8 +107,11 @@ export function middleBudget(kind: ReportKind, level: DegreeLevel, range: DeckRa
   const extra = figureAllowance(level, pictures);
   min += Math.round(extra * 0.4);
   max += extra;
-  // Cover, contents and closing are three of the deck's slides.
-  return { min: Math.max(6, min - 3), max: Math.max(8, max - 3) };
+  // Founder (7 Dec 2026): a deck is at most 30 slides for final year and master's, 35 for a PhD, however
+  // long the report. Cover, contents and closing are three of them, and two are kept for continuations.
+  const cap = level === "PHD" ? 35 : 30;
+  const top = Math.min(Math.max(8, max - 3), cap - 5);
+  return { min: Math.min(Math.max(6, min - 3), top - 4), max: top };
 }
 
 /** Extra slides a report's pictures earn: about one per one or two pictures, up to the level's ceiling. */
@@ -170,6 +173,9 @@ export const DECK_TEXT = {
     "A figure slide shows one of the report's own pictures, named by its picture key exactly as listed. Its caption says what the picture shows. Never ask for a picture that is not listed.",
     "Write plainly, as the student would speak: no stock phrases such as 'In today's world', 'plays a pivotal role', 'delve', 'furthermore', 'it is worth noting', and no claim that something 'remains' important.",
     "Use the report's own objectives word for word on the objectives slide.",
+    "A defence that covers Chapter One opens with a Background of the Study slide (what the field is, why it matters, what is known), before the problem statement.",
+    "Referencing is always required: every slide on the background, the problem, the literature, or any fact or figure taken from another author gives its references in 'source', in the report's own citation form, taken from the report's own text. Never invent a reference.",
+    "When the work is a system, an app or a platform, show it convincingly: plan at least two or three of the report's screenshots or photographs of it (a figures slide for a set of screens, figure slides for the key ones).",
     "Call the record_deck_plan tool once with the whole plan.",
   ].join("\n"),
   brief: (p: { title: string; department: string; level: string; kind: ReportKind; range: string; spine: string[]; budget: { min: number; max: number }; pictures: { key: string; caption: string | null }[] }) =>
@@ -244,6 +250,7 @@ export const DECK_PLAN_TOOL = {
             right: { type: "object", properties: { heading: STR, points: STRS } },
             steps: { type: "array", items: { type: "object", properties: { label: STR, detail: STR }, required: ["label"] } },
             notes: { ...STR, description: "What the student says on this slide, under 120 words." },
+            source: { ...STR, description: "References for this slide, shown at its foot, in the report's own citation form: 'Source: Okafor (2021); WHO (2023)'. Required on every slide that reports the background, the problem, the literature or any figure taken from another author." },
           },
           required: ["kind"],
         },
@@ -382,7 +389,12 @@ export function validateDeckPlan(
     const s = toSlideSpec(r);
     if (typeof s === "string") problems.push(`Slide ${i + 1} is ${s}.`);
     // Cosmetic slips are fixed here rather than sending the whole plan back.
-    else slides.push(repairSlide(s).slide);
+    else {
+      const fixed = repairSlide(s).slide;
+      const src = r && typeof r === "object" ? str((r as Record<string, unknown>).source).trim() : "";
+      if (src && "kicker" in fixed) (fixed as { source?: string }).source = (/^sources?:/i.test(src) ? src : `Source: ${src}`).slice(0, 220);
+      slides.push(fixed);
+    }
   });
   // A slide without its own label takes the title of the section it sits in.
   let part = "Overview";

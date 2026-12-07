@@ -246,6 +246,11 @@ export async function buildDeckPptx(input: BuildDeckInput): Promise<Buffer> {
             // pptxgenjs crops to the frame from the picture's own proportions (its w/h) and the frame (sizing).
             const ratio = (b.src?.height ?? m.height) / (b.src?.width ?? m.width);
             slide.addImage({ data, x: b.x, y: b.y, w: b.w, h: b.w * ratio, sizing: { type: "cover", w: b.w, h: b.h }, objectName: b.name });
+          } else if (b.key === "school-logo") {
+            // A logo keeps its own proportions inside its square, set against the slide's right edge.
+            const w = Math.min(b.w, (b.h * m.width) / m.height);
+            const h = (w * m.height) / m.width;
+            slide.addImage({ data, x: b.x + b.w - w, y: b.y + (b.h - h) / 2, w, h, objectName: b.name });
           } else slide.addImage({ data, x: b.x, y: b.y, w: b.w, h: b.h, objectName: b.name });
           break;
         }
