@@ -7,6 +7,9 @@ import { projectNotFound } from "@/lib/generation/route-helpers";
 import { presentationState, refreshDeckChecks, setDeckTheme, startDeck } from "@/lib/presentation/deck-run";
 import { deckError, deckScope } from "@/lib/presentation/deck-respond";
 import { THEME_KEYS } from "@/lib/presentation/themes";
+import { addSlidesOrder, requestSlidesFree, slidesOffer, SlidesOrderError } from "@/lib/services/presentation/slides-order";
+import { TransitionError } from "@/lib/services/projects";
+import { actorFor } from "@/lib/services/operations/actor";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -22,8 +25,10 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     if (!project) return projectNotFound();
     const scope = await deckScope(project.id);
     if (!scope) return NextResponse.json({ error: "This project has no report to build slides from." }, { status: 404 });
-    const state = await presentationState(scope.reportId, { restartStalled: true });
-    return NextResponse.json(scope.onlyOrderId ? { ...state, decks: state.decks.filter((d) => d.order?.id === scope.onlyOrderId) } : state, { headers: { "Cache-Control": "no-store" } });
+    const [state, offer] = await Promise.all([presentationState(scope.reportId, { restartStalled: true }), scope.onlyOrderId ? null : slidesOffer(scope.reportId)]);
+    const can = { addOrder: !scope.onlyOrderId, giveFree: !scope.onlyOrderId && guard.session.role === "SUPER_ADMIN", requestFree: !scope.onlyOrderId && guard.session.role !== "SUPER_ADMIN" };
+    const body = { ...state, offer, can };
+    return NextResponse.json(scope.onlyOrderId ? { ...body, decks: state.decks.filter((d) => d.order?.id === scope.onlyOrderId) } : body, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return deckError(error) ?? serverError("GET /api/admin/projects/[id]/presentation", error);
   }
@@ -36,6 +41,9 @@ const bodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("rebuild"), deckNumber: z.number().int().min(1), from: chapter, to: chapter, ...theme }),
   z.object({ action: z.literal("theme"), deckNumber: z.number().int().min(1), ...theme }),
   z.object({ action: z.literal("recheck"), deckNumber: z.number().int().min(1) }),
+  z.object({ action: z.literal("add_order") }),
+  z.object({ action: z.literal("give_free"), reason: z.string().trim().min(3).max(300) }),
+  z.object({ action: z.literal("request_free"), reason: z.string().trim().min(3).max(300) }),
 ]);
 
 /**
@@ -43,19 +51,36 @@ const bodySchema = z.discriminatedUnion("action", [
  * POST rebuild {deckNumber, from, to, ...}: plans that deck again (another range or theme).
  * POST theme {deckNumber, themeKey, themeTone}: re-skins a built deck, no Claude call.
  * POST recheck {deckNumber}: builds it again and re-runs its checks.
+ * POST add_order: a linked slides order the client pays for (PPT-FYP / PPT-PG by level).
+ * POST give_free {reason}: the same order at no charge (CEO only).
+ * POST request_free {reason}: the COO asks the CEO to make it free.
  * Founder and COO: a plan spends Claude credits.
  */
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const guard = await requireAdminRoles(["COO"]);
   if (!guard.ok) return guard.response;
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return badRequest("Send an action (start, rebuild, theme or recheck) with its fields");
+  if (!parsed.success) return badRequest("Send an action (start, rebuild, theme, recheck, add_order, give_free or request_free) with its fields");
   try {
     const project = await resolveGenerationProject(params.id);
     if (!project) return projectNotFound();
     const scope = await deckScope(project.id);
     if (!scope) return NextResponse.json({ error: "This project has no report to build slides from." }, { status: 404 });
     const d = parsed.data;
+    if (d.action === "add_order" || d.action === "give_free" || d.action === "request_free") {
+      if (scope.onlyOrderId) return NextResponse.json({ error: "Add slides from the report itself." }, { status: 409 });
+      if (d.action === "request_free") {
+        const actor = await actorFor(guard.session);
+        await requestSlidesFree({ reportProjectDbId: scope.reportId, actor: { userId: guard.session.userId, name: actor.name }, reason: d.reason });
+        return NextResponse.json({ requested: true });
+      }
+      const order = await addSlidesOrder({
+        reportProjectDbId: scope.reportId,
+        actor: { userId: guard.session.userId, role: guard.session.role },
+        free: d.action === "give_free" ? { reason: d.reason } : null,
+      });
+      return NextResponse.json({ order }, { status: 201 });
+    }
     if (d.action === "theme") {
       await setDeckTheme(scope.reportId, d.deckNumber, d.themeKey, d.themeTone);
       return NextResponse.json({ ok: true });
@@ -79,6 +104,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     });
     return NextResponse.json({ started: true, deckNumber: run.deckNumber }, { status: 202 });
   } catch (error) {
+    if (error instanceof SlidesOrderError) return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+    if (error instanceof TransitionError) return NextResponse.json({ error: error.message }, { status: 409 });
     return deckError(error) ?? serverError("POST /api/admin/projects/[id]/presentation", error);
   }
 }

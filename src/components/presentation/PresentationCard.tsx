@@ -5,6 +5,7 @@ import { LuChevronDown, LuCircleAlert, LuCircleCheck, LuDownload, LuLoaderCircle
 import { DownloadLink } from "@/components/shared/DownloadLink";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
+import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime } from "@/lib/utils";
 import { allThemes, deckTheme, type ThemeKey, type ThemeTone } from "@/lib/presentation/themes";
 import type { DeckView, PresentationState, StoredDeckChecks } from "@/lib/presentation/deck-run";
@@ -53,6 +54,24 @@ export const PRESENTATION_CARD_TEXT = {
   included: "Included in the order",
   cost: (naira: number) => `Claude cost so far: ₦${naira.toLocaleString("en-NG", { maximumFractionDigits: 2 })}`,
   loadError: "The slides could not be loaded.",
+  addHeading: "Add slides to this report",
+  addIntro: (code: string, price: number | null) =>
+    price === null ? `Slides for this report are sold as ${code}.` : `A linked ${code} order for ₦${price.toLocaleString("en-NG")}: the client gets a pay link on their dashboard, and the deck can be built here once it is paid.`,
+  addPaid: "Add a paid slides order",
+  confirmAdd: (code: string, price: number | null) => ({
+    title: "Add a paid slides order?",
+    description: `A new ${code} order${price === null ? "" : ` for ₦${price.toLocaleString("en-NG")}`} is created for this client and they are told to pay for it on their dashboard.`,
+    confirmLabel: "Add it",
+  }),
+  giveFree: "Give slides free",
+  requestFree: "Ask the CEO to make it free",
+  reasonLabel: "Why free?",
+  reasonHint: "A loyal client, a referral, a correction on our side: it is kept in the audit log.",
+  sendFree: "Give free",
+  sendRequest: "Send request",
+  cancel: "Cancel",
+  added: (code: string, free: boolean) => (free ? `Free slides order ${code} added.` : `Slides order ${code} added. The client has been told to pay for it.`),
+  requested: "Sent to the CEO.",
 } as const;
 
 const THEMES = allThemes();
@@ -363,9 +382,92 @@ function NewDeck({ state, endpoint, onChange }: { state: PresentationState; endp
   );
 }
 
+interface CardExtras {
+  offer?: { serviceCode: string; price: number | null; unavailable: string | null; waiting: string | null } | null;
+  can?: { addOrder: boolean; giveFree: boolean; requestFree: boolean };
+}
+
+/** Add a linked slides order to a report: paid, free (CEO) or a request to the CEO (COO). */
+function AddSlides({ endpoint, offer, can, onChange }: { endpoint: string; offer: NonNullable<CardExtras["offer"]>; can: NonNullable<CardExtras["can"]>; onChange: () => void }) {
+  const confirm = useConfirm();
+  const [mode, setMode] = React.useState<"free" | "request" | null>(null);
+  const [reason, setReason] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [note, setNote] = React.useState<{ ok: boolean; text: string } | null>(null);
+
+  async function send(body: Record<string, unknown>) {
+    setBusy(true);
+    setNote(null);
+    try {
+      const res = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setNote({ ok: false, text: json.error ?? `Something went wrong (HTTP ${res.status}).` });
+        return;
+      }
+      setNote({ ok: true, text: json.order ? PRESENTATION_CARD_TEXT.added(json.order.projectId, json.order.free) : PRESENTATION_CARD_TEXT.requested });
+      setMode(null);
+      setReason("");
+      onChange();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const blocked = Boolean(offer.unavailable || offer.waiting);
+  return (
+    <section className="space-y-3 rounded-2xl bg-zone p-4">
+      <h3 className="font-semibold text-foreground">{PRESENTATION_CARD_TEXT.addHeading}</h3>
+      <p className="text-sm text-muted-foreground">{PRESENTATION_CARD_TEXT.addIntro(offer.serviceCode, offer.price)}</p>
+      {offer.unavailable ? <p className="text-sm text-gold">{offer.unavailable}</p> : null}
+      <div className="flex flex-wrap gap-2">
+        {can.addOrder ? (
+          <Button
+            className="min-h-[48px]"
+            disabled={busy || blocked}
+            onClick={async () => {
+              if (await confirm(PRESENTATION_CARD_TEXT.confirmAdd(offer.serviceCode, offer.price))) await send({ action: "add_order" });
+            }}
+          >
+            {PRESENTATION_CARD_TEXT.addPaid}
+          </Button>
+        ) : null}
+        {can.giveFree ? (
+          <Button variant="outline" className="min-h-[48px]" disabled={busy || Boolean(offer.unavailable)} onClick={() => setMode(mode === "free" ? null : "free")}>
+            {PRESENTATION_CARD_TEXT.giveFree}
+          </Button>
+        ) : null}
+        {can.requestFree ? (
+          <Button variant="outline" className="min-h-[48px]" disabled={busy} onClick={() => setMode(mode === "request" ? null : "request")}>
+            {PRESENTATION_CARD_TEXT.requestFree}
+          </Button>
+        ) : null}
+      </div>
+      {mode ? (
+        <div className="space-y-2">
+          <label className="meta-label block" htmlFor="slides-free-reason">
+            {PRESENTATION_CARD_TEXT.reasonLabel}
+          </label>
+          <Textarea id="slides-free-reason" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder={PRESENTATION_CARD_TEXT.reasonHint} />
+          <div className="flex flex-wrap gap-2">
+            <Button className="min-h-[48px]" disabled={busy || reason.trim().length < 3} onClick={() => void send({ action: mode === "free" ? "give_free" : "request_free", reason })}>
+              {busy ? <LuLoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : null}
+              {mode === "free" ? PRESENTATION_CARD_TEXT.sendFree : PRESENTATION_CARD_TEXT.sendRequest}
+            </Button>
+            <Button variant="ghost" className="min-h-[48px]" disabled={busy} onClick={() => setMode(null)}>
+              {PRESENTATION_CARD_TEXT.cancel}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {note ? <p className={`text-sm ${note.ok ? "text-success" : "text-danger"}`}>{note.text}</p> : null}
+    </section>
+  );
+}
+
 /** The Presentation tab of a report: build, follow, check, re-theme and download its defence decks. */
-export function PresentationCard({ endpoint, specialist = false, addOrder }: { endpoint: string; specialist?: boolean; addOrder?: React.ReactNode }) {
-  const [state, setState] = React.useState<PresentationState | null>(null);
+export function PresentationCard({ endpoint, specialist = false }: { endpoint: string; specialist?: boolean }) {
+  const [state, setState] = React.useState<(PresentationState & CardExtras) | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
   const load = React.useCallback(async () => {
@@ -377,7 +479,7 @@ export function PresentationCard({ endpoint, specialist = false, addOrder }: { e
         return;
       }
       setError(null);
-      setState(json as PresentationState);
+      setState(json as PresentationState & CardExtras);
     } catch {
       setError(PRESENTATION_CARD_TEXT.loadError);
     }
@@ -420,7 +522,7 @@ export function PresentationCard({ endpoint, specialist = false, addOrder }: { e
             </p>
           ))}
           {state.canStartNew ? <NewDeck state={state} endpoint={endpoint} onChange={() => void load()} /> : !state.decks.length && !unpaid.length ? <p className="text-sm text-muted-foreground">{PRESENTATION_CARD_TEXT.notIncluded}</p> : null}
-          {addOrder}
+          {state.offer && state.can && (state.can.addOrder || state.can.giveFree || state.can.requestFree) ? <AddSlides endpoint={endpoint} offer={state.offer} can={state.can} onChange={() => void load()} /> : null}
         </>
       ) : null}
       {state?.decks.length ? (

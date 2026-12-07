@@ -50,6 +50,18 @@ export const SERVICE_CATALOGUE: CatalogueService[] = [
     expressDeliverySurcharge: EXPRESS_FINAL_YEAR,
   },
   {
+    // Defence slides for a master's dissertation or a PhD thesis (Presentation arm, 7 Dec 2026).
+    // PROVISIONAL price: the founder sets it. Apply only on his word:
+    // npm run catalogue:sync -- --only=PPT-PG --apply
+    serviceCode: "PPT-PG",
+    serviceName: "PowerPoint (Postgraduate Defence Slides)",
+    category: ServiceCategory.DESIGN,
+    basePrice: 20000,
+    intakeFormTemplate: "design_presentation",
+    estimatedDays: 5,
+    expressDeliverySurcharge: EXPRESS_FINAL_YEAR,
+  },
+  {
     serviceCode: "FYP-PROP",
     serviceName: "Final Year Project (Proposal Only)",
     category: ServiceCategory.ACADEMIC,
