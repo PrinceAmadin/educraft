@@ -52,6 +52,11 @@ const FULL_REPORTS = new Set(["FYP-FULL", "THESIS", "PHD-THESIS"]);
 const WITH_PROPOSAL = new Set(["COMBO-PR", "COMBO-PR-DA", "COMBO-PRDS", "COMBO-PFRS"]);
 const WITH_SLIDES = new Set(["COMBO-RS", "COMBO-RS-DA", "COMBO-PRDS", "COMBO-PFRS"]);
 
+/** The combos whose price includes one defence deck (the Presentation arm switches on by itself). */
+export function includesSlides(serviceCode: string | null | undefined): boolean {
+  return WITH_SLIDES.has((serviceCode ?? "").toUpperCase());
+}
+
 export function chapterTitle(n: number): string {
   return `Chapter ${n}`;
 }

@@ -36,6 +36,8 @@ import { deadlineView } from "@/lib/project-display";
 import { isPublicationService } from "@/lib/publication-pricing";
 import { isFinishedWork } from "@/lib/deliverables";
 import { PapersCard } from "@/components/publication/PapersCard";
+import { PresentationCard } from "@/components/presentation/PresentationCard";
+import { deckEligible, isSlidesOrder } from "@/lib/presentation/deck-plan";
 
 export const dynamic = "force-dynamic";
 
@@ -281,6 +283,9 @@ export default async function WorkerAssignmentPage({
               </div>
             ),
           },
+          ...(deckEligible(project.service.serviceCode, project.service.intakeFormTemplate) || isSlidesOrder(project.service.serviceCode, project.parentProjectId)
+            ? [{ id: "presentation", label: "Presentation", content: <PresentationCard endpoint={`${routeBase}/presentation`} specialist /> }]
+            : []),
           ...(publication
             ? [{ id: "papers", label: "Papers", content: <PapersCard endpoint={`${routeBase}/papers`} specialist /> }]
             : [

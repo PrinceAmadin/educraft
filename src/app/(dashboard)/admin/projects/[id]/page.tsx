@@ -21,6 +21,8 @@ import { NotesTab } from "@/components/projects/tabs/NotesTab";
 import { ClientMessagesTab } from "@/components/projects/tabs/ClientMessagesTab";
 import { DocumentsTab } from "@/components/projects/tabs/DocumentsTab";
 import { PapersCard } from "@/components/publication/PapersCard";
+import { PresentationCard } from "@/components/presentation/PresentationCard";
+import { deckEligible, isSlidesOrder } from "@/lib/presentation/deck-plan";
 import { isPublicationService } from "@/lib/publication-pricing";
 import { OpsOverview } from "@/components/operations/OpsOverview";
 import { CooActions, type TransitionOption } from "@/components/operations/CooActions";
@@ -205,6 +207,11 @@ export default async function ProjectDetailPage({
     // The publication arm: each paper of a PUB order is written, checked and downloaded here.
     ...(isPublicationService(project.service.serviceCode)
       ? [{ id: "papers", label: "Papers", content: <PapersCard endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/papers`} /> }]
+      : []),
+    // The Presentation arm: every report can have defence decks built from its chapters; a linked
+    // slides order shows the deck it pays for.
+    ...(deckEligible(project.service.serviceCode, project.service.intakeFormTemplate) || isSlidesOrder(project.service.serviceCode, project.parentProjectId)
+      ? [{ id: "presentation", label: "Presentation", content: <PresentationCard endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/presentation`} /> }]
       : []),
     { id: "timeline", label: "Timeline", content: <TimelineTab project={project} /> },
     {

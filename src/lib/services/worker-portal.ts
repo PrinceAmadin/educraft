@@ -237,7 +237,9 @@ const assignmentSelect = {
   qaStatus: true,
   qaNotes: true,
   revisionCount: true,
-  service: { select: { serviceName: true, serviceCode: true, estimatedDays: true } },
+  // The report a linked slides order belongs to (its Presentation tab reads it).
+  parentProjectId: true,
+  service: { select: { serviceName: true, serviceCode: true, estimatedDays: true, intakeFormTemplate: true } },
   // No phone or email: workers never contact clients directly.
   client: {
     select: {

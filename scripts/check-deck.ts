@@ -17,6 +17,7 @@ import { BODY_FLOOR_PT, layoutDeck, outOfBounds, paginate, textProblems } from "
 import { buildDeckPptx, type DeckMedia } from "../src/lib/presentation/build-pptx";
 import { morphReport, withMorph } from "../src/lib/presentation/inject-morph";
 import { DECK_FIXTURE, FIXTURE_FIGURE_KEY } from "./fixtures/deck-fixture";
+import { checkDeckRange, contentsFrom, deckEligible, isSlidesOrder, middleBudget, picturesIn, rangeLabel, reportKindFor, spineFor, toSlideSpec, validateDeckPlan } from "../src/lib/presentation/deck-plan";
 
 let passed = 0;
 let failed = 0;
@@ -113,6 +114,46 @@ async function main() {
   check("build animations are removed", !withMorph(`<p:sld><p:cSld/><p:timing><p:tnLst/></p:timing></p:sld>`).includes("p:timing"));
   const withExt = withMorph(`<p:sld><p:cSld/><p:clrMapOvr/><p:extLst><p:ext/></p:extLst></p:sld>`);
   check("Morph goes before p:extLst", withExt.indexOf("p159:morph") < withExt.indexOf("<p:extLst>"));
+
+  // ── The plan ──
+  check("FYP is a project deck", reportKindFor("FYP-FULL") === "PROJECT" && reportKindFor("SEM") === "SEMINAR" && reportKindFor("IT-3M") === "IT");
+  check("every report is eligible", deckEligible("FYP-FULL", "academic_fyp") && deckEligible("SEM", "academic_seminar") && deckEligible("COMBO-RS", "academic_fyp_combo") && deckEligible("ENT-PROJ", "academic_termpaper") && deckEligible("THESIS", "academic_fyp"));
+  check("papers, slides and CVs are not", !deckEligible("PUB", "academic_publication") && !deckEligible("PPT-FYP", "design_presentation") && !deckEligible("CV", "career_cv"));
+  check("a slides order needs a parent", isSlidesOrder("PPT-FYP", "x") && !isSlidesOrder("PPT-FYP", null) && !isSlidesOrder("FYP-FULL", "x"));
+  check("range label", rangeLabel({ from: 1, to: 3, of: 5 }) === "Chapters 1 to 3" && rangeLabel({ from: 4, to: 4, of: 5 }) === "Chapter 4" && rangeLabel({ from: 1, to: 5, of: 5 }) === "the whole report");
+  check("a single chapter is a valid range", checkDeckRange([1, 2, 3], 5, 2, 2).ok);
+  check("an unwritten chapter is refused", !checkDeckRange([1, 2, 3], 5, 1, 4).ok);
+  check("a backwards range is refused", !checkDeckRange([1, 2, 3], 5, 3, 1).ok);
+  const proposal = spineFor("PROJECT", { from: 1, to: 3, of: 5 }).join(" ");
+  check("a Ch1-3 deck closes on what comes next, no results", /expected outcomes/.test(proposal) && !/The results/.test(proposal) && !/conclusion, recommendations/.test(proposal));
+  const fullSpine = spineFor("PROJECT", { from: 1, to: 5, of: 5 }).join(" ");
+  check("a whole-report deck has results and conclusion", /The results/.test(fullSpine) && /conclusion/.test(fullSpine) && !/expected outcomes/.test(fullSpine));
+  check("a Ch4-5 deck starts at the results", !/aim and objectives/.test(spineFor("PROJECT", { from: 4, to: 5, of: 5 }).join(" ")));
+  const ug = middleBudget("PROJECT", "UNDERGRADUATE", { from: 1, to: 5, of: 5 });
+  check("undergraduate whole deck: 15-20 with cover, contents, closing", ug.min === 12 && ug.max === 17, ug);
+  const ms = middleBudget("PROJECT", "MASTERS", { from: 1, to: 5, of: 5 });
+  check("master's gets more slides", ms.max > ug.max, ms);
+  const part = middleBudget("PROJECT", "UNDERGRADUATE", { from: 1, to: 3, of: 5 });
+  check("a partial range gets fewer slides, never under 6", part.max < ug.max && part.min >= 6, part);
+  const pics = picturesIn(["text", "[IMAGE: media/image3.png | 800x600]", "Figure 3.1: Block diagram of the system", "more"].join("\n"));
+  check("pictures are read with their caption", pics.length === 1 && pics[0].key === "media/image3.png" && pics[0].width === 800 && /Block diagram/.test(pics[0].caption ?? ""), pics);
+  check("a cover from Claude is refused", typeof toSlideSpec({ kind: "cover", title: "x" }) === "string");
+  check("an unknown kind is refused", typeof toSlideSpec({ kind: "poster" }) === "string");
+  const bullets = toSlideSpec({ kind: "bullets", kicker: "Background", title: "The problem", bullets: ["- one", "- two"].join("\n") });
+  check("bullets sent as one string are read as a list", typeof bullets !== "string" && bullets.kind === "bullets" && bullets.bullets.length === 2, bullets);
+  const source = "Table 4.2 shows 42 respondents (63.5%) agreed and 11.2% disagreed. The mean was 3.84.";
+  const sec = { kind: "section", number: "01", title: "Results" };
+  const ok = validateDeckPlan({ slides: [sec, sec, sec, { kind: "kpi", kicker: "Results", title: "Headline", stats: [{ value: "63.5%", label: "agreed" }, { value: "3.84", label: "mean" }] }, sec, sec] }, { sourceText: source, pictureKeys: new Set(), budget: { min: 6, max: 10 }, refusalsSoFar: 0 });
+  check("a plan using the report's numbers passes", ok.problems.length === 0, ok.problems);
+  const bad = validateDeckPlan({ slides: [sec, sec, sec, { kind: "kpi", kicker: "Results", title: "Headline", stats: [{ value: "71.4%", label: "agreed" }, { value: "3.84", label: "mean" }] }, sec, sec] }, { sourceText: source, pictureKeys: new Set(), budget: { min: 6, max: 10 }, refusalsSoFar: 0 });
+  check("an invented number sends the plan back", bad.problems.some((p) => p.includes("71.4")), bad.problems);
+  const badLater = validateDeckPlan({ slides: [sec, sec, sec, { kind: "kpi", kicker: "Results", title: "Headline", stats: [{ value: "71.4%", label: "agreed" }, { value: "3.84", label: "mean" }] }, sec, sec] }, { sourceText: source, pictureKeys: new Set(), budget: { min: 6, max: 10 }, refusalsSoFar: 2 });
+  check("after two refusals a number fault is kept for the specialist", badLater.problems.length === 0 && badLater.soft.length === 1, badLater);
+  const pic = validateDeckPlan({ slides: [sec, sec, sec, sec, sec, { kind: "figure", kicker: "Design", title: "Block diagram", imageKey: "media/image9.png", caption: "Figure 3.1", points: [] }] }, { sourceText: source, pictureKeys: new Set(["media/image3.png"]), budget: { min: 6, max: 10 }, refusalsSoFar: 0 });
+  check("a picture the report does not have is refused", pic.problems.some((p) => p.includes("media/image9.png")), pic.problems);
+  const few = validateDeckPlan({ slides: [sec] }, { sourceText: source, pictureKeys: new Set(), budget: { min: 6, max: 10 }, refusalsSoFar: 0 });
+  check("too few slides are refused", few.problems.some((p) => p.includes("Plan 6 to 10")), few.problems);
+  check("contents is built from three or more sections", contentsFrom([{ kind: "section", number: "01", title: "A" }, { kind: "section", number: "02", title: "B" }, { kind: "section", number: "03", title: "C" }])?.kind === "contents" && contentsFrom([{ kind: "section", number: "01", title: "A" }]) === null);
 
   // ── Built deck ──
   const media = new Map([[FIXTURE_FIGURE_KEY, figure]]);

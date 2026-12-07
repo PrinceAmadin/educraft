@@ -690,6 +690,10 @@ model Project {
   generationCheckpoints GenerationCheckpoint[]
   orchestratorRun       OrchestratorRun?
   paperRuns             PaperRun[]
+  /// Defence decks built from this report (each on a range of its chapters).
+  presentationRuns      PresentationRun[] @relation("DeckReport")
+  /// The deck this project pays for, when it is a linked slides order.
+  presentationOrder     PresentationRun?  @relation("DeckOrder")
   chapterChecks         ChapterCheck[]
   researchMode          ResearchMode?
   brief                 ProjectBrief?
@@ -3574,6 +3578,50 @@ enum PaperRunStatus {
   PENDING
   PLANNING
   WRITING
+  COMPLETED
+  FAILED
+}
+
+/// A defence deck built from a report: the Presentation arm. One row per deck, on a chosen run
+/// of the report's chapters. The plan (the middle slides Claude chose, checked) is frozen here; the
+/// .pptx is built from it on demand, so a theme change rebuilds with no Claude call.
+model PresentationRun {
+  id             String        @id @default(cuid())
+  /// The report the deck is drawn from.
+  projectId      String
+  project        Project       @relation("DeckReport", fields: [projectId], references: [id], onDelete: Cascade)
+  deckNumber     Int
+  fromChapter    Int
+  toChapter      Int
+  /// How many chapters the report has, when the deck was started.
+  ofChapters     Int
+  /// The linked slides order that pays for this deck; null = included in the report's own order.
+  orderProjectId String?       @unique
+  orderProject   Project?      @relation("DeckOrder", fields: [orderProjectId], references: [id], onDelete: SetNull)
+  themeKey       String
+  themeTone      String
+  status         DeckRunStatus @default(PENDING)
+  sourceHash     String
+  sourceText     String        @db.Text
+  plan           Json?
+  /// The deck's own checks from the last build (numbers traced, pictures, fit, Morph, voice).
+  checks         Json?
+  refusals       Int           @default(0)
+  failedSteps    Int           @default(0)
+  lastError      String?       @db.Text
+  lockedUntil    DateTime?
+  startedById    String?
+  startedAt      DateTime      @default(now())
+  completedAt    DateTime?
+  updatedAt      DateTime      @updatedAt
+
+  @@unique([projectId, deckNumber])
+  @@index([status])
+}
+
+enum DeckRunStatus {
+  PENDING
+  PLANNING
   COMPLETED
   FAILED
 }

@@ -71,9 +71,9 @@ function ourStoreUrl(raw: string): URL | null {
   }
 }
 
-type FileRow = { id: string; fileName: string; fileUrl: string; storage: string; blobPathname: string | null };
+export type FileRow = { id: string; fileName: string; fileUrl: string; storage: string; blobPathname: string | null };
 
-async function bytesOf(file: FileRow): Promise<Uint8Array | null> {
+export async function bytesOf(file: FileRow): Promise<Uint8Array | null> {
   if (file.storage === "PRIVATE_BLOB" && file.blobPathname) return readFileBytes(file.blobPathname, MAX_DOWNLOAD_BYTES);
   const url = ourStoreUrl(file.fileUrl);
   if (!url) return null;
@@ -83,7 +83,7 @@ async function bytesOf(file: FileRow): Promise<Uint8Array | null> {
   return buf.byteLength > MAX_DOWNLOAD_BYTES ? null : buf;
 }
 
-const FILE_SELECT = { id: true, fileName: true, fileUrl: true, storage: true, blobPathname: true } as const;
+export const FILE_SELECT = { id: true, fileName: true, fileUrl: true, storage: true, blobPathname: true } as const;
 
 /** The reference list as the report prints it: everything after its last REFERENCES (or BIBLIOGRAPHY) line. */
 export function referenceListOf(rawText: string): string {
