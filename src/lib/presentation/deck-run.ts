@@ -55,7 +55,8 @@ const QUIET_MS = 90_000;
 const ACTIVE: PresentationRun["status"][] = ["PENDING", "PLANNING"];
 
 /** Linked orders that pay for a deck. */
-export const SLIDE_ORDER_CODES = ["PPT-FYP", "PPT-PG", "PPT-FULL", "PPT-DESIGN"] as const;
+export { SLIDE_ORDER_CODES } from "./sub-order";
+import { SLIDE_ORDER_CODES } from "./sub-order";
 
 export class DeckRunError extends Error {
   constructor(

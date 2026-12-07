@@ -9,6 +9,7 @@ import {
   WORKER_ACTIVE_STATUSES,
   type WorkerProjectFacts,
 } from "@/lib/worker-metrics";
+import { NOT_SUB_ORDER } from "@/lib/presentation/sub-order";
 
 /** The Worker row for the signed-in worker user. */
 export async function getWorkerByUserId(userId: string) {
@@ -170,8 +171,9 @@ export async function listWorkerProjects(
   workerId: string,
   view: WorkerProjectView = "active",
 ): Promise<{ rows: WorkerAssignmentRow[]; counts: Record<WorkerProjectView, number> }> {
-  const finishedWhere = { workerId, status: { in: [...FINISHED_STATUSES] } };
-  const activeWhere = { workerId, status: { notIn: [...FINISHED_STATUSES] } };
+  // Defence slides added to a report are worked on the report itself, so they are not a row here.
+  const finishedWhere = { workerId, status: { in: [...FINISHED_STATUSES] }, ...NOT_SUB_ORDER };
+  const activeWhere = { workerId, status: { notIn: [...FINISHED_STATUSES] }, ...NOT_SUB_ORDER };
   const [projects, active, finished] = await Promise.all([
     db.project.findMany({
       where: view === "finished" ? finishedWhere : activeWhere,

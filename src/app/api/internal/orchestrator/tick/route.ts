@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { waitUntil } from "@vercel/functions";
 import { noteSchedulerTick, tickCaller, tickOrchestrator } from "@/lib/generation/orchestrator";
+import { reconcileSubOrders } from "@/lib/services/presentation/slides-order";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -22,7 +23,11 @@ export async function POST(req: NextRequest) {
   const caller = tickCaller(req.headers);
   if (!caller) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   // Start is refused, and a live report says so, when the scheduler has stopped calling.
-  if (caller === "scheduler") waitUntil(noteSchedulerTick());
+  if (caller === "scheduler") {
+    waitUntil(noteSchedulerTick());
+    // Defence slides added to a report: once paid, to the report's own specialist, whatever path the money took.
+    waitUntil(reconcileSubOrders().catch((error) => console.error("[slides] reconcile failed", error)));
+  }
 
   const body = (await req.json().catch(() => null)) as { depth?: unknown; only?: unknown } | null;
   // The scheduler's tick is the first function of its chain; a tick fired by one of our routes is the second.

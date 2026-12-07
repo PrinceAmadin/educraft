@@ -6,6 +6,7 @@ import { getClientScope } from "@/lib/api";
 import { findClientProject, getClientProjectView, reconcileClientPayments } from "@/lib/services/client-portal";
 import { parseClientTab } from "@/components/client/ClientProjectTabs";
 import { ClientProjectScreen } from "@/components/client/ClientProjectScreen";
+import { reportCodeForSubOrder } from "@/lib/services/presentation/client-slides";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +31,10 @@ export default async function ClientProjectPage({
   const reference = searchParams.reference ?? searchParams.trxref ?? null;
   const returnedFromPaystack = searchParams.payment === "success" || Boolean(reference);
   if (returnedFromPaystack) await reconcileClientPayments(found.id, reference);
+
+  // Slides added to a report are paid on the report: send the client back to its Payments tab.
+  const report = await reportCodeForSubOrder(found.id);
+  if (report) redirect(`/client/projects/${encodeURIComponent(report)}?tab=payments${returnedFromPaystack ? "&payment=success" : ""}`);
 
   const view = await getClientProjectView(scope, params.projectId);
   if (!view) notFound();

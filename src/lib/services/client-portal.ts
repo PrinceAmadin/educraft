@@ -17,6 +17,7 @@ import { ensureDeliverables } from "@/lib/services/deliverables";
 import { deliverableGate, type LockReason } from "@/lib/files/policy";
 import { notReadyHint } from "@/lib/client-document-text";
 import { isWordFile } from "@/lib/chapter-review";
+import { NOT_SUB_ORDER } from "@/lib/presentation/sub-order";
 
 /**
  * Everything a client page reads comes through here. Two rules:
@@ -261,7 +262,8 @@ function cardGroup(view: ClientProjectView): ClientCardGroup {
  */
 export async function listClientProjectCards(scope: ClientScope): Promise<ClientProjectCard[]> {
   const rows = await db.project.findMany({
-    where: { clientId: { in: scope.clientIds } },
+    // Slides added to a report later are shown and paid inside that report, never as a card of their own.
+    where: { clientId: { in: scope.clientIds }, ...NOT_SUB_ORDER },
     orderBy: { createdAt: "desc" },
     select: viewSelect,
   });

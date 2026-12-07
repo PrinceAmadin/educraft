@@ -15,9 +15,11 @@ export const PRESENTATION_CARD_TEXT = {
   heading: "Defence slides",
   intro:
     "HQ builds the slides from the report itself: pick the chapters the defence covers and a theme, and one Claude run plans the slides and the speaker notes. Every number is checked against the report and every figure is one of its own pictures. Download it, correct it in PowerPoint, and upload the corrected deck under Documents.",
-  specialistIntro: "Download the deck HQ built from the report, correct it in PowerPoint against the report, and upload your version under Documents.",
+  specialistIntro:
+    "The slides are part of your report. Pick the chapters the defence covers and a theme, and HQ plans the slides and the speaker notes from your chapters. Download the deck, correct it in PowerPoint against the report, and upload your version under Documents.",
+  specialistNone: "This report has no defence slides yet. When the client adds them they appear here, and they are yours to build.",
   notIncluded: "This order does not include slides yet. Add a presentation to it (a paid slides order, or free from the CEO) and the deck can be built here.",
-  waitingPayment: (code: string) => `The slides order ${code} is waiting for its payment.`,
+  waitingPayment: "Defence slides were added to this report and are waiting for the client's payment. They come to the report's specialist the moment it is paid.",
   nothingWritten: "No chapter is written yet. Decks are built from written chapters.",
   newDeck: "New deck",
   from: "From",
@@ -253,12 +255,10 @@ function DeckBlock({ deck, endpoint, state, specialist, onChange }: { deck: Deck
               <LuDownload className="h-4 w-4" aria-hidden />
               {PRESENTATION_CARD_TEXT.download}
             </DownloadLink>
-            {!specialist ? (
-              <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => post({ action: "recheck", deckNumber: deck.deckNumber }, "recheck")}>
-                {busy === "recheck" ? <LuLoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <LuRefreshCw className="h-4 w-4" aria-hidden />}
-                {PRESENTATION_CARD_TEXT.checkAgain}
-              </Button>
-            ) : null}
+            <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => post({ action: "recheck", deckNumber: deck.deckNumber }, "recheck")}>
+              {busy === "recheck" ? <LuLoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <LuRefreshCw className="h-4 w-4" aria-hidden />}
+              {PRESENTATION_CARD_TEXT.checkAgain}
+            </Button>
           </div>
         ) : null}
       </div>
@@ -294,7 +294,7 @@ function DeckBlock({ deck, endpoint, state, specialist, onChange }: { deck: Deck
 
       {deck.checks ? <CheckList checks={deck.checks} /> : null}
 
-      {!specialist && deck.status === "COMPLETED" ? (
+      {deck.status === "COMPLETED" ? (
         <div className="space-y-3">
           <p className="text-sm font-medium text-foreground">{PRESENTATION_CARD_TEXT.theme}</p>
           <ThemePicker value={themeKey} tone={tone} recommended={state.recommended.key} onChange={(k, t) => { setThemeKey(k); setTone(t); }} />
@@ -308,7 +308,7 @@ function DeckBlock({ deck, endpoint, state, specialist, onChange }: { deck: Deck
         </div>
       ) : null}
 
-      {!specialist && !running ? (
+      {!running ? (
         <details className="text-sm">
           <summary className="cursor-pointer font-medium text-foreground">{PRESENTATION_CARD_TEXT.rebuild}</summary>
           <div className="mt-3 space-y-3">
@@ -329,7 +329,7 @@ function DeckBlock({ deck, endpoint, state, specialist, onChange }: { deck: Deck
       ) : null}
 
       {error ? <p className="text-sm text-danger">{error}</p> : null}
-      {deck.costNaira > 0 ? <p className="text-xs text-muted-foreground">{PRESENTATION_CARD_TEXT.cost(deck.costNaira)}</p> : null}
+      {!specialist && deck.costNaira > 0 ? <p className="text-xs text-muted-foreground">{PRESENTATION_CARD_TEXT.cost(deck.costNaira)}</p> : null}
       {deck.completedAt ? <p className="text-xs text-muted-foreground">Planned {formatDateTime(deck.completedAt)}</p> : null}
     </section>
   );
@@ -514,15 +514,19 @@ export function PresentationCard({ endpoint, specialist = false }: { endpoint: s
           Loading
         </p>
       ) : null}
-      {state && !specialist ? (
+      {state ? (
         <>
           {unpaid.map((o) => (
             <p key={o.id} className="rounded-xl bg-gold/10 p-3 text-sm text-foreground">
-              {PRESENTATION_CARD_TEXT.waitingPayment(o.code)}
+              {PRESENTATION_CARD_TEXT.waitingPayment}
             </p>
           ))}
-          {state.canStartNew ? <NewDeck state={state} endpoint={endpoint} onChange={() => void load()} /> : !state.decks.length && !unpaid.length ? <p className="text-sm text-muted-foreground">{PRESENTATION_CARD_TEXT.notIncluded}</p> : null}
-          {state.offer && state.can && (state.can.addOrder || state.can.giveFree || state.can.requestFree) ? <AddSlides endpoint={endpoint} offer={state.offer} can={state.can} onChange={() => void load()} /> : null}
+          {state.canStartNew ? (
+            <NewDeck state={state} endpoint={endpoint} onChange={() => void load()} />
+          ) : !state.decks.length && !unpaid.length ? (
+            <p className="text-sm text-muted-foreground">{specialist ? PRESENTATION_CARD_TEXT.specialistNone : PRESENTATION_CARD_TEXT.notIncluded}</p>
+          ) : null}
+          {!specialist && state.offer && state.can && (state.can.addOrder || state.can.giveFree || state.can.requestFree) ? <AddSlides endpoint={endpoint} offer={state.offer} can={state.can} onChange={() => void load()} /> : null}
         </>
       ) : null}
       {state?.decks.length ? (

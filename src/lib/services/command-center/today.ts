@@ -37,6 +37,7 @@ import {
   workerTier2FlagAlerts,
   type QaDecisionToday,
 } from "./sources/phase4";
+import { NOT_SUB_ORDER } from "@/lib/presentation/sub-order";
 
 /**
  * The Today tab (Phase 5): what needs the founder's attention right now,
@@ -309,7 +310,7 @@ export async function getToday(now: Date = new Date()): Promise<TodayPayload> {
     getThresholds(),
     db.project.findMany({
       // Late from the midnight (WAT) after the due day: `lt: start`, not `lt: now`.
-      where: { status: { in: OVERDUE_STATUSES }, internalDeadline: { lt: start }, deadlinePausedAt: null },
+      where: { status: { in: OVERDUE_STATUSES }, internalDeadline: { lt: start }, deadlinePausedAt: null, ...NOT_SUB_ORDER },
       orderBy: { internalDeadline: "asc" },
       select: {
         id: true,
@@ -341,6 +342,7 @@ export async function getToday(now: Date = new Date()): Promise<TodayPayload> {
     db.project.groupBy({
       by: ["status"],
       where: {
+        ...NOT_SUB_ORDER,
         workerId: null,
         status: { in: ["DOWNPAYMENT_VERIFIED", "REQUIREMENTS_CONFIRMED"] },
         downpaymentStatus: "Verified",
@@ -526,7 +528,7 @@ export async function getToday(now: Date = new Date()): Promise<TodayPayload> {
       },
     }),
     db.project.findMany({
-      where: completedBetween(yesterdayStart, end),
+      where: { AND: [completedBetween(yesterdayStart, end), NOT_SUB_ORDER] },
       select: {
         finalCompletionDate: true,
         statusLog: { where: { toStatus: "COMPLETED" }, orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } },

@@ -1,5 +1,6 @@
 import { revalidateTag, unstable_cache } from "next/cache";
 import { db } from "@/lib/db";
+import { NOT_SUB_ORDER } from "@/lib/presentation/sub-order";
 
 /**
  * The numbers on the public homepage.
@@ -117,6 +118,6 @@ export const getMarketingStats = unstable_cache(compute, ["marketing", MARKETING
  */
 export function deliveredProjectCount(): Promise<number> {
   return db.project.count({
-    where: { status: { in: ["DELIVERED", "COMPLETED"] }, isProBono: false },
+    where: { status: { in: ["DELIVERED", "COMPLETED"] }, isProBono: false, ...NOT_SUB_ORDER },
   });
 }

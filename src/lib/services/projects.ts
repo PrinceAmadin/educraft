@@ -47,6 +47,7 @@ import { recordUpdate } from "@/lib/services/client-updates";
 import { notifyClient } from "@/lib/services/client-notify";
 import { loginForEmail } from "@/lib/services/account-links";
 import type { CreateProjectInput } from "@/lib/validations/projects";
+import { NOT_SUB_ORDER } from "@/lib/presentation/sub-order";
 
 export { TRANSITIONS, allowedTransitions } from "@/lib/pipeline";
 export type { TransitionRule, TransitionCandidate } from "@/lib/pipeline";
@@ -232,7 +233,8 @@ export async function listProjects(
   now: Date = new Date()
 ): Promise<ProjectListResult> {
   const page = Math.max(1, filters.page ?? 1);
-  const base = buildWhere(filters, now);
+  // Slides added to a report later are part of that report, never a row of their own.
+  const base: Prisma.ProjectWhereInput = { AND: [buildWhere(filters, now), NOT_SUB_ORDER] };
   const view = effectiveView(filters);
   const scoped = viewWhere(view);
   const where = scoped ? { AND: [base, scoped] } : base;

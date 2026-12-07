@@ -7,6 +7,7 @@ import { ClientProjectTabs, type ClientTabKey } from "@/components/client/Client
 import { StatusStepper } from "@/components/client/StatusStepper";
 import { ClientActivityFeed } from "@/components/client/ClientActivityFeed";
 import { ClientPaymentsPanel } from "@/components/client/ClientPaymentsPanel";
+import { ClientSlidesCharges } from "@/components/client/ClientSlidesCharges";
 import { ClientPayButton } from "@/components/client/ClientPayButton";
 import { MessageThread } from "@/components/messages/MessageThread";
 import { ClientDocumentsTab } from "@/components/client/ClientDocumentsTab";
@@ -203,6 +204,7 @@ async function PaymentsTab({
         )
       ) : null}
       <ClientPaymentsPanel project={view} payments={payments} whatsapp={hq.whatsapp} preview={preview} />
+      <ClientSlidesCharges reportId={view.id} preview={preview} />
     </div>
   );
 }
