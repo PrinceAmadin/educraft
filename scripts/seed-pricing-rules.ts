@@ -133,7 +133,8 @@ async function main() {
       await tx.setting.upsert({ where: { key }, update: { value }, create: { key, value } });
     }
     return repriceAll(tx, founder.id, "Price relationships seeded (pricing:seed-rules)");
-  }, PRICING_TX);
+    // A laptop far from the database needs longer than the app's limit.
+  }, { ...PRICING_TX, timeout: 180_000, maxWait: 60_000 });
   console.log(`\nApplied: ${written.length} price(s) written.`);
 }
 
