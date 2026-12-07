@@ -7,6 +7,7 @@ import { PAGE_REQUIREMENT_MESSAGE, parsePageRequirement } from "@/lib/degree-lev
 import { INTAKE_MODE_ANSWERS } from "@/lib/constants";
 import { PREFERRED_NAME_MAX, validatePreferredName } from "@/lib/call-name";
 import { INTAKE_ACCOUNT_TEXT, INTAKE_PASSWORD_MAX, INTAKE_PASSWORD_MIN } from "@/lib/intake-account";
+import { isTopicUpgradeService } from "@/lib/topics/rules";
 
 const projectTypeValues = Object.values(ProjectType) as [ProjectType, ...ProjectType[]];
 const referencingValues = Object.values(ReferencingStyle) as [ReferencingStyle, ...ReferencingStyle[]];
@@ -97,6 +98,7 @@ export const INTAKE_TEMPLATES = [
   "academic_seminar",
   "academic_it",
   "academic_publication",
+  "academic_topic",
   "career_cv",
   "design_presentation",
   "editing",
@@ -114,6 +116,7 @@ export const DEPARTMENT_TEMPLATES: readonly (typeof INTAKE_TEMPLATES)[number][] 
   "academic_seminar",
   "academic_it",
   "academic_publication",
+  "academic_topic",
 ];
 
 /**
@@ -174,6 +177,11 @@ export const intakeSubmitSchema = z
     // D3: how the project collects its data (A–E, or NOT_SURE); the COO's mode card reads it.
     intakeModeAnswer: z.enum([...INTAKE_MODE_ANSWERS, "NOT_SURE"]).optional().or(z.literal("")),
     minimumPages: pageRequirement,
+
+    // Topic package: what the student is interested in, and the project they mean to order.
+    topicInterest: longText,
+    topicIntendedService: z.string().trim().max(40).optional().or(z.literal("")),
+    topicIntendedVariantId: z.string().trim().max(60).optional().or(z.literal("")),
 
     // Term paper
     courseTitle: text,
@@ -268,6 +276,11 @@ export const intakeSubmitSchema = z
 
     if (v.template === "academic_fyp") {
       require("intakeModeAnswer", Boolean(v.intakeModeAnswer), "Choose how your project will collect its information, or \"I'm not sure yet\"");
+    }
+
+    if (v.template === "academic_topic") {
+      require("topicInterest", Boolean(v.topicInterest && v.topicInterest.length >= 10), "Tell us the area you'd like to research");
+      require("topicIntendedService", isTopicUpgradeService(v.topicIntendedService), "Choose the project you plan to order");
     }
 
     if (v.template === "academic_termpaper") {

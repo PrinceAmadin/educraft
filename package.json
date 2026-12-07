@@ -58,6 +58,7 @@
     "chapters:backfill": "dotenv -e .env.local -- tsx scripts/chapter-review-backfill.ts",
     "chapters:check-backfill": "dotenv -e .env.local -- tsx scripts/chapter-check-backfill.ts",
     "check:token-usage": "tsx scripts/check-token-usage.ts",
+    "check:topics": "tsx scripts/check-topics.ts",
     "check:prelim": "tsx scripts/check-preliminary-pages.ts",
     "check:billing": "tsx scripts/check-billing.ts",
     "check:cleanup": "tsx scripts/check-cleanup.ts",

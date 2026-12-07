@@ -23,6 +23,9 @@ import { resolveTemplate } from "@/lib/intake-templates";
 import { proBonoFinancials } from "@/lib/pro-bono";
 import { CouponError, redeemCouponTx, resolveCouponForOrder } from "@/lib/services/finance/coupons";
 import type { IntakeSubmitInput } from "@/lib/validations/intake";
+import { isTopicService } from "@/lib/topics/rules";
+import { resolveTopicIntent, getTopicSettings, TopicError } from "@/lib/services/topic-view";
+import { holdUntilFrom } from "@/lib/topics/rules";
 
 export interface PublicService {
   id: string;
@@ -179,11 +182,25 @@ export async function submitIntake(
   if (isChapterService(input.serviceCode) && chapters.length === 0) {
     throw new IntakeError("Choose at least one chapter");
   }
+  // A topic package is a deposit: the project the student means to order is
+  // priced NOW and that price is held for them; nothing about the deposit itself
+  // is discounted, expressed or commissioned.
+  const topic = isTopicService(input.serviceCode) && !proBono;
+  let topicIntent: Awaited<ReturnType<typeof resolveTopicIntent>> | null = null;
+  if (topic) {
+    try {
+      topicIntent = await resolveTopicIntent(input.topicIntendedService, input.topicIntendedVariantId);
+    } catch (error) {
+      if (error instanceof TopicError) throw new IntakeError(error.message);
+      throw error;
+    }
+  }
+  const topicSettings = topic ? await getTopicSettings() : null;
   const papers = normalizePaperCount(input.papers);
   const priceInputs = {
     basePrice: intakeBasePrice({ serviceCode: input.serviceCode, basePrice: service.basePrice, variantAddon, chapters, papers }),
     expressSurcharge: service.expressDeliverySurcharge ?? 0,
-    isExpressDelivery: input.isExpressDelivery,
+    isExpressDelivery: topic ? false : input.isExpressDelivery,
     downpaymentPercentage: service.downpaymentPercentage,
   };
   const price = computePrice(priceInputs);
@@ -219,8 +236,11 @@ export async function submitIntake(
 
   const now = new Date();
   const clientDeadline = input.clientDeadline ? new Date(input.clientDeadline) : null;
-  const internalDeadline =
-    clientDeadline ?? new Date(now.getTime() + service.estimatedDays * 86_400_000);
+  // A topic package is "due" when its hold ends: the topics come in days, but the
+  // package itself stays open (and must never read as overdue) until then.
+  const internalDeadline = topicSettings
+    ? holdUntilFrom(now, topicSettings.holdDays)
+    : (clientDeadline ?? new Date(now.getTime() + service.estimatedDays * 86_400_000));
 
   // Service-specific payload that has no dedicated column.
   const additionalData: Record<string, unknown> = {};
@@ -237,6 +257,7 @@ export async function submitIntake(
   add("proposalNotes", input.proposalNotes);
   if (isChapterService(input.serviceCode)) add("chapters", chapters);
   if (isPublicationService(input.serviceCode)) add("papers", papers);
+  if (topic) add("topicInterest", input.topicInterest);
 
   // IT report
   add("companyName", input.companyName);
@@ -275,7 +296,9 @@ export async function submitIntake(
   // Some templates carry no free-text topic — give the project a readable one.
   const projectTitle =
     input.projectTitle?.trim() ||
-    (input.template === "career_cv"
+    (topic
+      ? "Topic package"
+      : input.template === "career_cv"
       ? `CV / Resume — ${input.fullName.trim()}`
       : input.template === "editing"
         ? `Editing — ${input.fullName.trim()}`
@@ -331,7 +354,7 @@ export async function submitIntake(
     couponId = options.lockedCoupon.couponId;
     broughtByCouponId = options.lockedCoupon.broughtByCouponId;
     discountAmount = Math.max(0, Math.round(options.lockedCoupon.discountAmount));
-  } else if (!proBono && input.couponCode?.trim()) {
+  } else if (!proBono && !topic && input.couponCode?.trim()) {
     try {
       const resolved = await resolveCouponForOrder({
         code: input.couponCode,
@@ -403,7 +426,18 @@ export async function submitIntake(
           hodName: input.hodName || null,
           projectType: input.projectType ? input.projectType : "NOT_APPLICABLE",
       // The service says what level the work is, so the form asks no extra question.
-      degreeLevel: degreeLevelForService(input.serviceCode),
+      degreeLevel: degreeLevelForService(topicIntent?.serviceCode ?? input.serviceCode),
+          ...(topicIntent && topicSettings
+            ? {
+                topicDeposit: true,
+                topicStage: "TOPICS_DRAFTING" as const,
+                topicHoldUntil: holdUntilFrom(now, topicSettings.holdDays),
+                lockedUpgradeServiceId: topicIntent.serviceId,
+                lockedUpgradeVariantId: topicIntent.variantId,
+                lockedUpgradePrice: topicIntent.price,
+                topicStageAt: now,
+              }
+            : {}),
           chapterCount: isChapterService(input.serviceCode) ? chapters.length : (input.chapterCount ?? null),
           referencingStyle: input.referencingStyle ? input.referencingStyle : null,
           dataRequirements: input.dataRequirements ? input.dataRequirements : null,
@@ -452,6 +486,20 @@ export async function submitIntake(
                 workerPayoutRate: workersPercent(structure),
                 workerPayout: split.workerPayout,
                 educraftRevenue: split.educraftRevenue - (parentCommission ?? 0) - discountAmount,
+                // A deposit owes nobody anything: the referrer stays on the order
+                // (credited when the project starts), but no share is frozen yet.
+                ...(topic
+                  ? {
+                      // Paid in one go: there is no balance to collect.
+                      balanceStatus: "Verified",
+                      ambassadorCommission: null,
+                      parentAmbassadorId: null,
+                      parentCommRate: null,
+                      parentCommission: null,
+                      workerPayout: 0,
+                      educraftRevenue: price.total,
+                    }
+                  : {}),
               }),
         },
         select: { id: true, projectId: true },
@@ -468,7 +516,7 @@ export async function submitIntake(
         couponOverLimit = used.overLimit;
       }
 
-      if (ambassadorId && ambassadorCommRate != null && split.ambassadorCommission != null) {
+      if (!topic && ambassadorId && ambassadorCommRate != null && split.ambassadorCommission != null) {
         await upsertCommissionExpense(tx, {
           projectDbId: project.id,
           projectCode: project.projectId,
@@ -478,7 +526,7 @@ export async function submitIntake(
           date: now,
         });
       }
-      if (parentInfo && parentCommission != null) {
+      if (!topic && parentInfo && parentCommission != null) {
         await upsertParentCommissionExpense(tx, {
           projectDbId: project.id,
           projectCode: project.projectId,

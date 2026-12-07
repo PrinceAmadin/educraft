@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { LuFlaskConical, LuFolderKanban, LuGift, LuPlus, LuSearchX } from "react-icons/lu";
+import { LuBookOpen, LuFlaskConical, LuFolderKanban, LuGift, LuPlus, LuSearchX } from "react-icons/lu";
 import { db } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
@@ -98,6 +98,12 @@ export default async function ProjectsListPage({ searchParams }: { searchParams:
                 </Link>
               </Button>
             ) : null}
+            <Button asChild size="sm" variant="outline">
+              <Link href="/admin/projects/topics">
+                <LuBookOpen className="size-4" aria-hidden />
+                Topic clients
+              </Link>
+            </Button>
             <Button asChild size="sm">
               <Link href="/admin/projects/new">
                 <LuPlus className="size-4" aria-hidden />

@@ -33,6 +33,8 @@ export type CatalogueService = {
   description?: string;
   expressDeliverySurcharge?: number;
   variants?: { name: string; priceAddon: number }[];
+  /** Share paid to start (45 when left out). The topic package is paid in one go. */
+  downpaymentPercentage?: number;
 };
 
 const EXPRESS_GENERAL = 2000;
@@ -59,6 +61,22 @@ export const SERVICE_CATALOGUE: CatalogueService[] = [
     intakeFormTemplate: "design_presentation",
     estimatedDays: 5,
     expressDeliverySurcharge: EXPRESS_FINAL_YEAR,
+  },
+  {
+    // The topic package (founder, 7 Dec 2026): three researched topics, then the
+    // page the supervisor approves. Priced low for students who have never heard
+    // of us; the whole fee is a deposit, credited to the project within 60 days
+    // (src/lib/topics/rules.ts). Paid in one go, so no balance leg.
+    // Apply only on his word: npm run catalogue:sync -- --only=TOPIC --apply
+    serviceCode: "TOPIC",
+    serviceName: "Project Topic + Approval Page",
+    category: ServiceCategory.ACADEMIC,
+    basePrice: 2500,
+    intakeFormTemplate: "academic_topic",
+    estimatedDays: 2,
+    description:
+      "Three researched topics for your department, then the page your supervisor approves: your aim, objectives and research questions. The fee comes off your project when you start it.",
+    downpaymentPercentage: 100,
   },
   {
     serviceCode: "FYP-PROP",

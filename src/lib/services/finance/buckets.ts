@@ -88,6 +88,7 @@ const LEGS_SELECT = {
   parentCommission: true,
   ambassadorId: true,
   isProBono: true,
+  topicDeposit: true,
   createdAt: true,
   cashflowVersionId: true,
 } satisfies Prisma.ProjectSelect;

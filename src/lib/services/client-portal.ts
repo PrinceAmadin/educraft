@@ -1,4 +1,4 @@
-import type { ProjectStatus } from "@prisma/client";
+import type { ProjectStatus, TopicStage } from "@prisma/client";
 import { isFinishedWork } from "@/lib/deliverables";
 import { db } from "@/lib/db";
 import type { ClientScope } from "@/lib/api";
@@ -74,6 +74,7 @@ const viewSelect = {
   },
   // D4: the report waiting for the client's data files (a ready request only).
   pauses: CLIENT_PAUSE_SELECT,
+  topicStage: true,
 } as const;
 
 type ViewRow = {
@@ -94,6 +95,7 @@ type ViewRow = {
   researchJob: { status: string } | null;
   deliverables: { versions: { id: string }[] }[];
   pauses: { status: string }[];
+  topicStage: TopicStage | null;
 };
 
 /** Statuses where a data pause can hold the work (never on a closed or unpaid project). */
@@ -124,6 +126,8 @@ export interface ClientProjectView {
   balanceUnlockCount: number;
   /** D4: the report waits for the client's data files ("waiting") or checks them ("checking"). */
   dataPause: DataPauseState;
+  /** A topic package still at its topic stage (null once it is a project, or never one). */
+  topicStage: TopicStage | null;
 }
 
 async function heldFromFor(projectDbId: string, status: ProjectStatus): Promise<ProjectStatus | null> {
@@ -178,6 +182,7 @@ function toView(row: ViewRow, heldFrom: ProjectStatus | null, unreadMessages: nu
     balanceUnlocks: null,
     balanceUnlockCount: 0,
     dataPause,
+    topicStage: row.topicStage && row.topicStage !== "UPGRADED" ? row.topicStage : null,
   };
 }
 

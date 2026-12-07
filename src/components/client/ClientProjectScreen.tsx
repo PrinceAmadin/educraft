@@ -13,6 +13,8 @@ import { ClientDocumentsTab } from "@/components/client/ClientDocumentsTab";
 import { ClientSupervisorTab } from "@/components/client/ClientSupervisorTab";
 import { ClientDataPauseBanner } from "@/components/client/ClientDataPauseBanner";
 import { getClientPauseView } from "@/lib/services/client-data-pause";
+import { ClientTopicCard } from "@/components/client/ClientTopicCard";
+import { getTopicView } from "@/lib/services/topic-view";
 import { getHqContact } from "@/lib/services/hq-contact";
 import { db } from "@/lib/db";
 import { siteUrl } from "@/lib/site-url";
@@ -85,6 +87,20 @@ async function SupervisorTab({ view, preview }: { view: ClientProjectView; previ
 }
 
 async function ProgressTab({ view, preview }: { view: ClientProjectView; preview: boolean }) {
+  // A topic package shows its own card (topics, the page, the supervisor's
+  // answer, Start my project) in place of the project's progress and steps.
+  if (view.topicStage) {
+    const [updates, topic] = await Promise.all([listUpdates(view.id, { take: 40 }), getTopicView(view.id, "client")]);
+    return (
+      <div className="space-y-10">
+        {topic ? <ClientTopicCard projectCode={view.code} initial={topic} preview={preview} /> : null}
+        <section>
+          <h2 className="mb-4 text-base font-semibold text-foreground">Updates</h2>
+          <ClientActivityFeed updates={updates} />
+        </section>
+      </div>
+    );
+  }
   const [updates, dataPause] = await Promise.all([
     listUpdates(view.id, { take: 40 }),
     // D4: the report waiting for the client's data files (only while one is active).

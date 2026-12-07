@@ -84,6 +84,10 @@ export async function runCashflowTick(now: Date = new Date()): Promise<CashflowT
     const cancelRemindersSent = (await sendCancelReminders(now).catch(() => ({ sent: 0 }))).sent;
     // Once a week (self-gated): the completed week's financial statement email (Phase 7).
     const weeklyStatementSent = (await sendWeeklyStatement(now).catch(() => ({ sent: 0 }))).sent;
+    // Once a day (self-gated): topic package reminders, and closing packages whose credit hold ended.
+    await import("@/lib/services/topics")
+      .then((m) => m.runTopicDailyDutyOnce(now))
+      .catch((error) => console.error("[cashflow-tick] topic duty failed", error));
     await recordCronRun("cashflow-tick", now, "ok", null);
     return { built, finalised, remindersSent, cancelRemindersSent, weeklyStatementSent };
   } catch (error) {

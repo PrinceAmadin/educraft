@@ -10,6 +10,7 @@ export const SUPPORTED_TEMPLATES = [
   "academic_seminar",
   "academic_it",
   "academic_publication",
+  "academic_topic",
   "career_cv",
   "design_presentation",
   "editing",
@@ -24,6 +25,7 @@ export function resolveTemplate(raw: string): IntakeTemplate | null {
   if (raw === "academic_seminar") return "academic_seminar";
   if (raw === "academic_it") return "academic_it";
   if (raw === "academic_publication") return "academic_publication";
+  if (raw === "academic_topic") return "academic_topic";
   if (raw === "career_cv") return "career_cv";
   if (raw === "design_presentation") return "design_presentation";
   if (raw === "editing" || raw === "formatting") return "editing";
@@ -53,6 +55,11 @@ export const TEMPLATE_STEPS: Record<IntakeTemplate, StepDef[]> = {
     { id: "personal", label: "Your details" },
     { id: "seminar", label: "Seminar" },
     { id: "requirements", label: "Requirements" },
+    { id: "review", label: "Review" },
+  ],
+  academic_topic: [
+    { id: "personal", label: "Your details" },
+    { id: "topic", label: "Your topic" },
     { id: "review", label: "Review" },
   ],
   academic_it: [

@@ -53,6 +53,7 @@ const PROJECT_SELECT = {
   projectId: true,
   status: true,
   isProBono: true,
+  topicDeposit: true,
   price: true,
   createdAt: true,
   cashflowVersionId: true,
@@ -149,7 +150,7 @@ function triggerOfRecipients(s: CashflowStructure, recipients: "workers" | "amba
 
 /** The legs a project owes, whole naira, zero amounts left out. Pure given the names and the structure. */
 export function legsFor(p: ProjectForLegs, execs: ExecNames, s: CashflowStructure): LegRow[] {
-  if (p.isProBono || p.price <= 0) return [];
+  if (p.isProBono || p.topicDeposit || p.price <= 0) return [];
   const legs: ProjectLegs = p;
   const out: LegRow[] = [];
   const lowestTier = [...s.tiers].sort((a, b) => a.minConversions - b.minConversions)[0]?.ratePercent ?? 0;

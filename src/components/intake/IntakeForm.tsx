@@ -36,6 +36,7 @@ import { ModeAnswerField } from "@/components/intake/ModeAnswerField";
 import { formatNaira } from "@/lib/utils";
 import { AccountFields, AccountStateContext, PreferredNameField, type AccountState } from "@/components/intake/AccountFields";
 import { INTAKE_ACCOUNT_TEXT, INTAKE_PASSWORD_MIN } from "@/lib/intake-account";
+import { TOPIC_TEXT } from "@/lib/topics/rules";
 
 interface ServiceProp {
   variants?: ServiceVariantProp[];
@@ -60,6 +61,16 @@ export interface ProBonoMode {
 }
 
 const ProBonoContext = React.createContext(false);
+
+/** A project a topic-package student may say they plan to order, with its options. */
+export interface TopicUpgradeOption {
+  serviceCode: string;
+  serviceName: string;
+  basePrice: number;
+  variants: { id: string; name: string; priceAddon: number }[];
+}
+
+const TopicOptionsContext = React.createContext<TopicUpgradeOption[]>([]);
 
 const DATA_OPTIONS = [
   { value: "PRIMARY", label: "Primary (I will collect data)" },
@@ -93,6 +104,11 @@ const STEP_FIELDS: Record<IntakeTemplate, Record<string, (keyof IntakeSubmitInpu
     personal: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
     it: ["companyName", "companyAddress", "itDuration", "companyDepartment", "companySupervisor", "projectTitle"],
     files: ["specialInstructions", "clientDeadline"],
+    review: ["agreeTerms"],
+  },
+  academic_topic: {
+    personal: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
+    topic: ["topicInterest", "intakeModeAnswer", "specialInstructions", "topicIntendedService", "topicIntendedVariantId"],
     review: ["agreeTerms"],
   },
   academic_publication: {
@@ -132,6 +148,7 @@ export function IntakeForm({
   initialPapers = 1,
   initialVariantId = "",
   proBono,
+  topicUpgradeOptions = [],
 }: {
   template: IntakeTemplate;
   service: ServiceProp;
@@ -141,6 +158,8 @@ export function IntakeForm({
   initialPapers?: number;
   initialVariantId?: string;
   proBono?: ProBonoMode;
+  /** Topic package only: the projects the student may name as the one they plan to order. */
+  topicUpgradeOptions?: TopicUpgradeOption[];
 }) {
   const router = useRouter();
   const steps = TEMPLATE_STEPS[template];
@@ -424,6 +443,7 @@ export function IntakeForm({
 
   return (
     <AccountStateContext.Provider value={accountCtx}>
+    <TopicOptionsContext.Provider value={topicUpgradeOptions}>
     <ProBonoContext.Provider value={Boolean(proBono)}>
     <UploadBusyContext.Provider value={setUploading}>
     <FormProvider {...form}>
@@ -485,6 +505,7 @@ export function IntakeForm({
     </FormProvider>
     </UploadBusyContext.Provider>
     </ProBonoContext.Provider>
+    </TopicOptionsContext.Provider>
     </AccountStateContext.Provider>
   );
 }
@@ -541,6 +562,8 @@ function StepContent({
       return <ItStep />;
     case "source":
       return <PublicationSourceStep service={service} />;
+    case "topic":
+      return <TopicStep />;
     case "education":
       return <CvEducationStep />;
     case "experience":
@@ -608,6 +631,89 @@ function PublicationPicker({ service }: { service: ServiceProp }) {
 }
 
 /** Publication source step: the topic, the report the paper is drawn from, and what we deliver. */
+/** The topic package: what the student wants to research, and the project they plan to order. */
+function TopicStep() {
+  const {
+    register,
+    watch,
+    setValue,
+    formState: { errors },
+  } = useFormContext<IntakeSubmitInput>();
+  const options = React.useContext(TopicOptionsContext);
+  const chosen = options.find((o) => o.serviceCode === watch("topicIntendedService"));
+  const variantId = watch("topicIntendedVariantId");
+  const price = chosen
+    ? chosen.basePrice + (chosen.variants.find((v) => v.id === variantId)?.priceAddon ?? 0)
+    : null;
+  return (
+    <div className="space-y-6">
+      <h2 className="text-lg font-semibold tracking-tight text-foreground">Your topic</h2>
+
+      <Field
+        label="What would you like to research?"
+        required
+        htmlFor="topicInterest"
+        hint="An area, a problem you have noticed, a course you enjoyed. A few sentences is enough."
+        error={errors.topicInterest?.message as string | undefined}
+      >
+        <Textarea id="topicInterest" rows={4} {...register("topicInterest")} />
+      </Field>
+
+      <ModeAnswerField />
+
+      <Field
+        label="Has your supervisor said anything about your topic?"
+        htmlFor="specialInstructions"
+        hint="A rule, an area they prefer, or a topic they turned down. Leave it blank if not."
+      >
+        <Textarea id="specialInstructions" rows={3} {...register("specialInstructions")} />
+      </Field>
+
+      <Field
+        label="Which project do you plan to order?"
+        required
+        htmlFor="topicIntendedService"
+        hint="Today's price is held for you, and what you pay now comes off it."
+        error={errors.topicIntendedService?.message as string | undefined}
+      >
+        <Select
+          id="topicIntendedService"
+          {...register("topicIntendedService", {
+            onChange: () => setValue("topicIntendedVariantId", ""),
+          })}
+        >
+          <option value="">Choose a project</option>
+          {options.map((o) => (
+            <option key={o.serviceCode} value={o.serviceCode}>
+              {o.serviceName}
+            </option>
+          ))}
+        </Select>
+      </Field>
+
+      {chosen && chosen.variants.length > 0 ? (
+        <Field label="Option" htmlFor="topicIntendedVariantId">
+          <Select id="topicIntendedVariantId" {...register("topicIntendedVariantId")}>
+            <option value="">{baseOptionLabel(chosen.variants)}</option>
+            {chosen.variants.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.name} (+{formatNaira(v.priceAddon)})
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
+
+      {price != null ? (
+        <p className="rounded-xl bg-zone p-3.5 text-sm text-muted-foreground">
+          {chosen?.serviceName}: <span className="font-mono text-foreground">{formatNaira(price)}</span>, held for
+          you once you pay.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 function PublicationSourceStep({ service }: { service: ServiceProp }) {
   const {
     register,
@@ -1372,11 +1478,17 @@ function ReviewStep({
   } = useFormContext<IntakeSubmitInput>();
   const v = getValues();
   const proBono = React.useContext(ProBonoContext);
+  const topicOptions = React.useContext(TopicOptionsContext);
   const variablePrice = !proBono && service.pricingModel === "VARIABLE" && service.basePrice === 0;
 
   return (
     <div className="space-y-5">
       <h2 className="text-lg font-semibold tracking-tight text-foreground">Review &amp; submit</h2>
+      {template === "academic_topic" ? (
+        <p className="rounded-xl bg-zone p-3.5 text-sm text-muted-foreground">
+          {TOPIC_TEXT.serviceLine(service.basePrice)}
+        </p>
+      ) : null}
 
       <dl className="divide-y divide-border/80 text-sm">
         <Row label="Service" value={service.serviceName} />
@@ -1407,14 +1519,20 @@ function ReviewStep({
         {(v.attachments ?? []).length > 0 ? (
           <Row label="Files attached" value={String((v.attachments ?? []).length)} />
         ) : null}
+        {template === "academic_topic" ? (
+          <Row
+            label="Project you plan to order"
+            value={topicOptions.find((o) => o.serviceCode === v.topicIntendedService)?.serviceName ?? ""}
+          />
+        ) : null}
         {v.clientDeadline ? <Row label="Needed by" value={v.clientDeadline} /> : null}
-        {!proBono && template !== "editing" && template !== "career_cv" ? (
+        {!proBono && template !== "editing" && template !== "career_cv" && template !== "academic_topic" ? (
           <Row label="Express delivery" value={v.isExpressDelivery ? "Yes" : "No"} />
         ) : null}
         {v.referralCode ? <Row label="Referral code" value={v.referralCode} /> : null}
       </dl>
 
-      {proBono || variablePrice ? null : (
+      {proBono || variablePrice || template === "academic_topic" ? null : (
         <CouponField serviceCode={service.serviceCode} coupon={coupon} onCoupon={onCoupon} />
       )}
 

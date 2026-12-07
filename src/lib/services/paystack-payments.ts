@@ -218,7 +218,8 @@ export async function initializeIntakePayment(
   let couponId: string | null = null;
   let broughtByCouponId: string | null = null;
   let discountAmount = 0;
-  if (input.couponCode?.trim()) {
+  // A topic package is a deposit credited in full later, so no code ever discounts it.
+  if (input.couponCode?.trim() && !isTopicService(input.serviceCode)) {
     const typedEmail = input.email?.trim() || "";
     const returning = typedEmail
       ? await db.client.findFirst({
@@ -691,9 +692,13 @@ async function processPendingIntake(
       ambassadorId: true,
       ambassador: { select: { userId: true } },
       client: { select: { fullName: true } },
+      topicDeposit: true,
     },
   });
   if (!project) return { status: "no_local_record" };
+  // A topic package: the whole fee is paid now (no balance), nobody's commission
+  // is triggered, and the topics are drafted straight after.
+  const topic = project.topicDeposit;
 
   const amountNaira = verified.amount / 100;
   if (amountNaira < project.downpaymentAmount - 1) {
@@ -710,6 +715,7 @@ async function processPendingIntake(
       const claimed = await tx.project.updateMany({
         where: { id: project.id, downpaymentStatus: { not: "Verified" } },
         data: {
+          ...(topic ? { balanceStatus: "Verified", topicStageAt: paidOn } : {}),
           downpaymentStatus: "Verified",
           downpaymentDate: paidOn,
           downpaymentReference: reference,
@@ -758,7 +764,9 @@ async function processPendingIntake(
         projectId: project.id,
         kind: "PAYMENT",
         title: "Payment received",
-        body: `Your downpayment of ${formatNaira(project.downpaymentAmount)} is confirmed.`,
+        body: topic
+          ? `Your ${formatNaira(project.downpaymentAmount)} is confirmed. We're preparing your topics.`
+          : `Your downpayment of ${formatNaira(project.downpaymentAmount)} is confirmed.`,
         dedupeKey: `payment-ref:${reference}`,
       });
       // EduCraft's retained share of this money goes into the four buckets.
@@ -784,33 +792,58 @@ async function processPendingIntake(
   });
 
   await notifyOperations({
-    title: "Downpayment received",
-    message: `Paystack confirmed the downpayment for ${project.projectId} — new project created.`,
+    title: topic ? "Topic package paid" : "Downpayment received",
+    message: topic
+      ? `${project.projectId}: a student paid ${formatNaira(project.downpaymentAmount)} for a topic package. HQ is drafting their topics for you to check.`
+      : `Paystack confirmed the downpayment for ${project.projectId} — new project created.`,
     type: "success",
     link: `/admin/projects/${project.projectId}`,
   });
   await notifyRole(["CO_CEO_CFO"], {
-    title: "Downpayment received",
-    message: `Paystack confirmed ${formatNaira(project.downpaymentAmount)} for ${project.projectId} — a new order.`,
+    title: topic ? "Topic package paid" : "Downpayment received",
+    message: topic
+      ? `Paystack confirmed ${formatNaira(project.downpaymentAmount)} for ${project.projectId}, a topic package (a deposit credited to their project later).`
+      : `Paystack confirmed ${formatNaira(project.downpaymentAmount)} for ${project.projectId} — a new order.`,
     type: "success",
     link: "/admin/finance/revenue",
   });
 
   await notifyClient(project.id, {
     title: "Payment received",
-    message: `Your downpayment for ${project.projectId} is confirmed.`,
+    message: topic
+      ? `Your ${formatNaira(project.downpaymentAmount)} for ${project.projectId} is confirmed. We're preparing your three topics.`
+      : `Your downpayment for ${project.projectId} is confirmed.`,
     type: "success",
-    tab: "payments",
+    tab: topic ? "progress" : "payments",
     email: {
       kind: "payment",
       heading: "Payment received",
-      lines: [
-        `Your downpayment of ${formatNaira(project.downpaymentAmount)} is confirmed. Thank you.`,
-        "Sign in to follow your project and keep your receipt.",
-      ],
+      lines: topic
+        ? [
+            `Your ${formatNaira(project.downpaymentAmount)} is confirmed. Thank you.`,
+            "Your three topics will be on your dashboard soon. It all comes off your project when you start it.",
+          ]
+        : [
+            `Your downpayment of ${formatNaira(project.downpaymentAmount)} is confirmed. Thank you.`,
+            "Sign in to follow your project and keep your receipt.",
+          ],
       ctaLabel: "Open your dashboard",
     },
   });
+
+  if (topic) {
+    // The referrer earns on the project, not the deposit: tell them who to follow up, and stop here.
+    if (project.ambassador?.userId) {
+      await notifyUsers([project.ambassador.userId], {
+        title: "A student you referred bought a topic package",
+        message: `${project.projectId}: once their supervisor approves the topic and they start the project, they count as a paying client for you.`,
+        type: "info",
+        link: "/ambassador/referrals",
+      });
+    }
+    kickTopicDrafting(project.id);
+    return { status: "confirmed" };
+  }
 
   if (project.ambassador?.userId) {
     await notifyUsers([project.ambassador.userId], {
@@ -865,6 +898,8 @@ export async function resyncPaystackReference(reference: string): Promise<Credit
 export { isReconciled, RECONCILED_STATUSES, type ReconciliationRow } from "@/lib/paystack-reconciliation";
 import { isReconciled, type ReconciliationRow } from "@/lib/paystack-reconciliation";
 import { IntakeAccountError, passwordHashForNewLogin } from "@/lib/services/intake-account";
+import { isTopicService } from "@/lib/topics/rules";
+import { kickTopicDrafting } from "@/lib/services/topics";
 
 export interface PaystackReconciliation {
   rows: ReconciliationRow[];

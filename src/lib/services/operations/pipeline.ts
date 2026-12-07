@@ -90,7 +90,8 @@ function deadlineOf(p: BoardProject, now: Date): { deadline: Date | null; pause:
 
 export async function loadBoard(): Promise<BoardProject[]> {
   const rows = await db.project.findMany({
-    where: { status: { in: [...BOARD_STATUSES] } },
+    // An open topic package is a deposit, not work in the pipeline: it has its own list (Topic clients).
+    where: { status: { in: [...BOARD_STATUSES] }, topicDeposit: false },
     select: boardSelect,
     orderBy: { createdAt: "asc" },
   });

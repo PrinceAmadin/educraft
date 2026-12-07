@@ -617,6 +617,25 @@ model Project {
   parentProject           Project?  @relation("ProjectLineage", fields: [parentProjectId], references: [id])
   childProjects           Project[] @relation("ProjectLineage")
 
+  // ── Topic package (7 Dec 2026) ──
+  /// A paid topic package (₦2,500, fully credited): 3 topics + the approval page.
+  /// While true the money is a DEPOSIT: no worker, ambassador or executive leg,
+  /// no conversion; it all stays with EduCraft. Cleared when the client upgrades
+  /// to their project, which then pays its normal split on the full price once.
+  topicDeposit           Boolean       @default(false)
+  topicStage             TopicStage?
+  /// When the credit and price hold end (60 days from payment by default).
+  topicHoldUntil         DateTime?
+  /// The service and option the client intends to order, at the price on the day they paid.
+  lockedUpgradeServiceId String?
+  lockedUpgradeVariantId String?
+  lockedUpgradePrice     Float?
+  /// Rounds of topics drafted (1 = the first; the second is free after a rejection).
+  topicRounds            Int           @default(0)
+  /// When the stage last changed (reminders are timed from it).
+  topicStageAt           DateTime?
+  topicOptions           TopicOption[]
+
   // ── Test data ──
   /// Flagged as a test project by the COO or someone the founder appointed.
   /// Nothing changes until the founder deletes it from Settings > Test data.
@@ -691,9 +710,9 @@ model Project {
   orchestratorRun       OrchestratorRun?
   paperRuns             PaperRun[]
   /// Defence decks built from this report (each on a range of its chapters).
-  presentationRuns      PresentationRun[] @relation("DeckReport")
+  presentationRuns      PresentationRun[]      @relation("DeckReport")
   /// The deck this project pays for, when it is a linked slides order.
-  presentationOrder     PresentationRun?  @relation("DeckOrder")
+  presentationOrder     PresentationRun?       @relation("DeckOrder")
   chapterChecks         ChapterCheck[]
   researchMode          ResearchMode?
   brief                 ProjectBrief?
@@ -716,6 +735,41 @@ model Project {
   @@index([cashflowVersionId])
   @@index([couponId])
   @@index([broughtByCouponId])
+  @@index([topicDeposit, topicStage])
+}
+
+enum TopicStage {
+  TOPICS_DRAFTING
+  TOPICS_READY
+  TOPIC_CHOSEN
+  PAGE_READY
+  AWAITING_SUPERVISOR
+  CHANGES_ASKED
+  REJECTED
+  APPROVED
+  UPGRADED
+  LAPSED
+}
+
+/// One proposed topic in a topic package. Drafted by HQ, released by the COO.
+model TopicOption {
+  id             String    @id @default(cuid())
+  projectId      String
+  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  round          Int
+  position       Int
+  title          String
+  rationale      String
+  /// What OpenAlex found for it, in words the student reads.
+  literatureNote String
+  worksFound     Int       @default(0)
+  /// Shown to the client (after the COO's check).
+  releasedAt     DateTime?
+  chosenAt       DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@unique([projectId, round, position])
+  @@index([projectId])
 }
 
 /// A project the founder deleted as test data (Settings > Test data). The

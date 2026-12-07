@@ -22,6 +22,7 @@ import { ClientMessagesTab } from "@/components/projects/tabs/ClientMessagesTab"
 import { DocumentsTab } from "@/components/projects/tabs/DocumentsTab";
 import { PapersCard } from "@/components/publication/PapersCard";
 import { PresentationCard } from "@/components/presentation/PresentationCard";
+import { TopicReviewCard } from "@/components/projects/TopicReviewCard";
 import { deckEligible, isSlidesOrder } from "@/lib/presentation/deck-plan";
 import { isPublicationService } from "@/lib/publication-pricing";
 import { OpsOverview } from "@/components/operations/OpsOverview";
@@ -133,6 +134,10 @@ export default async function ProjectDetailPage({
   }));
 
   const tabs: ProjectTab[] = [
+    // A topic package opens on its topics and approval page (it stays readable after the upgrade).
+    ...(project.topicStage
+      ? [{ id: "topic", label: "Topic", content: <TopicReviewCard endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/topic`} /> }]
+      : []),
     { id: "requirements", label: "Requirements", content: <RequirementsTab project={project} /> },
     ...(modeCard
       ? [

@@ -33,6 +33,7 @@ const PROJECT_SELECT = {
   clientId: true,
   price: true,
   isProBono: true,
+  topicDeposit: true,
   status: true,
   downpaymentStatus: true,
   downpaymentDate: true,
@@ -95,7 +96,7 @@ async function matchPendingReferral(tx: Db, ambassadorId: string, client: { full
  */
 export async function ensureProjectReferral(tx: Tx, projectDbId: string, source: "INTAKE" | "ADMIN", createdById?: string | null): Promise<void> {
   const project = await tx.project.findUnique({ where: { id: projectDbId }, select: PROJECT_SELECT });
-  if (!project || !project.ambassadorId || project.isProBono) return;
+  if (!project || !project.ambassadorId || project.isProBono || project.topicDeposit) return;
   const row = await upsertProjectRow(tx, project, source, createdById ?? null);
   const verified = project.downpaymentStatus === "Verified";
   if (verified) await recordConversion(tx, projectDbId, { paidOn: project.downpaymentDate ?? undefined, source });
@@ -171,7 +172,7 @@ export interface ConversionResult {
  */
 export async function recordConversion(tx: Tx, projectDbId: string, opts: { paymentId?: string; paidOn?: Date; source?: "INTAKE" | "ADMIN" } = {}): Promise<ConversionResult | null> {
   const project = await tx.project.findUnique({ where: { id: projectDbId }, select: PROJECT_SELECT });
-  if (!project || !project.ambassadorId || project.isProBono) return null;
+  if (!project || !project.ambassadorId || project.isProBono || project.topicDeposit) return null;
   const row = await upsertProjectRow(tx, project, opts.source ?? "INTAKE", null);
   const newConversion = row.status !== "CONVERTED";
   if (newConversion) {

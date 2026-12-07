@@ -77,6 +77,9 @@ function fieldChanges(row: ServiceRow, target: CatalogueService): Change[] {
       naira(v as number | null)
     );
   }
+  if (target.downpaymentPercentage !== undefined) {
+    compare("downpayment %", row.downpaymentPercentage, target.downpaymentPercentage);
+  }
   if (!row.isActive) out.push({ field: "active", from: "no", to: "yes" });
   return out;
 }
@@ -200,7 +203,7 @@ async function main() {
         const saved = await tx.service.upsert({
           where: { serviceCode: fields.serviceCode },
           update: data,
-          create: { ...data, requiresDownpayment: true, downpaymentPercentage: 45 },
+          create: { ...data, requiresDownpayment: true, downpaymentPercentage: fields.downpaymentPercentage ?? 45 },
         });
 
         if (variants) {

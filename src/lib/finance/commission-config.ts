@@ -172,10 +172,21 @@ export interface ProjectLegs {
   parentCommission: number | null;
   ambassadorId: string | null;
   isProBono?: boolean;
+  /**
+   * A topic package still at the deposit stage: nobody is owed a share of it,
+   * so EduCraft keeps all of it. Cleared at the upgrade, after which the
+   * project's full price pays the normal split once.
+   */
+  topicDeposit?: boolean;
+}
+
+/** A deposit owes nothing to anyone: every person leg is 0 and EduCraft keeps it all. */
+function isDeposit(p: ProjectLegs): boolean {
+  return p.topicDeposit === true;
 }
 
 export function workerLeg(p: ProjectLegs, s: CashflowStructure): number {
-  if (p.isProBono) return 0;
+  if (p.isProBono || isDeposit(p)) return 0;
   if (p.workerPayout != null) return p.workerPayout;
   const rate = p.workerPayoutRate != null ? p.workerPayoutRate / 100 : recipientsPercent(s, "workers") / 100;
   return nairaPercent(p.price, rate);
@@ -199,7 +210,7 @@ export interface PersonLeg {
  * project at allocation.
  */
 export function personLegs(p: ProjectLegs, s: CashflowStructure): PersonLeg[] {
-  if (p.isProBono || p.price <= 0) return [];
+  if (p.isProBono || isDeposit(p) || p.price <= 0) return [];
   const out: PersonLeg[] = [];
   for (const row of s.level1) {
     if (row.kind !== "person" || !isActiveRow(row)) continue;
@@ -242,6 +253,7 @@ export function payableOf(p: ProjectLegs): number {
  */
 export function retainedForProject(p: ProjectLegs, s: CashflowStructure): number {
   if (p.isProBono || p.price <= 0) return 0;
+  if (isDeposit(p)) return payableOf(p);
   const people = personLegs(p, s).reduce((sum, l) => sum + l.amount, 0);
   const retained = payableOf(p) - workerLeg(p, s) - (p.ambassadorCommission ?? 0) - (p.parentCommission ?? 0) - people;
   return Math.max(0, Math.round(retained));
@@ -261,7 +273,7 @@ export function retainedRateFor(p: ProjectLegs, s: CashflowStructure): number {
  * projects' money would have to cover. 0 on every job inside the cap.
  */
 export function shortfallForProject(p: ProjectLegs, s: CashflowStructure): number {
-  if (p.isProBono || p.price <= 0) return 0;
+  if (p.isProBono || isDeposit(p) || p.price <= 0) return 0;
   const people = personLegs(p, s).reduce((sum, l) => sum + l.amount, 0);
   const owed = workerLeg(p, s) + (p.ambassadorCommission ?? 0) + (p.parentCommission ?? 0) + people;
   return Math.max(0, Math.round(owed - payableOf(p)));
@@ -285,6 +297,12 @@ export function expectedAllocation(p: ProjectLegs, netInflow: number, s: Cashflo
 
 /** The same, per bucket: what each bucket should hold for the project now. */
 export function expectedBucketAllocation(p: ProjectLegs, netInflow: number, s: CashflowStructure): BucketAmounts {
+  // A topic deposit is held in the Operations Reserve (it pays for the AI and
+  // the COO's time that produced the topics). At the upgrade the flag clears and
+  // the per-bucket true-up moves it into the normal split.
+  if (isDeposit(p)) {
+    return { operationsReserve: expectedAllocation(p, netInflow, s), growthFund: 0, reinvestmentFund: 0, founderDistribution: 0 };
+  }
   return bucketSplit(expectedAllocation(p, netInflow, s), s);
 }
 

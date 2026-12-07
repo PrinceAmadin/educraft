@@ -309,7 +309,7 @@ export async function getToday(now: Date = new Date()): Promise<TodayPayload> {
     getThresholds(),
     db.project.findMany({
       // Late from the midnight (WAT) after the due day: `lt: start`, not `lt: now`.
-      where: { status: { in: OVERDUE_STATUSES }, internalDeadline: { lt: start }, deadlinePausedAt: null },
+      where: { status: { in: OVERDUE_STATUSES }, internalDeadline: { lt: start }, deadlinePausedAt: null, topicDeposit: false },
       orderBy: { internalDeadline: "asc" },
       select: {
         id: true,
@@ -342,6 +342,7 @@ export async function getToday(now: Date = new Date()): Promise<TodayPayload> {
       by: ["status"],
       where: {
         workerId: null,
+        topicDeposit: false,
         status: { in: ["DOWNPAYMENT_VERIFIED", "REQUIREMENTS_CONFIRMED"] },
         downpaymentStatus: "Verified",
         OR: [

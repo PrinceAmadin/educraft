@@ -149,6 +149,35 @@ export async function searchWorks(
 }
 
 /**
+ * How many citable English works OpenAlex holds for a query, any year (the
+ * topic package's check that a topic has literature to build five chapters on).
+ * Null when the search failed, so a failed count is never read as "nothing".
+ */
+export async function countWorks(query: string): Promise<number | null> {
+  const params = new URLSearchParams({
+    search: query,
+    filter: ["has_doi:true", "is_retracted:false", "language:en", "type:article|review|book-chapter"].join(","),
+    "per-page": "1",
+    select: "id",
+    mailto: contactEmail(),
+  });
+  const key = apiKey();
+  if (key) params.set("api_key", key);
+  try {
+    const res = await fetch(`${OPENALEX_BASE_URL}/works?${params.toString()}`, { signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) {
+      console.error(`[openalex] count failed: ${res.status}`);
+      return null;
+    }
+    const json = await res.json().catch(() => null);
+    const count = json?.meta?.count;
+    return typeof count === "number" ? count : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * One work by its DOI (a client's citation that carries one), or null. Never
  * throws: a failed lookup leaves the citation as the client gave it.
  */

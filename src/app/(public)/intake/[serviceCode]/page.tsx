@@ -10,6 +10,7 @@ import { formatNaira } from "@/lib/utils";
 import { isChapterService, normalizeChapters } from "@/lib/chapter-pricing";
 import { isPublicationService, normalizePaperCount } from "@/lib/publication-pricing";
 import { getHqContact } from "@/lib/services/hq-contact";
+import { listTopicUpgradeOptions } from "@/lib/services/topic-view";
 
 export const dynamic = "force-dynamic";
 
@@ -106,6 +107,7 @@ export default async function IntakeServicePage({
           initialChapters={initialChapters}
           initialPapers={initialPapers}
           initialVariantId={initialVariantId}
+          topicUpgradeOptions={template === "academic_topic" ? await listTopicUpgradeOptions() : []}
         />
       ) : (
         <div className="rounded-2xl bg-zone p-6 text-sm">
