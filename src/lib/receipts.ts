@@ -102,7 +102,7 @@ export function buildReceiptPdf(r: ReceiptData, opts: ReceiptOptions): Buffer {
   doc.setFontSize(9);
   y += 26;
   y += 24;
-  const legLabel = r.leg === "balance" ? "Balance payment" : "Downpayment";
+  const legLabel = r.partLabel ?? (r.leg === "balance" ? "Balance payment" : "Downpayment");
   value(variant === "invoice" ? `${legLabel} (due)` : legLabel, left + 12, y);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(11);

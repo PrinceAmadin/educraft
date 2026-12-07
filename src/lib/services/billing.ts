@@ -23,6 +23,7 @@ import { deleteStoredFile, putPrivateFile, readFile } from "@/lib/files/storage"
 import { buildReceiptPdf, type ReceiptVariant } from "@/lib/receipts";
 import { getHqContact } from "@/lib/services/hq-contact";
 import type { ReceiptData } from "@/lib/services/client-portal";
+import { receiptPartLabel } from "@/lib/services/finance/instalments";
 
 const TAG = "[billing]";
 
@@ -49,12 +50,13 @@ export async function serverReceiptData(paymentDbId: string): Promise<ReceiptDat
           projectId: true,
           projectTitle: true,
           price: true,
+          paymentPlan: true,
           service: { select: { serviceName: true } },
           client: { select: { fullName: true, clientId: true } },
           payments: {
             where: { direction: "INFLOW", status: "Confirmed", type: { in: ["CLIENT_DOWNPAYMENT", "CLIENT_BALANCE"] } },
             orderBy: { date: "asc" },
-            select: { id: true, amount: true },
+            select: { id: true, amount: true, type: true, date: true },
           },
         },
       },
@@ -72,6 +74,7 @@ export async function serverReceiptData(paymentDbId: string): Promise<ReceiptDat
     date: payment.date,
     amount: payment.amount,
     leg: payment.type === "CLIENT_BALANCE" ? "balance" : "downpayment",
+    partLabel: receiptPartLabel(project.paymentPlan, project.payments, payment),
     method: payment.paymentMethod,
     reference: payment.reference,
     clientName: project.client.fullName,

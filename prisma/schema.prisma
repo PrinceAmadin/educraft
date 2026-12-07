@@ -570,6 +570,13 @@ model Project {
   balanceStatus        String            @default("Unpaid")
   balanceDate          DateTime?
   balanceReference     String?
+  /// An instalment plan (6 Dec 2026): {"shares":[35,35,30]}. Null = the standard
+  /// downpayment + balance. Part 1 IS the downpayment leg; the later parts are
+  /// pieces of the balance leg, which turns Verified only when the last is paid.
+  /// Rules: src/lib/finance/instalment-rules.ts.
+  paymentPlan          Json?
+  /// The plan link this order came through (PaymentPlanOffer.id), if any.
+  paymentPlanOfferId   String?
 
   // ── Assignment ──
   workerId           String?
@@ -1704,6 +1711,10 @@ model PendingIntake {
   /// JSON payload and applied when the webhook creates their login. Never the
   /// plain password.
   passwordHash      String?
+  /// The instalment plan link used at checkout, and the shares frozen at the
+  /// moment the first part was charged (never re-read from the offer).
+  planOfferId       String?
+  planShares        Json?
   /// Set once the webhook has created the real Client + Project.
   resultProjectCode String?
   createdAt         DateTime  @default(now())
@@ -3459,6 +3470,31 @@ model Coupon {
 
   @@index([status])
   @@index([ownerClientId])
+}
+
+/// A one-use link that lets a client order on an instalment plan (6 Dec 2026).
+/// Made by the founder or the COO; the link is /intake/{serviceCode}?plan={token}.
+model PaymentPlanOffer {
+  id          String    @id @default(cuid())
+  /// 32 hex characters: the unguessable token in the link.
+  token       String    @unique
+  /// Whole percentages, in order, e.g. [35,35,30].
+  shares      Json
+  /// The service the link orders (null = any).
+  serviceCode String?
+  /// When set, only an order placed with this email may use it (lower case).
+  clientEmail String?
+  note        String?
+  createdById String
+  expiresAt   DateTime
+  usedAt      DateTime?
+  /// Project.id of the order that used it.
+  projectId   String?
+  revokedAt   DateTime?
+  revokedById String?
+  createdAt   DateTime  @default(now())
+
+  @@index([createdAt])
 }
 
 /// One row per order a coupon discounted — what it cost EduCraft, at the figures

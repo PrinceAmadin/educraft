@@ -11,6 +11,9 @@ import { IntakeError, submitIntake } from "@/lib/services/intake";
 import { recordUpdate } from "@/lib/services/client-updates";
 import { notifyClient } from "@/lib/services/client-notify";
 import { balancePayable } from "@/lib/payment-rules";
+import { balanceLegComplete, nextBalanceCharge } from "@/lib/services/finance/instalments";
+import { INSTALMENT_TEXT, legsForPlan } from "@/lib/finance/instalment-rules";
+import { resolvePlanOffer } from "@/lib/services/finance/payment-plans";
 import { formatNaira } from "@/lib/utils";
 import { resolveTemplate } from "@/lib/intake-templates";
 import { CouponError, prospectiveLegs, resolveCouponForOrder } from "@/lib/services/finance/coupons";
@@ -84,6 +87,7 @@ export async function initializePaystackPayment(
       downpaymentAmount: true,
       balanceStatus: true,
       balanceAmount: true,
+      paymentPlan: true,
       ambassadorId: true,
       client: { select: { fullName: true, email: true } },
     },
@@ -104,10 +108,16 @@ export async function initializePaystackPayment(
     );
   }
 
-  const amount = leg === "downpayment" ? project.downpaymentAmount : project.balanceAmount;
+  // On an instalment plan the balance is charged one part at a time.
+  const charge =
+    leg === "downpayment"
+      ? { amount: project.downpaymentAmount, instalment: null }
+      : await nextBalanceCharge(db, project);
+  const amount = charge.amount;
   if (!(amount > 0)) throw new PaystackPaymentError("Nothing owed for this leg yet");
 
-  const reference = `${project.projectId}-${leg === "downpayment" ? "DP" : "BAL"}-${Date.now()}`;
+  const legTag = leg === "downpayment" ? "DP" : charge.instalment ? `I${charge.instalment.number}` : "BAL";
+  const reference = `${project.projectId}-${legTag}-${Date.now()}`;
   // Paystack requires a syntactically valid email even when the client gave none.
   const email = project.client.email?.trim() || `${project.projectId.toLowerCase()}@no-email.educraft.ng`;
 
@@ -120,7 +130,12 @@ export async function initializePaystackPayment(
       // Paystack adds &reference=… on the way back; the project page checks it
       // with Paystack at once, so the client never waits on the webhook.
       callbackUrl: `${callbackBaseUrl()}/client/projects/${encodeURIComponent(project.projectId)}?tab=payments&payment=success`,
-      metadata: { projectDbId: project.id, projectCode: project.projectId, leg },
+      metadata: {
+        projectDbId: project.id,
+        projectCode: project.projectId,
+        leg,
+        ...(charge.instalment ? { instalmentNo: charge.instalment.number } : {}),
+      },
     });
     authorizationUrl = tx.authorizationUrl;
   } catch (error) {
@@ -244,7 +259,12 @@ export async function initializeIntakePayment(
       throw error;
     }
   }
-  const billed = discountAmount > 0 ? computePrice({ ...priceInputs, discountAmount }) : price;
+  const billedStandard = discountAmount > 0 ? computePrice({ ...priceInputs, discountAmount }) : price;
+  // An instalment plan link charges only its first part today. The shares are
+  // frozen on the PendingIntake row so the project is created on exactly them.
+  const planLink = await resolvePlanOffer(input.planToken, { serviceCode: input.serviceCode, email: input.email });
+  const plan = planLink?.ok ? planLink : null;
+  const billed = plan ? { ...billedStandard, ...legsForPlan(billedStandard.payable, { shares: plan.shares }) } : billedStandard;
   if (!(billed.downpaymentAmount > 0)) {
     throw new PaystackPaymentError("That code leaves nothing to pay — message us and we'll set the order up for you");
   }
@@ -273,6 +293,8 @@ export async function initializeIntakePayment(
       couponId,
       discountAmount,
       broughtByCouponId,
+      planOfferId: plan?.offerId ?? null,
+      planShares: plan ? plan.shares : undefined,
     },
     select: { id: true },
   });
@@ -417,9 +439,15 @@ async function creditProjectPayment(
       ambassador: { select: { userId: true } },
       downpaymentStatus: true,
       balanceStatus: true,
+      balanceAmount: true,
+      paymentPlan: true,
     },
   });
   if (!project) return { status: "no_local_record" };
+  const instalmentNo = typeof metadata.instalmentNo === "number" ? metadata.instalmentNo : null;
+  const instalmentCount = Array.isArray((project.paymentPlan as { shares?: unknown } | null)?.shares)
+    ? ((project.paymentPlan as { shares: unknown[] }).shares.length)
+    : null;
 
   const paidOn = verified.paid_at ? new Date(verified.paid_at) : new Date();
   const method = verified.channel ? `Paystack (${verified.channel})` : "Paystack";
@@ -454,12 +482,7 @@ async function creditProjectPayment(
       `[paystack] short payment on ${reference}: expected ${payment.amount}, Paystack confirmed ${amountNaira}`
     );
   }
-  const wantAdvance = project.status === LEG_REQUIRED_STATUS[leg] ? LEG_ADVANCE_STATUS[leg] : null;
-
-  const legData: Prisma.ProjectUpdateManyMutationInput =
-    leg === "downpayment"
-      ? { downpaymentStatus: "Verified", downpaymentDate: paidOn, downpaymentReference: reference }
-      : { balanceStatus: "Verified", balanceDate: paidOn, balanceReference: reference };
+  const advanceIfComplete = project.status === LEG_REQUIRED_STATUS[leg] ? LEG_ADVANCE_STATUS[leg] : null;
 
   // One transaction, and the Payment row is claimed first: Paystack's webhook,
   // the client's return page and an admin Sync can all arrive at once, and only
@@ -479,6 +502,18 @@ async function creditProjectPayment(
         },
       });
       if (claim.count !== 1) return null;
+
+      // On an instalment plan a balance piece only closes the leg when the
+      // confirmed pieces cover all of it; until then the leg goes back to
+      // Unpaid, ready for the next part, and the project stays where it is.
+      const complete = leg === "downpayment" ? true : await balanceLegComplete(tx, project);
+      const legData: Prisma.ProjectUpdateManyMutationInput =
+        leg === "downpayment"
+          ? { downpaymentStatus: "Verified", downpaymentDate: paidOn, downpaymentReference: reference }
+          : complete
+            ? { balanceStatus: "Verified", balanceDate: paidOn, balanceReference: reference }
+            : { balanceStatus: "Unpaid", balanceDate: paidOn, balanceReference: reference };
+      const wantAdvance = complete ? advanceIfComplete : null;
 
       // Move the project on only if it is still where we read it.
       let advance: ProjectStatus | null = null;
@@ -505,7 +540,9 @@ async function creditProjectPayment(
         projectId: project.id,
         kind: "PAYMENT",
         title: "Payment received",
-        body: `Your ${leg} of ${formatNaira(payment.amount)} is confirmed.`,
+        body: instalmentNo && instalmentCount
+          ? INSTALMENT_TEXT.paidPart(instalmentNo, instalmentCount, formatNaira(payment.amount))
+          : `Your ${leg} of ${formatNaira(payment.amount)} is confirmed.`,
         dedupeKey: `payment:${payment.id}`,
       });
       // EduCraft's retained share of this money goes into the four buckets.
@@ -514,16 +551,17 @@ async function creditProjectPayment(
       if (leg === "downpayment") await recordConversion(tx, project.id, { paymentId: payment.id, paidOn });
       // Fire every leg this confirmation makes owed (a direct downpayment, or the balance leg). Idempotent.
       await reconcileProjectPayouts(tx, project.id);
-      return { advance };
+      return { advance, complete };
     },
     { timeout: 60_000, maxWait: 10_000 }
   );
   if (!outcome) return { status: "already_confirmed" };
   const advance = outcome.advance;
+  const partLabel = instalmentNo && instalmentCount ? INSTALMENT_TEXT.partLabel(instalmentNo, instalmentCount) : null;
 
   await notifyRole(["CO_CEO_CFO"], {
     title: leg === "downpayment" ? "Downpayment received" : "Balance received",
-    message: `Paystack confirmed ${formatNaira(payment.amount)} (${leg}) for ${project.projectId}.`,
+    message: `Paystack confirmed ${formatNaira(payment.amount)} (${partLabel ?? leg}) for ${project.projectId}.`,
     type: "success",
     link: "/admin/finance/revenue",
   });
@@ -545,7 +583,9 @@ async function creditProjectPayment(
     message:
       leg === "downpayment"
         ? `Paystack confirmed the downpayment for ${project.projectId}.`
-        : advance
+        : !outcome.complete
+          ? `Paystack confirmed ${partLabel ?? "a balance instalment"} for ${project.projectId}. More of the balance is still to come.`
+          : advance
           ? `Paystack confirmed the balance for ${project.projectId} — ready for delivery.`
           : `Paystack confirmed the balance for ${project.projectId} early. Chapters 3+ and the final unlock for the client; delivery still waits for QA.`,
     type: "success",
@@ -554,14 +594,16 @@ async function creditProjectPayment(
 
   await notifyClient(project.id, {
     title: "Payment received",
-    message: `Your ${leg} for ${project.projectId} is confirmed.`,
+    message: `Your ${partLabel ? partLabel.toLowerCase() : leg} for ${project.projectId} is confirmed.`,
     type: "success",
     tab: "payments",
     email: {
       kind: "payment",
       heading: "Payment received",
       lines: [
-        `Your ${leg} of ${formatNaira(payment.amount)} is confirmed. Thank you.`,
+        instalmentNo && instalmentCount
+          ? INSTALMENT_TEXT.paidPart(instalmentNo, instalmentCount, formatNaira(payment.amount))
+          : `Your ${leg} of ${formatNaira(payment.amount)} is confirmed. Thank you.`,
         "Your receipt is in the Payments tab of your dashboard.",
       ],
       ctaLabel: "View your receipt",
@@ -652,6 +694,10 @@ async function processPendingIntake(
           couponId: pending.couponId,
           discountAmount: pending.discountAmount,
           broughtByCouponId: pending.broughtByCouponId,
+        },
+        lockedPlan: {
+          offerId: pending.planOfferId,
+          shares: Array.isArray(pending.planShares) ? (pending.planShares as number[]) : null,
         },
       });
     } catch (error) {

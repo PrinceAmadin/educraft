@@ -32,6 +32,8 @@ const TARGETS = [
   // what EduCraft does not promise. The client reads every sentence of it on
   // the intake form, so the external rule applies.
   "src/lib/publication-pricing.ts",
+  // Instalment plans: the client reads the plan, the due notice and the reminders.
+  "src/lib/finance/instalment-rules.ts",
   // The public ambassador recruitment page. Not a client page, but public —
   // anyone who scans a printed card lands on it, clients and competitors
   // included — so the same external rule applies, and this is the only

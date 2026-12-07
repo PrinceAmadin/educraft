@@ -119,6 +119,7 @@ const PROJECT_SELECT = {
   worker: { select: { userId: true } },
   _count: { select: { pauses: { where: { status: { in: ["OPEN", "SUBMITTED"] } } } } },
   generationCheckpoints: { select: { id: true }, take: 1 },
+  paymentPlan: true,
 } satisfies Prisma.ProjectSelect;
 
 export async function repriceProject(idOrCode: string, input: RepriceInput, actorId: string): Promise<RepriceResult> {
@@ -134,6 +135,12 @@ export async function repriceProject(idOrCode: string, input: RepriceInput, acto
   if ((CLOSED as readonly string[]).includes(project.status)) throw new RepriceError("A cancelled or refunded project can't be repriced.");
   if (project.downpaymentStatus === "Paid" || project.balanceStatus === "Paid") {
     throw new RepriceError("A payment here is marked paid but not yet verified. Verify or reject it first, then reprice.");
+  }
+  // An instalment plan splits the balance into parts the leg maths below does not know about.
+  if (project.paymentPlan !== null) {
+    throw new RepriceError(
+      "This order is on an instalment plan. Put it back on standard terms (Financials, Payment plan), reprice, then switch it to instalments again. Once part of the balance is paid the price can no longer change here."
+    );
   }
 
   const targetServiceId = input.serviceId ?? project.serviceId;

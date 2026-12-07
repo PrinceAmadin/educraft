@@ -22,6 +22,8 @@ import { degreeLevelForService } from "@/lib/degree-level";
 import { resolveTemplate } from "@/lib/intake-templates";
 import { proBonoFinancials } from "@/lib/pro-bono";
 import { CouponError, redeemCouponTx, resolveCouponForOrder } from "@/lib/services/finance/coupons";
+import { consumePlanOffer, resolvePlanOffer } from "@/lib/services/finance/payment-plans";
+import { legsForPlan } from "@/lib/finance/instalment-rules";
 import type { IntakeSubmitInput } from "@/lib/validations/intake";
 
 export interface PublicService {
@@ -124,6 +126,11 @@ export interface SubmitIntakeOptions {
    * project is created at exactly the figure Paystack charged.
    */
   lockedCoupon?: { couponId: string | null; discountAmount: number; broughtByCouponId: string | null };
+  /**
+   * The instalment plan frozen when the first part was charged (pay-first).
+   * Always passed by the webhook (null included) so a replay never re-reads the link.
+   */
+  lockedPlan?: { offerId: string | null; shares: number[] | null };
 }
 
 export async function submitIntake(
@@ -358,7 +365,17 @@ export async function submitIntake(
     }
   }
   // The client's two legs come off the discounted figure; price.total does not move.
-  const billed = discountAmount > 0 ? computePrice({ ...priceInputs, discountAmount }) : price;
+  const billedStandard = discountAmount > 0 ? computePrice({ ...priceInputs, discountAmount }) : price;
+  // An instalment plan link: the first part becomes the downpayment leg, the
+  // rest the balance leg (paid in pieces). Frozen by the pay-first path.
+  let plan: { offerId: string | null; shares: number[] } | null = null;
+  if (options.lockedPlan) {
+    plan = options.lockedPlan.shares ? { offerId: options.lockedPlan.offerId, shares: options.lockedPlan.shares } : null;
+  } else if (!proBono && input.planToken?.trim()) {
+    const resolved = await resolvePlanOffer(input.planToken, { serviceCode: input.serviceCode, email: typedEmail });
+    if (resolved?.ok) plan = { offerId: resolved.offerId, shares: resolved.shares };
+  }
+  const billed = plan ? { ...billedStandard, ...legsForPlan(billedStandard.payable, { shares: plan.shares }) } : billedStandard;
   let couponOverLimit = false;
 
   const newProjectId = await nextId("PROJECT");
@@ -440,6 +457,7 @@ export async function submitIntake(
                 broughtByCouponId,
                 downpaymentAmount: billed.downpaymentAmount,
                 balanceAmount: billed.balanceAmount,
+                ...(plan ? { paymentPlan: { shares: plan.shares }, paymentPlanOfferId: plan.offerId } : {}),
                 downpaymentStatus: "Unpaid",
                 balanceStatus: "Unpaid",
                 ambassadorId,
@@ -456,6 +474,8 @@ export async function submitIntake(
         },
         select: { id: true, projectId: true },
       });
+
+      if (plan?.offerId) await consumePlanOffer(tx, plan.offerId, project.id);
 
       if (couponId || broughtByCouponId) {
         const used = await redeemCouponTx(tx, {

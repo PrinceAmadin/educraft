@@ -5,6 +5,8 @@ import { AmbassadorAllocation } from "@/components/projects/AmbassadorAllocation
 import { MarkProBono } from "@/components/projects/MarkProBono";
 import { ProcessRefundDialog } from "@/components/projects/ProcessRefundDialog";
 import { RepriceDialog, type RepriceCurrent } from "@/components/projects/RepriceDialog";
+import { PaymentPlanPanel } from "@/components/projects/PaymentPlanPanel";
+import { INSTALMENT_TEXT, planOf, planProgress } from "@/lib/finance/instalment-rules";
 import { cn, formatDate, formatNaira } from "@/lib/utils";
 import type { ProjectDetail } from "@/lib/services/projects";
 import type { AllocatableAmbassador } from "@/lib/services/ambassador-commission";
@@ -75,6 +77,7 @@ export function FinancialsTab({
   canVerify = true,
   canReprice = false,
   repriceServices = [],
+  canPlan = true,
 }: {
   project: ProjectDetail;
   ambassadors: AllocatableAmbassador[];
@@ -85,6 +88,8 @@ export function FinancialsTab({
   /** Super admin: may change the service / option / price and re-apply the money paid. */
   canReprice?: boolean;
   repriceServices?: RepriceServiceOption[];
+  /** Founder + COO: may put the order on an instalment plan. */
+  canPlan?: boolean;
 }) {
   if (project.isProBono) {
     return (
@@ -128,6 +133,27 @@ export function FinancialsTab({
       return sum;
     }, 0)
   );
+  // An instalment plan: part 1 is the downpayment, the rest are pieces of the balance.
+  const plan = planOf(project.paymentPlan);
+  const balancePaid = project.payments
+    .filter((p) => p.status === "Confirmed" && p.direction === "INFLOW" && p.type === "CLIENT_BALANCE")
+    .reduce((sum, p) => sum + p.amount, 0);
+  const progress = plan
+    ? planProgress(
+        plan,
+        { downpaymentAmount: f.downpaymentAmount, balanceAmount: f.balanceAmount, downpaymentVerified: f.downpaymentStatus === "Verified" },
+        balancePaid
+      )
+    : null;
+  const nextPiece = progress?.next && progress.next.number > 1 ? progress.next : null;
+  const planLocked =
+    closed
+      ? "This order is closed."
+      : f.balanceStatus === "Verified"
+        ? "This order is fully paid."
+        : balancePaid > 0
+          ? "Part of the balance is already paid, so the plan can no longer change."
+          : null;
   const repriceCurrent: RepriceCurrent = {
     serviceId: project.serviceId,
     serviceVariantId: project.serviceVariantId,
@@ -192,13 +218,21 @@ export function FinancialsTab({
         <PaymentVerification
           projectCode={project.projectId}
           leg="balance"
-          label="Balance"
-          amount={f.balanceAmount}
+          label={nextPiece ? INSTALMENT_TEXT.partLabel(nextPiece.number, nextPiece.count) : "Balance"}
+          amount={nextPiece ? nextPiece.amount : f.balanceAmount}
           status={f.balanceStatus}
           date={project.balanceDate}
           canVerify={canVerify}
         />
       </section>
+
+      <PaymentPlanPanel
+        projectCode={project.projectId}
+        rows={progress?.rows ?? null}
+        shares={plan?.shares ?? null}
+        canChange={canPlan}
+        locked={planLocked}
+      />
 
       <section>
         <div className="flex items-center justify-between gap-3">

@@ -97,6 +97,7 @@
     "check:nalt": "tsx scripts/check-nalt.ts",
     "check:coupons": "tsx scripts/check-coupons.ts",
     "check:deck": "tsx scripts/check-deck.ts",
+    "check:instalments": "tsx scripts/check-instalments.ts",
     "check:removal": "tsx scripts/check-removal.ts"
   },
   "prisma": {

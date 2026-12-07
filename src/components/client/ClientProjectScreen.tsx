@@ -53,7 +53,10 @@ export async function ClientProjectScreen({
         active={tab}
         badges={{
           messages: tab === "messages" ? 0 : view.unreadMessages,
-          payments: view.canPayDownpayment || (view.canPayBalance && view.status === "APPROVED") ? "dot" : undefined,
+          payments:
+            view.canPayDownpayment || (view.canPayBalance && (view.status === "APPROVED" || view.plan?.next?.isDue))
+              ? "dot"
+              : undefined,
         }}
       />
 

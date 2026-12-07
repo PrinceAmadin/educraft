@@ -154,6 +154,8 @@ export const API_PERMISSIONS: readonly ApiPermission[] = [
   // (create/edit/delete/reset) re-checks requireSuperAdmin on top of this row.
   { prefix: "/api/admin/tutorials", roles: ["SUPER_ADMIN", "COO"] },
   { prefix: "/api/admin/coupons", roles: ["SUPER_ADMIN", "COO"] },
+  // Instalment plan links (6 Dec 2026): made by the founder and the COO, read by the CFO.
+  { prefix: "/api/admin/payment-plans", roles: ["SUPER_ADMIN", "COO"], readOnly: ["CO_CEO_CFO"] },
   // The COO's monthly operations report (and its Word export).
   { prefix: "/api/admin/reports/operations", roles: ["SUPER_ADMIN", "COO"] },
   // Every executive reads their own notifications.
