@@ -1,6 +1,6 @@
 /**
  * Merged chapter downloads (founder, 6 Dec 2026): a continuous range of chapters
- * (1-2, 1-3, 2-3 …) as one Word file, the cover and title page in front.
+ * (1-2, 1-3, 2-3 …) as one Word file, the cover page, title page and table of contents in front.
  *
  * A merge needs nobody's approval. It only packages chapters the viewer can
  * already download one by one: for a client, each chapter must be released and
@@ -26,8 +26,8 @@ export const MIN_MERGE = 2;
 
 export const MERGE_TEXT = {
   heading: "Download chapters together",
-  intro: "Pick a range and get those chapters as one Word file, with your cover and title page in front.",
-  adminIntro: "Pick a range and get those chapters as one Word file, with the cover and title page in front.",
+  intro: "Pick a range and get those chapters as one Word file, with your cover page, title page and table of contents in front.",
+  adminIntro: "Pick a range and get those chapters as one Word file, with the cover page, title page and table of contents in front.",
   from: "From",
   to: "To",
   chapter: (n: number) => `Chapter ${n}`,

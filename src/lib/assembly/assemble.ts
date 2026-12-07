@@ -1078,6 +1078,14 @@ function signatureBlock(name: string, role: string | null): Paragraph[] {
   ];
 }
 
+/** TOC1-TOC5: the table of contents, a real field over Heading 1-3, no dotted leaders (finalizeDocx pre-fills it). */
+function contentsPage(pageBreakBefore = true): (Paragraph | TableOfContents)[] {
+  return [
+    pageTitle(PAGE_TITLES.contents, pageBreakBefore),
+    new TableOfContents(PAGE_TITLES.contents, { headingStyleRange: "1-3", hyperlink: true, hideTabAndPageNumbersInWebView: true, useAppliedParagraphOutlineLevel: true }),
+  ];
+}
+
 function preliminaryChildren(input: AssemblyInput, ctx: Ctx, counts: { tables: number; figures: number }): (Paragraph | Table | TableOfContents)[] {
   const degree = getDegreeFromDepartment(input.department, { faculty: input.faculty, institution: input.university, level: input.degreeLevel });
   const matric = orPlaceholder(input.student.matric, PRELIM_TEXT.matricPlaceholder, ctx);
@@ -1152,11 +1160,7 @@ function preliminaryChildren(input: AssemblyInput, ctx: Ctx, counts: { tables: n
   } else {
     abbreviations.push(new Paragraph({ children: [plain(PRELIM_TEXT.abbreviationsPlaceholder)] }));
   }
-  // TOC1-TOC5: a real field over Heading 1-3, no dotted leaders.
-  const contents = [
-    pageTitle(PAGE_TITLES.contents),
-    new TableOfContents(PAGE_TITLES.contents, { headingStyleRange: "1-3", hyperlink: true, hideTabAndPageNumbersInWebView: true, useAppliedParagraphOutlineLevel: true }),
-  ];
+  const contents = contentsPage();
 
   if (ctx.nalt) {
     // NALT's order: the table of contents, then the lists, and the ABSTRACT is the last
@@ -1239,8 +1243,8 @@ export function formatFor(input: Pick<AssemblyInput, "section" | "documentFormat
 
 /**
  * What comes before the chapters. "full" = every preliminary page (the complete
- * report); "cover-title" = the cover and title page only (a merged range of
- * chapters, founder 6 Dec 2026); "none" = straight into the first chapter.
+ * report); "cover-title" = the cover, the title page and the table of contents
+ * (a merged range of chapters, founder 6-7 Dec 2026); "none" = straight into the first chapter.
  */
 export type FrontPages = "full" | "cover-title" | "none";
 
@@ -1329,6 +1333,13 @@ export function buildReportDocument(input: AssemblyInput, opts: { front?: FrontP
       properties: { type: SectionType.NEXT_PAGE, page: page(NumberFormat.LOWER_ROMAN, 2) },
       footers: { default: pageNumberFooter() },
       children: titlePage(input, degree, matric, supervisor),
+    });
+    // The table of contents (founder, 7 Dec 2026): a merged file is printed for the supervisor, who
+    // traces every section and sub-section through it. Numbered on from the title page (iii).
+    sections.push({
+      properties: { type: SectionType.NEXT_PAGE, page: page(NumberFormat.LOWER_ROMAN) },
+      footers: { default: pageNumberFooter() },
+      children: contentsPage(false),
     });
   }
   if (front === "full") {

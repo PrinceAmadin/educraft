@@ -70,13 +70,15 @@ async function merged() {
   const text = (doc.match(/<w:t[^>]*>[^<]*<\/w:t>/g) ?? []).map((t) => t.replace(/<[^>]+>/g, "")).join(" ");
   check("merged: cover/title topic", text.includes(base.title.toUpperCase()));
   check("merged: title page submission statement", /SUBMITTED/i.test(text));
-  check("merged: no declaration/abstract/contents", !/DECLARATION|ABSTRACT|TABLE OF CONTENTS|DEDICATION/.test(text));
+  check("merged: no declaration/abstract/dedication", !/DECLARATION|ABSTRACT|DEDICATION/.test(text));
+  check("merged: a table of contents after the title page (founder, 7 Dec)", /TABLE OF CONTENTS/.test(text) && text.indexOf("TABLE OF CONTENTS") < text.indexOf("CHAPTER ONE"));
+  check("merged: the contents field covers headings 1-3 and is pre-filled", /TOC [^<]*\o &quot;1-3&quot;/.test(doc) && /1\.1 Background of the Study/.test(text));
   check("merged: chapters one and two, not three", text.includes("CHAPTER ONE") && text.includes("CHAPTER TWO") && !text.includes("CHAPTER THREE"));
   check("merged: references present", text.includes("REFERENCES"));
   check("merged: Yamane (cited only in Ch 3) left out", !text.includes("Statistics: An introductory analysis"));
   const sects = doc.match(/<w:sectPr[\s\S]*?<\/w:sectPr>/g) ?? [];
-  eq("merged: three sections (cover, title, body)", sects.length, 3);
-  check("merged: cover and title lower Roman, body decimal from 1", /lowerRoman/.test(sects[0] ?? "") && /lowerRoman/.test(sects[1] ?? "") && /w:fmt="decimal"/.test(sects[2] ?? "") && /w:start="1"/.test(sects[2] ?? ""));
+  eq("merged: four sections (cover, title, contents, body)", sects.length, 4);
+  check("merged: front pages lower Roman, body decimal from 1", /lowerRoman/.test(sects[0] ?? "") && /lowerRoman/.test(sects[1] ?? "") && /lowerRoman/.test(sects[2] ?? "") && /w:fmt="decimal"/.test(sects[3] ?? "") && /w:start="1"/.test(sects[3] ?? ""));
   eq("merged: assembly report covers two chapters", report.chapters.length, 2);
 
   // Default unchanged: the full report still has its preliminary pages.
