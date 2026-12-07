@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { LuArrowLeft, LuGift } from "react-icons/lu";
+import { LuArrowLeft, LuGift, LuHandshake } from "react-icons/lu";
+import { TRUST_TEXT, awaitingTrustPayment } from "@/lib/trust";
 import { StatusBadge } from "@/components/projects/StatusBadge";
 import { ProjectHoldControl } from "@/components/projects/ProjectHoldControl";
 import { cn, formatDate, formatNaira } from "@/lib/utils";
@@ -52,6 +53,18 @@ export function ProjectDetailHeader({ project, testControls }: { project: Projec
               <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
                 <LuGift className="size-3.5" aria-hidden />
                 Pro bono
+              </span>
+            ) : null}
+            {project.startedOnTrustAt ? (
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium",
+                  awaitingTrustPayment(project) ? "bg-gold/15 text-gold" : "bg-zone text-muted-foreground",
+                )}
+                title={project.trustReason ?? undefined}
+              >
+                <LuHandshake className="size-3.5" aria-hidden />
+                {awaitingTrustPayment(project) ? TRUST_TEXT.chip : TRUST_TEXT.chipPaid}
               </span>
             ) : null}
           </div>

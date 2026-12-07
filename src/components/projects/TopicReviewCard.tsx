@@ -217,10 +217,25 @@ export function TopicReviewCard({ endpoint }: { endpoint: string }) {
       ) : null}
 
       {view.stage === "TOPIC_CHOSEN" ? (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <LuLoaderCircle className="size-4 animate-spin" aria-hidden />
-          {TOPIC_CARD_TEXT.pageDrafting}
-        </p>
+        <div className="space-y-3">
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <LuLoaderCircle className="size-4 animate-spin" aria-hidden />
+            {TOPIC_CARD_TEXT.pageDrafting}
+          </p>
+          {/* If the draft failed (an alert says so), start it again from here. */}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={busy !== null}
+            onClick={async () => {
+              if (await confirm(TOPIC_CARD_TEXT.confirmRedraftPage)) await post({ action: "draft_page" }, "draft_page");
+            }}
+          >
+            {spin("draft_page") ?? <LuSparkles className="size-4" aria-hidden />}
+            {TOPIC_CARD_TEXT.redraftPage}
+          </Button>
+        </div>
       ) : null}
 
       {view.page && form ? (

@@ -179,6 +179,8 @@ export const intakeSubmitSchema = z
     minimumPages: pageRequirement,
 
     // Topic package: what the student is interested in, and the project they mean to order.
+    /** "yes": the student already has a topic and needs only the approval page (it goes in projectTitle). */
+    topicHaveOwn: z.enum(["yes", "no"]).optional().or(z.literal("")),
     topicInterest: longText,
     topicIntendedService: z.string().trim().max(40).optional().or(z.literal("")),
     topicIntendedVariantId: z.string().trim().max(60).optional().or(z.literal("")),
@@ -279,7 +281,11 @@ export const intakeSubmitSchema = z
     }
 
     if (v.template === "academic_topic") {
-      require("topicInterest", Boolean(v.topicInterest && v.topicInterest.length >= 10), "Tell us the area you'd like to research");
+      if (v.topicHaveOwn === "yes") {
+        require("projectTitle", Boolean(v.projectTitle && v.projectTitle.length >= 10), "Type your topic as you will give it to your supervisor");
+      } else {
+        require("topicInterest", Boolean(v.topicInterest && v.topicInterest.length >= 10), "Tell us the area you'd like to research");
+      }
       require("topicIntendedService", isTopicUpgradeService(v.topicIntendedService), "Choose the project you plan to order");
     }
 

@@ -90,7 +90,7 @@ async function ProgressTab({ view, preview }: { view: ClientProjectView; preview
   // A topic package shows its own card (topics, the page, the supervisor's
   // answer, Start my project) in place of the project's progress and steps.
   if (view.topicStage) {
-    const [updates, topic] = await Promise.all([listUpdates(view.id, { take: 40 }), getTopicView(view.id, "client")]);
+    const [updates, topic] = await Promise.all([listUpdates(view.id, { take: 40, before: view.hideUpdatesFrom ? new Date(view.hideUpdatesFrom) : null }), getTopicView(view.id, "client")]);
     return (
       <div className="space-y-10">
         {topic ? <ClientTopicCard projectCode={view.code} initial={topic} preview={preview} /> : null}
@@ -102,7 +102,7 @@ async function ProgressTab({ view, preview }: { view: ClientProjectView; preview
     );
   }
   const [updates, dataPause] = await Promise.all([
-    listUpdates(view.id, { take: 40 }),
+    listUpdates(view.id, { take: 40, before: view.hideUpdatesFrom ? new Date(view.hideUpdatesFrom) : null }),
     // D4: the report waiting for the client's data files (only while one is active).
     view.dataPause ? getClientPauseView(view.id) : Promise.resolve(null),
   ]);

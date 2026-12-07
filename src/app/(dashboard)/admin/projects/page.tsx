@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { LuBookOpen, LuFlaskConical, LuFolderKanban, LuGift, LuPlus, LuSearchX } from "react-icons/lu";
+import { LuFlaskConical, LuFolderKanban, LuGift, LuPlus, LuSearchX } from "react-icons/lu";
+import { TopicPackagesPanel } from "@/components/projects/TopicPackagesPanel";
 import { db } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
@@ -98,12 +99,6 @@ export default async function ProjectsListPage({ searchParams }: { searchParams:
                 </Link>
               </Button>
             ) : null}
-            <Button asChild size="sm" variant="outline">
-              <Link href="/admin/projects/topics">
-                <LuBookOpen className="size-4" aria-hidden />
-                Topic clients
-              </Link>
-            </Button>
             <Button asChild size="sm">
               <Link href="/admin/projects/new">
                 <LuPlus className="size-4" aria-hidden />
@@ -120,7 +115,7 @@ export default async function ProjectsListPage({ searchParams }: { searchParams:
 
       <div className="space-y-5">
         <h2 className="text-[15px] font-semibold text-foreground">
-          {view === "finished" ? "Finished projects" : view === "active" ? "Active projects" : "All projects"}
+          {view === "finished" ? "Finished projects" : view === "active" ? "Active projects" : view === "topics" ? "Topic packages" : "All projects"}
           <span className="ml-2 font-mono text-[13px] font-normal tabular-nums text-muted-foreground">{total}</span>
         </h2>
         {/* Delivered work kept apart from the work that needs a hand (founder, 5 Dec 2026). A status or
@@ -145,12 +140,16 @@ export default async function ProjectsListPage({ searchParams }: { searchParams:
               { id: "active", label: "Active", count: counts.active },
               { id: "finished", label: "Finished", count: counts.finished },
               { id: "all", label: "All", count: counts.active + counts.finished },
+              // Topic packages are deposits, not work in progress: their own tab, never in the others (founder, 7 Dec 2026).
+              { id: "topics", label: "Topic packages", count: counts.topics },
             ]}
           />
         )}
-        <ProjectsFilterBar facets={facets} />
+        {view === "topics" ? null : <ProjectsFilterBar facets={facets} />}
 
-        {enriched.length === 0 ? (
+        {view === "topics" ? (
+          <TopicPackagesPanel />
+        ) : enriched.length === 0 ? (
           hasFilters ? (
             <EmptyState icon={LuSearchX} title="No projects match these filters" description="Try widening the date range or clearing a filter." />
           ) : (

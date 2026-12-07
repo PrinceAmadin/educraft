@@ -51,10 +51,10 @@ export interface ClientUpdateRow {
 
 export async function listUpdates(
   projectDbId: string,
-  opts: { includeHidden?: boolean; take?: number } = {}
+  opts: { includeHidden?: boolean; take?: number; /** A trusted, unpaid order: nothing written from here on (src/lib/trust.ts). */ before?: Date | null } = {}
 ): Promise<ClientUpdateRow[]> {
   const rows = await db.projectUpdate.findMany({
-    where: { projectId: projectDbId, ...(opts.includeHidden ? {} : { hiddenAt: null }) },
+    where: { projectId: projectDbId, ...(opts.includeHidden ? {} : { hiddenAt: null }), ...(opts.before ? { createdAt: { lt: opts.before } } : {}) },
     orderBy: { createdAt: "desc" },
     take: opts.take ?? 60,
     select: { id: true, kind: true, title: true, body: true, createdAt: true, hiddenAt: true },

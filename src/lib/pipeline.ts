@@ -58,6 +58,8 @@ export interface TransitionCandidate {
    * still recall it.
    */
   recallOpen?: boolean;
+  /** The CEO let the work start before the downpayment (src/lib/trust.ts): the first step opens without it. */
+  startedOnTrust?: boolean;
 }
 
 export const RECALL_CLOSED_MESSAGE = `Only a report the quality check sent to QA can be recalled, within ${RECALL_WINDOW_MINUTES} minutes and before a reviewer starts.`;
@@ -76,7 +78,7 @@ export const TRANSITIONS: Partial<Record<ProjectStatus, TransitionRule[]>> = {
       action: "Verify downpayment",
       external: true, // done through the payment-verify control
       guard: (p) =>
-        p.downpaymentStatus === "Verified" ? null : "Downpayment is not verified yet",
+        p.downpaymentStatus === "Verified" || p.startedOnTrust ? null : "Downpayment is not verified yet",
     },
   ],
   DOWNPAYMENT_VERIFIED: [
@@ -219,6 +221,8 @@ export function toCandidate(project: {
   _count?: { correctionRounds?: number; pauses?: number };
   /** D8: the quality gate's auto-submission, for the recall guard. */
   qaReview?: { autoSubmittedAt: Date | null; recallWindowExpiresAt: Date | null; recalledAt: Date | null } | null;
+  /** The CEO started this order before payment (src/lib/trust.ts). */
+  startedOnTrustAt?: Date | null;
 }): TransitionCandidate {
   const hasRequirementDetail =
     Boolean(project.specialInstructions?.trim()) ||
@@ -242,6 +246,7 @@ export function toCandidate(project: {
     correctionRounds: roundsSoFar(project._count?.correctionRounds ?? 0, project.supervisorCorrectionCount ?? 0),
     activeDataPause: (project._count?.pauses ?? 0) > 0,
     recallOpen: project.qaReview ? recallState({ status: project.status, ...project.qaReview }) === "OPEN" : false,
+    startedOnTrust: !!project.startedOnTrustAt,
   };
 }
 

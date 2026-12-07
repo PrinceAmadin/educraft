@@ -138,6 +138,13 @@ function interestOf(p: TopicProject): string {
 // ── 1. Drafting the topics ──────────────────────────────────────────────
 
 /** Starts drafting in the background (after a payment, a new round, or Draft again). Never throws. */
+/** After payment: an own-topic order goes straight to its page, any other to its three topics. */
+export async function kickTopicWork(projectDbId: string): Promise<void> {
+  const p = await db.project.findUnique({ where: { id: projectDbId }, select: { topicStage: true } });
+  if (p?.topicStage === "TOPIC_CHOSEN") kickPageDrafting(projectDbId);
+  else kickTopicDrafting(projectDbId);
+}
+
 export function kickTopicDrafting(projectDbId: string): void {
   const job = draftTopicRound(projectDbId).catch(async (error) => {
     console.error(`[topics] drafting failed for ${projectDbId}`, error);
@@ -145,7 +152,7 @@ export function kickTopicDrafting(projectDbId: string): void {
       title: "Topics could not be drafted",
       message: `HQ could not draft the topics for a topic package (${error instanceof Error ? error.message : "unknown error"}). Open it and press Draft topics again.`,
       type: "urgent",
-      link: "/admin/projects/topics",
+      link: "/admin/projects?view=topics",
     }).catch(() => undefined);
   });
   try {
@@ -293,7 +300,7 @@ export function kickPageDrafting(projectDbId: string): void {
       title: "Topic page could not be drafted",
       message: `HQ could not draft a student's approval page (${error instanceof Error ? error.message : "unknown error"}). Open the topic package and press Draft the page again.`,
       type: "urgent",
-      link: "/admin/projects/topics",
+      link: "/admin/projects?view=topics",
     }).catch(() => undefined);
   });
   try {
@@ -451,7 +458,9 @@ export async function recordSupervisorAnswer(projectDbId: string, answer: Superv
     } else {
       await move(tx, p.id, p.topicStage, "supervisor_rejected");
       const released = await tx.topicOption.findMany({ where: { projectId: p.id, releasedAt: { not: null } }, distinct: ["round"], select: { round: true } });
-      newRoundFree = newRoundIsFree(released.length, settings.freeRounds);
+      // A student who came with their own topic has already used one round on it.
+      const ownTopic = dataOf(p.additionalData).topicOwn === true;
+      newRoundFree = newRoundIsFree(released.length + (ownTopic ? 1 : 0), settings.freeRounds);
       if (newRoundFree) await move(tx, p.id, "REJECTED", "new_round");
     }
     await tx.projectNote.create({

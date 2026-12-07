@@ -6,6 +6,7 @@ import { siteUrl } from "@/lib/site-url";
 import { clientUpdateEmail } from "@/lib/emails/client-update";
 import { getHqContact } from "@/lib/services/hq-contact";
 import { notifyUsers, type NotificationType } from "@/lib/services/notifications";
+import { awaitingTrustPayment } from "@/lib/trust";
 
 /**
  * Tells a client something happened on their project.
@@ -54,9 +55,11 @@ export async function notifyClient(projectDbId: string, notice: ClientNotice): P
   try {
     const project = await db.project.findUnique({
       where: { id: projectDbId },
-      select: { projectId: true, client: { select: { fullName: true, email: true, userId: true } } },
+      select: { projectId: true, startedOnTrustAt: true, downpaymentStatus: true, isProBono: true, client: { select: { fullName: true, email: true, userId: true } } },
     });
     if (!project) return;
+    // Started on trust and still unpaid: the client is not told work has started (src/lib/trust.ts).
+    if (awaitingTrustPayment(project)) return;
     const path = clientProjectPath(project.projectId, notice.tab);
 
     await notifyUsers([project.client.userId], {

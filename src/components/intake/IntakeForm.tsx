@@ -33,7 +33,7 @@ import { MAX_REPORT_CHAPTERS } from "@/lib/deliverables";
 import { AttachmentsField, UploadBusyContext } from "@/components/intake/AttachmentsField";
 import { VariantField, type ServiceVariantProp } from "@/components/intake/VariantField";
 import { ModeAnswerField } from "@/components/intake/ModeAnswerField";
-import { formatNaira } from "@/lib/utils";
+import { cn, formatNaira } from "@/lib/utils";
 import { AccountFields, AccountStateContext, PreferredNameField, type AccountState } from "@/components/intake/AccountFields";
 import { INTAKE_ACCOUNT_TEXT, INTAKE_PASSWORD_MIN } from "@/lib/intake-account";
 import { TOPIC_TEXT } from "@/lib/topics/rules";
@@ -108,7 +108,7 @@ const STEP_FIELDS: Record<IntakeTemplate, Record<string, (keyof IntakeSubmitInpu
   },
   academic_topic: {
     personal: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
-    topic: ["topicInterest", "intakeModeAnswer", "specialInstructions", "topicIntendedService", "topicIntendedVariantId"],
+    topic: ["topicHaveOwn", "projectTitle", "topicInterest", "intakeModeAnswer", "specialInstructions", "topicIntendedService", "topicIntendedVariantId"],
     review: ["agreeTerms"],
   },
   academic_publication: {
@@ -645,19 +645,50 @@ function TopicStep() {
   const price = chosen
     ? chosen.basePrice + (chosen.variants.find((v) => v.id === variantId)?.priceAddon ?? 0)
     : null;
+  const haveOwn = watch("topicHaveOwn") === "yes";
   return (
     <div className="space-y-6">
       <h2 className="text-lg font-semibold tracking-tight text-foreground">Your topic</h2>
 
-      <Field
-        label="What would you like to research?"
-        required
-        htmlFor="topicInterest"
-        hint="An area, a problem you have noticed, a course you enjoyed. A few sentences is enough."
-        error={errors.topicInterest?.message as string | undefined}
-      >
-        <Textarea id="topicInterest" rows={4} {...register("topicInterest")} />
-      </Field>
+      <fieldset className="space-y-2">
+        <legend className="mb-2 text-sm font-medium text-foreground">{TOPIC_TEXT.haveOwnQuestion}</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {(["no", "yes"] as const).map((value) => (
+            <label
+              key={value}
+              className={cn(
+                "flex min-h-12 cursor-pointer items-center gap-3 rounded-xl bg-zone px-4 text-sm text-foreground",
+                (watch("topicHaveOwn") || "no") === value && "ring-2 ring-primary",
+              )}
+            >
+              <input type="radio" value={value} {...register("topicHaveOwn")} defaultChecked={value === "no"} className="size-4 accent-primary" />
+              {value === "yes" ? TOPIC_TEXT.haveOwnYes : TOPIC_TEXT.haveOwnNo}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      {haveOwn ? (
+        <Field
+          label="Your topic"
+          required
+          htmlFor="projectTitle"
+          hint={TOPIC_TEXT.haveOwnHint}
+          error={errors.projectTitle?.message as string | undefined}
+        >
+          <Textarea id="projectTitle" rows={2} {...register("projectTitle")} />
+        </Field>
+      ) : (
+        <Field
+          label="What would you like to research?"
+          required
+          htmlFor="topicInterest"
+          hint="An area, a problem you have noticed, a course you enjoyed. A few sentences is enough."
+          error={errors.topicInterest?.message as string | undefined}
+        >
+          <Textarea id="topicInterest" rows={4} {...register("topicInterest")} />
+        </Field>
+      )}
 
       <ModeAnswerField />
 

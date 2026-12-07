@@ -23,6 +23,8 @@ import { DocumentsTab } from "@/components/projects/tabs/DocumentsTab";
 import { PapersCard } from "@/components/publication/PapersCard";
 import { PresentationCard } from "@/components/presentation/PresentationCard";
 import { TopicReviewCard } from "@/components/projects/TopicReviewCard";
+import { StartOnTrust } from "@/components/projects/StartOnTrust";
+import { TRUST_REASON_MIN, trustRefusals } from "@/lib/trust";
 import { deckEligible, isSlidesOrder } from "@/lib/presentation/deck-plan";
 import { isPublicationService } from "@/lib/publication-pricing";
 import { OpsOverview } from "@/components/operations/OpsOverview";
@@ -260,13 +262,19 @@ export default async function ProjectDetailPage({
       <ProjectDetailHeader
         project={project}
         testControls={
-          <ProjectTestControls
-            code={project.projectId}
-            flag={project.testFlaggedAt ? { at: project.testFlaggedAt.toISOString(), byName: flaggedByName, note: project.testFlagNote } : null}
-            canFlag={mayFlagTestProjects(session?.user?.role, false)}
-            canUnflag={Boolean(session?.user) && mayUnflag(session?.user?.role, session!.user.id, project.testFlaggedById)}
-            canDelete={isSuperAdmin}
-          />
+          <>
+            {/* The CEO alone may start an unpaid order before its downpayment (src/lib/trust.ts). */}
+            {isSuperAdmin && trustRefusals(project, "x".repeat(TRUST_REASON_MIN)).length === 0 ? (
+              <StartOnTrust projectCode={project.projectId} />
+            ) : null}
+            <ProjectTestControls
+              code={project.projectId}
+              flag={project.testFlaggedAt ? { at: project.testFlaggedAt.toISOString(), byName: flaggedByName, note: project.testFlagNote } : null}
+              canFlag={mayFlagTestProjects(session?.user?.role, false)}
+              canUnflag={Boolean(session?.user) && mayUnflag(session?.user?.role, session!.user.id, project.testFlaggedById)}
+              canDelete={isSuperAdmin}
+            />
+          </>
         }
       />
 

@@ -250,11 +250,15 @@ export const TOPIC_TEXT = {
       ? `Your ${naira(credit)} credit and today's price of ${naira(price)} are held until ${dateText(until)}.`
       : `Your ${naira(credit)} credit is held until ${dateText(until)}.`,
   expiredLine: "The time to start your project with this credit has passed. Message us and we will see what we can do.",
+  haveOwnQuestion: "Do you already have a topic?",
+  haveOwnNo: "No, suggest three topics for me",
+  haveOwnYes: "Yes, I only need the page for my supervisor",
+  haveOwnHint: "Type it the way you will give it to your supervisor. We write your aim, objectives and research questions for it.",
   stageHeadline: {
     TOPICS_DRAFTING: "We're preparing your three topics.",
     TOPICS_READY: "Your three topics are ready. Pick the one you want to take to your supervisor.",
-    TOPIC_CHOSEN: "Good choice. We're writing the page for your supervisor.",
-    PAGE_READY: "Good choice. We're writing the page for your supervisor.",
+    TOPIC_CHOSEN: "We're writing the page for your supervisor.",
+    PAGE_READY: "We're writing the page for your supervisor.",
     AWAITING_SUPERVISOR: "Your page is ready. Take it to your supervisor, then tell us what they said.",
     CHANGES_ASKED: "We're making the changes your supervisor asked for.",
     REJECTED: "We're preparing new topics for you.",

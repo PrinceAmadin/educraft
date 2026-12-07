@@ -85,12 +85,23 @@ export interface ProjectListFilters {
   view?: ProjectListView;
 }
 
-export type ProjectListView = "active" | "finished" | "all";
+export type ProjectListView = "active" | "finished" | "all" | "topics";
+
+/**
+ * A topic package that has not become a project (still at its topic stage, or
+ * lapsed) lives on its own tab, so it never adds noise to the project lists.
+ * Once upgraded it is an ordinary project and joins Active / Finished.
+ * Written as two explicit conditions: a bare `not` on a nullable enum would
+ * silently drop every row whose stage is NULL.
+ */
+const TOPIC_PACKAGE: Prisma.ProjectWhereInput = { AND: [{ topicStage: { not: null } }, { topicStage: { not: "UPGRADED" } }] };
+const NOT_TOPIC_PACKAGE: Prisma.ProjectWhereInput = { OR: [{ topicStage: null }, { topicStage: "UPGRADED" }] };
 
 function viewWhere(view: ProjectListView): Prisma.ProjectWhereInput | null {
-  if (view === "finished") return { status: { in: [...FINISHED_STATUSES] } };
-  if (view === "active") return { status: { notIn: [...FINISHED_STATUSES] } };
-  return null;
+  if (view === "topics") return TOPIC_PACKAGE;
+  if (view === "finished") return { AND: [{ status: { in: [...FINISHED_STATUSES] } }, NOT_TOPIC_PACKAGE] };
+  if (view === "active") return { AND: [{ status: { notIn: [...FINISHED_STATUSES] } }, NOT_TOPIC_PACKAGE] };
+  return NOT_TOPIC_PACKAGE;
 }
 
 /** The view the list actually uses: none when a status or a stage was picked by hand. */
@@ -222,7 +233,7 @@ export interface ProjectListResult {
   total: number;
   /** The view used, and how many projects each view holds under the same filters. */
   view: ProjectListView;
-  counts: Record<"active" | "finished", number>;
+  counts: Record<"active" | "finished" | "topics", number>;
   page: number;
   pageCount: number;
 }
@@ -237,7 +248,7 @@ export async function listProjects(
   const scoped = viewWhere(view);
   const where = scoped ? { AND: [base, scoped] } : base;
 
-  const [rows, total, active, finished] = await db.$transaction([
+  const [rows, total, active, finished, topics] = await db.$transaction([
     db.project.findMany({
       where,
       select: listSelect,
@@ -249,13 +260,14 @@ export async function listProjects(
     db.project.count({ where }),
     db.project.count({ where: { AND: [base, viewWhere("active")!] } }),
     db.project.count({ where: { AND: [base, viewWhere("finished")!] } }),
+    db.project.count({ where: { AND: [base, viewWhere("topics")!] } }),
   ]);
 
   return {
     rows,
     total,
     view,
-    counts: { active, finished },
+    counts: { active, finished, topics },
     page,
     pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
   };

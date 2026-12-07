@@ -258,6 +258,9 @@ export async function submitIntake(
   if (isChapterService(input.serviceCode)) add("chapters", chapters);
   if (isPublicationService(input.serviceCode)) add("papers", papers);
   if (topic) add("topicInterest", input.topicInterest);
+  // Their own topic counts as their first round (a rejection then gets one free set of three).
+  const ownTopic = topic && input.topicHaveOwn === "yes" && Boolean(input.projectTitle?.trim());
+  if (ownTopic) add("topicOwn", true);
 
   // IT report
   add("companyName", input.companyName);
@@ -430,7 +433,8 @@ export async function submitIntake(
           ...(topicIntent && topicSettings
             ? {
                 topicDeposit: true,
-                topicStage: "TOPICS_DRAFTING" as const,
+                // A student with their own topic goes straight to their page; no topics are drafted.
+                topicStage: ownTopic ? ("TOPIC_CHOSEN" as const) : ("TOPICS_DRAFTING" as const),
                 topicHoldUntil: holdUntilFrom(now, topicSettings.holdDays),
                 lockedUpgradeServiceId: topicIntent.serviceId,
                 lockedUpgradeVariantId: topicIntent.variantId,

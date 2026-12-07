@@ -1,4 +1,5 @@
 import type { ProjectStatus, TopicStage } from "@prisma/client";
+import { clientFacingStatus, hiddenUpdatesFrom } from "@/lib/trust";
 import { isFinishedWork } from "@/lib/deliverables";
 import { db } from "@/lib/db";
 import type { ClientScope } from "@/lib/api";
@@ -75,6 +76,7 @@ const viewSelect = {
   // D4: the report waiting for the client's data files (a ready request only).
   pauses: CLIENT_PAUSE_SELECT,
   topicStage: true,
+  startedOnTrustAt: true,
 } as const;
 
 type ViewRow = {
@@ -96,6 +98,7 @@ type ViewRow = {
   deliverables: { versions: { id: string }[] }[];
   pauses: { status: string }[];
   topicStage: TopicStage | null;
+  startedOnTrustAt: Date | null;
 };
 
 /** Statuses where a data pause can hold the work (never on a closed or unpaid project). */
@@ -128,6 +131,8 @@ export interface ClientProjectView {
   dataPause: DataPauseState;
   /** A topic package still at its topic stage (null once it is a project, or never one). */
   topicStage: TopicStage | null;
+  /** A trusted order not yet paid: client updates written from this moment stay hidden (src/lib/trust.ts). */
+  hideUpdatesFrom: string | null;
 }
 
 async function heldFromFor(projectDbId: string, status: ProjectStatus): Promise<ProjectStatus | null> {
@@ -140,7 +145,10 @@ async function heldFromFor(projectDbId: string, status: ProjectStatus): Promise<
   return log?.fromStatus ?? null;
 }
 
-function toView(row: ViewRow, heldFrom: ProjectStatus | null, unreadMessages: number): ClientProjectView {
+function toView(raw: ViewRow, heldFrom: ProjectStatus | null, unreadMessages: number): ClientProjectView {
+  // Started on trust and still unpaid: the client sees an unpaid order, however far the work has gone.
+  const hideFrom = hiddenUpdatesFrom(raw);
+  const row: ViewRow = { ...raw, status: clientFacingStatus(raw) };
   const dataPause = PAUSABLE.includes(row.status) ? clientPauseState(row.pauses) : null;
   const progress = clientProgress({
     dataPause,
@@ -183,6 +191,7 @@ function toView(row: ViewRow, heldFrom: ProjectStatus | null, unreadMessages: nu
     balanceUnlockCount: 0,
     dataPause,
     topicStage: row.topicStage && row.topicStage !== "UPGRADED" ? row.topicStage : null,
+    hideUpdatesFrom: hideFrom ? hideFrom.toISOString() : null,
   };
 }
 

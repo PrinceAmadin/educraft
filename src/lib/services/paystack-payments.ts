@@ -80,6 +80,7 @@ export async function initializePaystackPayment(
       projectId: true,
       status: true,
       isProBono: true,
+      startedOnTrustAt: true,
       downpaymentStatus: true,
       downpaymentAmount: true,
       balanceStatus: true,
@@ -95,7 +96,9 @@ export async function initializePaystackPayment(
     throw new PaystackPaymentError("That payment has already been verified");
   }
   const payableNow =
-    leg === "balance" && opts.allowEarlyBalance ? balancePayable(project) : project.status === LEG_REQUIRED_STATUS[leg];
+    leg === "balance" && opts.allowEarlyBalance
+      ? balancePayable(project)
+      : project.status === LEG_REQUIRED_STATUS[leg] || (leg === "downpayment" && awaitingTrustPayment(project));
   if (!payableNow) {
     throw new PaystackPaymentError(
       leg === "downpayment"
@@ -841,7 +844,7 @@ async function processPendingIntake(
         link: "/ambassador/referrals",
       });
     }
-    kickTopicDrafting(project.id);
+    await kickTopicWork(project.id);
     return { status: "confirmed" };
   }
 
@@ -899,7 +902,8 @@ export { isReconciled, RECONCILED_STATUSES, type ReconciliationRow } from "@/lib
 import { isReconciled, type ReconciliationRow } from "@/lib/paystack-reconciliation";
 import { IntakeAccountError, passwordHashForNewLogin } from "@/lib/services/intake-account";
 import { isTopicService } from "@/lib/topics/rules";
-import { kickTopicDrafting } from "@/lib/services/topics";
+import { awaitingTrustPayment } from "@/lib/trust";
+import { kickTopicWork } from "@/lib/services/topics";
 
 export interface PaystackReconciliation {
   rows: ReconciliationRow[];

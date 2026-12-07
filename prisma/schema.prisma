@@ -636,6 +636,14 @@ model Project {
   topicStageAt           DateTime?
   topicOptions           TopicOption[]
 
+  // ── Started on trust (7 Dec 2026, CEO only) ──
+  /// The CEO let work start before the downpayment, for someone he knows will
+  /// pay (church members, trusted friends). The whole pipeline opens; the
+  /// client sees an unpaid order until they pay or he chooses to show them.
+  startedOnTrustAt   DateTime?
+  startedOnTrustById String?
+  trustReason        String?
+
   // ── Test data ──
   /// Flagged as a test project by the COO or someone the founder appointed.
   /// Nothing changes until the founder deletes it from Settings > Test data.
