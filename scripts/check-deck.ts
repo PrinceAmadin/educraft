@@ -12,12 +12,12 @@ import fs from "node:fs";
 import path from "node:path";
 import JSZip from "jszip";
 import { allThemes, deckTheme, recommendTheme, THEME_KEYS } from "../src/lib/presentation/themes";
-import { slideShapeProblems, SLIDE_KINDS } from "../src/lib/presentation/slide-types";
+import { slideShapeProblems, SLIDE_KINDS, type SlideSpec } from "../src/lib/presentation/slide-types";
 import { BODY_FLOOR_PT, layoutDeck, outOfBounds, paginate, textProblems } from "../src/lib/presentation/layout";
 import { buildDeckPptx, type DeckMedia } from "../src/lib/presentation/build-pptx";
 import { morphReport, withMorph } from "../src/lib/presentation/inject-morph";
 import { DECK_FIXTURE, FIXTURE_FIGURE_KEY } from "./fixtures/deck-fixture";
-import { checkDeckRange, contentsFrom, deckEligible, isSlidesOrder, middleBudget, picturesIn, rangeLabel, reportKindFor, spineFor, toSlideSpec, validateDeckPlan } from "../src/lib/presentation/deck-plan";
+import { planOverrun, checkDeckRange, contentsFrom, deckEligible, isSlidesOrder, middleBudget, picturesIn, rangeLabel, reportKindFor, spineFor, toSlideSpec, validateDeckPlan } from "../src/lib/presentation/deck-plan";
 
 let passed = 0;
 let failed = 0;
@@ -97,6 +97,14 @@ async function main() {
       check(`${th.name} slide ${s.index} (${s.kind}) text fits`, tp.length === 0, tp);
     }
   }
+  // A real report title is often long: it must still fit the cover (set as written, not in capitals).
+  const longCover = { ...(DECK_FIXTURE[0] as Extract<SlideSpec, { kind: "cover" }>), title: "Mobile Money Adoption and the Performance of Market Traders in Lagos State: A Study of Selected Markets in Ikeja and Oshodi" };
+  for (const th of [deckTheme("midnight_gold", "dark"), deckTheme("ink_azure", "white")]) {
+    const cover = layoutDeck([longCover], th, sizes)[0];
+    check(`${th.name}: a long report title fits the cover`, textProblems(cover).length === 0, textProblems(cover));
+    const titleBox = cover.boxes.find((b) => b.type === "text" && b.name === "!!slideTitle");
+    check(`${th.name}: a long title is not set in capitals`, titleBox?.type === "text" && !titleBox.upper);
+  }
   const laid = layoutDeck(DECK_FIXTURE, deckTheme("graphite_amber", "dark"), sizes);
   const figSlide = laid.find((s) => s.kind === "figure")!;
   const img = figSlide.boxes.find((b) => b.type === "image");
@@ -151,6 +159,13 @@ async function main() {
   check("after two refusals a number fault is kept for the specialist", badLater.problems.length === 0 && badLater.soft.length === 1, badLater);
   const pic = validateDeckPlan({ slides: [sec, sec, sec, sec, sec, { kind: "figure", kicker: "Design", title: "Block diagram", imageKey: "media/image9.png", caption: "Figure 3.1", points: [] }] }, { sourceText: source, pictureKeys: new Set(["media/image3.png"]), budget: { min: 6, max: 10 }, refusalsSoFar: 0 });
   check("a picture the report does not have is refused", pic.problems.some((p) => p.includes("media/image9.png")), pic.problems);
+  const labelled = validateDeckPlan({ slides: [{ kind: "section", number: "03", title: "Results" }, { kind: "bullets", title: "What we found", bullets: ["one", "two"] }] }, { sourceText: source, pictureKeys: new Set(), budget: { min: 1, max: 10 }, refusalsSoFar: 0 });
+  const unlabelled = labelled.slides[1];
+  check("a slide with no label takes its section's title", unlabelled?.kind === "bullets" && unlabelled.kicker === "Results", unlabelled);
+  const over = (n: number) => validateDeckPlan({ slides: Array.from({ length: n }, (_, i) => ({ kind: "section", number: String(i + 1).padStart(2, "0"), title: `Part ${i + 1}` })) }, { sourceText: source, pictureKeys: new Set(), budget: { min: 6, max: 10 }, refusalsSoFar: 0 });
+  check("a few slides over the budget are kept", !over(13).problems.some((p) => p.startsWith("Plan ")), over(13).problems);
+  check("the overrun allowance is 30%", planOverrun(10) === 3 && planOverrun(17) === 6);
+  check("a far longer plan goes back", over(14).problems.some((p) => p.startsWith("Plan 6 to 10")), over(14).problems);
   const few = validateDeckPlan({ slides: [sec] }, { sourceText: source, pictureKeys: new Set(), budget: { min: 6, max: 10 }, refusalsSoFar: 0 });
   check("too few slides are refused", few.problems.some((p) => p.includes("Plan 6 to 10")), few.problems);
   check("contents is built from three or more sections", contentsFrom([{ kind: "section", number: "01", title: "A" }, { kind: "section", number: "02", title: "B" }, { kind: "section", number: "03", title: "C" }])?.kind === "contents" && contentsFrom([{ kind: "section", number: "01", title: "A" }]) === null);
@@ -180,6 +195,14 @@ async function main() {
       fs.writeFileSync(file, buf);
       console.log(`wrote ${file} (${(buf.length / 1024).toFixed(0)} KB)`);
     }
+  }
+  if (outDir) {
+    // The long-title cover, for a look in PowerPoint.
+    const theme = deckTheme("ink_azure", "dark");
+    const buf = await buildDeckPptx({ slides: layoutDeck([longCover, ...DECK_FIXTURE.slice(1, 3)], theme, sizes), theme, media, title: "Long title", author: "EduCraft" });
+    const file = path.join(outDir, "fixture-long-title.pptx");
+    fs.writeFileSync(file, buf);
+    console.log(`wrote ${file}`);
   }
 
   console.log(`\ncheck:deck — ${passed} passed, ${failed} failed`);

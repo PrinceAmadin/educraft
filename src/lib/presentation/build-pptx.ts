@@ -178,8 +178,10 @@ function addChart(pptx: PptxGenJS, slide: PptxGenJS.Slide, box: Extract<Box, { t
     dataLabelColor: t.heading,
     dataLabelFontFace: "Calibri",
     dataLabelFontSize: 12,
-    dataLabelFormatCode: decimals ? "0.0" : "#,##0",
-    valAxisLabelFormatCode: "#,##0",
+    // The figures as the report gives them (2.94 stays 2.94).
+    dataLabelFormatCode: decimals ? "General" : "#,##0",
+    // Small scales (a 1-5 Likert mean) step in halves: a whole-number format would print "1 1 2 2".
+    valAxisLabelFormatCode: decimals || Math.max(...c.series.flatMap((s) => s.values)) < 10 ? "General" : "#,##0",
     objectName: "chart",
   };
   if (c.chartType === "pie") {

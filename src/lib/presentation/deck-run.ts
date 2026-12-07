@@ -433,16 +433,22 @@ export async function refreshDeckChecks(runId: string): Promise<StoredDeckChecks
   const budget = budgetFor(info, run);
   const items: DeckCheck[] = [];
   const total = built.slides.length;
-  const hi = budget.max + 3 + 4; // continuation slides are allowed a little room
-  items.push(total > hi ? chk("DK1", "Slide count", "WARN", `${total} slides, more than the ${budget.max + 3} planned for this range.`) : chk("DK1", "Slide count", "PASS", `${total} slides.`));
+  const planned = plan.slides.length;
+  items.push(
+    planned > budget.max
+      ? chk("DK1", "Slide count", "WARN", `${total} slides: ${planned} planned against the ${budget.min} to ${budget.max} the standard asks for (plus cover, contents and closing). Trim if the panel keeps the defence short.`)
+      : chk("DK1", "Slide count", "PASS", `${total} slides.`),
+  );
   items.push(plan.soft.length ? chk("DK2", "Every number from the report", "FAIL", `${plan.soft.length} slide(s) show a number the report does not state. Check each before release.`, plan.soft) : chk("DK2", "Every number from the report", "PASS", "Every number on the slides is in the report."));
   items.push(built.missingPictures.length ? chk("DK3", "The report's own pictures", "WARN", `${built.missingPictures.length} picture(s) could not be read and were left out.`, built.missingPictures) : chk("DK3", "The report's own pictures", "PASS", `${built.specs.filter((s) => s.kind === "figure").length} figure(s), all from the report.`));
   const fit = built.slides.flatMap((s) => [...outOfBounds(s).map((b) => `Slide ${s.index}: a ${b.type} leaves the margins`), ...textProblems(s).map((p) => `Slide ${s.index}: ${p}`)]);
   items.push(fit.length ? chk("DK4", "Nothing clipped, nothing below 15 pt", "FAIL", `${fit.length} place(s) to fix.`, fit) : chk("DK4", "Nothing clipped, nothing below 15 pt", "PASS", "Every box fits, body text 15 pt or larger."));
   const morph = await morphReport(built.buffer);
   items.push(morph.withMorph === morph.slides && morph.withTiming === 0 ? chk("DK5", "Morph on every slide, no animations", "PASS", `${morph.slides} slides.`) : chk("DK5", "Morph on every slide, no animations", "FAIL", `${morph.withMorph} of ${morph.slides} slides have Morph; ${morph.withTiming} carry animations.`));
-  const voice = scanChapterVoice(built.specs.flatMap((s) => slideText(s)).join("\n\n"));
-  items.push(voice.total ? chk("DK6", "The EduCraft voice", voice.majorCount ? "WARN" : "PASS", `${voice.total} phrase(s) to look at.`, voice.findings.slice(0, 10).map((f) => `${f.label}: "${f.quote}"`)) : chk("DK6", "The EduCraft voice", "PASS", "No stock phrasing found."));
+  // Slides are short by design, so the prose rule about one- and two-sentence paragraphs does not apply.
+  const voice = scanChapterVoice(built.specs.flatMap((s) => slideText(s)).join("\n\n")).findings.filter((f) => f.rule !== "thin");
+  const major = voice.filter((f) => f.severity === "MAJOR").length;
+  items.push(voice.length ? chk("DK6", "The EduCraft voice", major ? "WARN" : "PASS", `${voice.length} phrase(s) to look at.`, voice.slice(0, 10).map((f) => `${f.label}: "${f.quote}"`)) : chk("DK6", "The EduCraft voice", "PASS", "No stock phrasing found."));
   const stored: StoredDeckChecks = { at: new Date().toISOString(), slides: total, items };
   await db.presentationRun.update({ where: { id: runId }, data: { checks: stored as unknown as Prisma.InputJsonValue } });
   return stored;

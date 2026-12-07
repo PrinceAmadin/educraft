@@ -159,7 +159,10 @@ export const DECK_TEXT = {
       `LEVEL: ${p.level}${p.kind === "SEMINAR" ? " (seminar)" : p.kind === "IT" ? " (industrial training / SIWES report)" : ""}`,
       `THIS DEFENCE COVERS: ${p.range}`,
       "",
-      `Plan between ${p.budget.min} and ${p.budget.max} slides (the cover, a contents slide and the closing slide are added for you; do not include them).`,
+      `Plan between ${p.budget.min} and ${p.budget.max} slides IN ALL, section slides included (the cover, a contents slide and the closing slide are added for you; do not include them). Count them before you record the plan: a plan over ${p.budget.max} is refused.`,
+      `That is ${p.spine.length} section slides (one per part below) and between ${Math.max(1, p.budget.min - p.spine.length)} and ${Math.max(1, p.budget.max - p.spine.length)} other slides. Merge points rather than add slides.`,
+      `A kpi figure is shown large, so its value is at most ${SLIDE_LIMITS.statValueChars} characters ("63.5%", "3.84", "₦42,000"); put what it means, and any test statistic, in its label or in the note.`,
+      "Every chart, table and figure slide has a caption saying what it shows.",
       "Cover, in this order:",
       ...p.spine.map((s, i) => `${i + 1}. ${s}`),
       "Start each part of the spine with a section slide (kind 'section', number '01', '02', ...).",
@@ -201,7 +204,7 @@ export const DECK_PLAN_TOOL = {
             bullets: { ...STRS, description: "bullets: up to 5 points, each under 28 words." },
             aim: { ...STR, description: "objectives: the aim as the report states it." },
             items: { ...STRS, description: "objectives: the objectives as the report states them; contents: the parts of the talk." },
-            stats: { type: "array", items: { type: "object", properties: { value: STR, label: STR }, required: ["value", "label"] }, description: "kpi: 2 to 4 headline figures from the report." },
+            stats: { type: "array", items: { type: "object", properties: { value: { ...STR, description: `The figure alone, at most ${SLIDE_LIMITS.statValueChars} characters.` }, label: STR }, required: ["value", "label"] }, description: "kpi: 2 to 4 headline figures from the report." },
             note: { ...STR, description: "kpi: one line under the figures." },
             chartType: { type: "string", enum: [...CHART_TYPES] },
             categories: STRS,
@@ -233,13 +236,16 @@ const strs = (v: unknown): string[] => (Array.isArray(v) ? v.map(str).filter(Boo
 const num = (v: unknown): number => (typeof v === "number" ? v : typeof v === "string" ? Number(v.replace(/[,%\s]/g, "")) : NaN);
 const voice = (s: string): string => fixMechanicalVoice(s).text;
 
+const MISSING_KICKER = "__no_label__";
+
 /** One raw slide from the tool → a SlideSpec, or why it cannot be one. */
 export function toSlideSpec(raw: unknown): SlideSpec | string {
   if (!raw || typeof raw !== "object") return "a slide that is not an object";
   const r = raw as Record<string, unknown>;
   const kind = str(r.kind) as SlideKind;
   if (!(SLIDE_KINDS as readonly string[]).includes(kind)) return `an unknown slide kind "${str(r.kind)}"`;
-  const kicker = voice(str(r.kicker)) || "Presentation";
+  // A missing label is filled from the section the slide sits in (validateDeckPlan).
+  const kicker = voice(str(r.kicker)) || MISSING_KICKER;
   const title = voice(str(r.title));
   const notes = str(r.notes) ? voice(str(r.notes)) : undefined;
   const side = (v: unknown) => {
@@ -309,6 +315,11 @@ function shownNumbers(s: SlideSpec): string {
  * never states. Numbers are blocking on the first two tries and soft after,
  * so one stubborn rounding cannot fail a whole deck (the checks still flag it).
  */
+/** How far past the slide budget a plan may run before it is sent back (a full report's defence often needs a few more). */
+export function planOverrun(max: number): number {
+  return Math.ceil(max * 0.3);
+}
+
 export function validateDeckPlan(
   raw: unknown,
   ctx: { sourceText: string; pictureKeys: ReadonlySet<string>; budget: { min: number; max: number }; refusalsSoFar: number },
@@ -323,8 +334,15 @@ export function validateDeckPlan(
     if (typeof s === "string") problems.push(`Slide ${i + 1} is ${s}.`);
     else slides.push(s);
   });
+  // A slide without its own label takes the title of the section it sits in.
+  let part = "Overview";
+  for (const s of slides) {
+    if (s.kind === "section") part = s.title.slice(0, SLIDE_LIMITS.kickerChars);
+    else if ("kicker" in s && s.kicker === MISSING_KICKER) (s as { kicker: string }).kicker = part;
+  }
   slides.forEach((s, i) => problems.push(...slideShapeProblems(s, i + 1)));
-  if (slides.length < ctx.budget.min || slides.length > ctx.budget.max) problems.push(`Plan ${ctx.budget.min} to ${ctx.budget.max} slides; this plan has ${slides.length}.`);
+  // A plan a few slides over the standard is kept (the Slide count check warns); a far longer one goes back.
+  if (slides.length < ctx.budget.min || slides.length > ctx.budget.max + planOverrun(ctx.budget.max)) problems.push(`Plan ${ctx.budget.min} to ${ctx.budget.max} slides; this plan has ${slides.length}.`);
   slides.forEach((s, i) => {
     if (s.kind === "figure" && !ctx.pictureKeys.has(s.imageKey)) problems.push(`Slide ${i + 1} asks for picture "${s.imageKey}", which is not one of the report's pictures.`);
   });

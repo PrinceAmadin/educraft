@@ -157,7 +157,9 @@ export function textHeight(
   font: FontFace,
   opts: { bold?: boolean; upper?: boolean; lineSpacing?: number; paraSpaceAfter?: number; bulletIndent?: number } = {},
 ): number {
-  const ls = opts.lineSpacing ?? 1.15;
+  // Arial's own line is about 1.17x its size, so a title set at 100% spacing still takes that much
+  // (measured in PowerPoint: a long cover title overflowed when 1.0 was assumed).
+  const ls = Math.max(opts.lineSpacing ?? 1.15, font === "Arial" ? 1.17 : 0);
   const gap = opts.paraSpaceAfter ?? 0;
   let pts = 0;
   paras.forEach((p, i) => {
@@ -505,8 +507,12 @@ function heroBoxes(t: ThemeTokens, label: string | undefined, title: string, lin
   ];
   if (label) out.push(text(t, { x: 1.55, y: 1.75, w: 9, h: 0.4, paras: [{ text: label }], font: "Arial", size: 14, bold: true, color: t.accent, upper: true, charSpacing: 2, valign: "middle" }));
   const tParas: Para[] = [{ text: title }];
-  const tSize = fitSize(tParas, 9.8, 2.6, "Arial", big ? 80 : 54, big ? 54 : 30, { bold: true, upper: true, lineSpacing: 1.0 }) ?? 30;
-  out.push(text(t, { x: 0.8, y: 2.3, w: 9.8, h: 2.6, paras: tParas, font: "Arial", size: tSize, bold: true, color: t.heading, upper: true, valign: "middle", lineSpacing: 1.0, name: "!!slideTitle" }));
+  // A report title is often 15 to 25 words: past 60 characters it is set as written, not in capitals
+  // (capitals are about a fifth wider), and it may come down to 22 pt. Measured against 90% of the
+  // box, because PowerPoint breaks lines at whole words a little earlier than the estimate.
+  const upper = title.length <= 60;
+  const tSize = fitSize(tParas, 9.8, 2.6 * 0.9, "Arial", big ? 80 : 54, upper ? (big ? 54 : 30) : 22, { bold: true, upper, lineSpacing: 1.0 }) ?? 22;
+  out.push(text(t, { x: 0.8, y: 2.3, w: 9.8, h: 2.6, paras: tParas, font: "Arial", size: tSize, bold: true, color: t.heading, upper, valign: "middle", lineSpacing: 1.0, name: "!!slideTitle" }));
   if (lines.length) {
     out.push({ type: "rect", x: 0.8, y: 5.15, w: 4, h: 0.02, fill: t.line });
     const paras = lines.map((l) => ({ text: l }));
