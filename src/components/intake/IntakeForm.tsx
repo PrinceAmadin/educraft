@@ -45,6 +45,7 @@ import { composeFullName } from "@/lib/call-name";
 import { INTAKE_ACCOUNT_TEXT, INTAKE_PASSWORD_MIN } from "@/lib/intake-account";
 import { TOPIC_TEXT } from "@/lib/topics/rules";
 import { INSTALMENT_TEXT, dueOf, legsForPlan, planAmounts } from "@/lib/finance/instalment-rules";
+import { clearDraft, draftValues, readDraft, useDraftAutosave } from "@/hooks/useFormDraft";
 
 export interface ServiceProp {
   variants?: ServiceVariantProp[];
@@ -339,6 +340,61 @@ export function IntakeForm({
   });
 
   const { trigger, handleSubmit, watch, getValues, setError, setFocus } = form;
+
+  // What the client typed is kept in this browser (founder, 8 Dec 2026): a
+  // reload, a phone that drops the tab, or a client who leaves and comes back
+  // finds the form as they left it. Not for pro bono links or cart lines (the
+  // cart keeps its own), and never the password.
+  const draftKey = proBono || cart ? null : `intake:${service.serviceCode}`;
+  const [draftChecked, setDraftChecked] = React.useState(!draftKey);
+  const [restored, setRestored] = React.useState<null | "kept" | "password">(null);
+  React.useEffect(() => {
+    if (!draftKey) return;
+    const d = readDraft<IntakeSubmitInput>(draftKey);
+    if (d && Object.keys(d.values).length > 0) {
+      // What the link itself says wins over what was kept.
+      const fromLink: Partial<IntakeSubmitInput> = {
+        template,
+        serviceCode: service.serviceCode,
+        ...(initialChapters.length ? { chapters: initialChapters } : {}),
+        ...(initialVariantId ? { serviceVariantId: initialVariantId } : {}),
+        ...(initialPapers !== 1 ? { papers: initialPapers } : {}),
+        ...(initialTopicIntended ? { topicIntendedService: initialTopicIntended } : {}),
+        ...(initialReferralCode ? { referralCode: initialReferralCode } : {}),
+        ...(plan ? { planToken: plan.token, ...(plan.clientEmail ? { email: plan.clientEmail } : {}) } : {}),
+      };
+      form.reset({ ...defaults, ...d.values, ...fromLink } as IntakeSubmitInput);
+      // A password is never kept: go back to the details step to type it again.
+      const detailsAt = steps.findIndex((s) => (STEP_FIELDS[template][s.id] ?? []).includes("email"));
+      const at = d.needsPassword && detailsAt >= 0 ? Math.min(d.step, detailsAt) : d.step;
+      setStep(Math.max(0, Math.min(at, steps.length - 1)));
+      setRestored(d.needsPassword ? "password" : "kept");
+    }
+    setDraftChecked(true);
+    // Once, on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const allValues = watch();
+  const typedSomething = form.formState.isDirty || step > 0 || restored !== null;
+  useDraftAutosave<IntakeSubmitInput>(
+    draftChecked && typedSomething ? draftKey : null,
+    () => ({
+      step,
+      values: draftValues(getValues() as unknown as Record<string, unknown>) as Partial<IntakeSubmitInput>,
+      needsPassword: account.kind === "new" || account.kind === "returning",
+    }),
+    [JSON.stringify(allValues), step, account.kind]
+  );
+  function startOver() {
+    if (draftKey) clearDraft(draftKey);
+    form.reset(defaults);
+    setAccount({ kind: "unknown" });
+    setRestored(null);
+    setSubmitError(null);
+    setStep(0);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
   const stepId = steps[step].id;
   // A cart line ends on its last step, which hands the answers to the order.
   const isReview = stepId === "review" || (Boolean(cart) && step === steps.length - 1);
@@ -578,6 +634,19 @@ export function IntakeForm({
     <UploadBusyContext.Provider value={setUploading}>
     <FormProvider {...form}>
       <form onSubmit={handleSubmit(onSubmit, onInvalid)} noValidate className="space-y-9">
+        {restored ? (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl bg-zone px-4 py-3 text-sm">
+            <p className="text-foreground">
+              {restored === "password"
+                ? "We kept what you typed. Type your password again to carry on."
+                : "We kept what you typed, so you can carry on where you stopped."}
+            </p>
+            <button type="button" onClick={startOver} className="font-medium text-primary hover:underline">
+              Start over
+            </button>
+          </div>
+        ) : null}
+
         <FormProgress steps={steps} current={step} />
 
         {step === 0 && chapterService ? (

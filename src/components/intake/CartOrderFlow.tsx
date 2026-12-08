@@ -12,6 +12,7 @@ import { expressQuote, parseSchedule } from "@/lib/express";
 import type { IntakeTemplate } from "@/lib/intake-templates";
 import type { IntakeSubmitInput } from "@/lib/validations/intake";
 import { formatNaira } from "@/lib/utils";
+import { clearDraft, draftValues, readDraft, useDraftAutosave } from "@/hooks/useFormDraft";
 
 type UniversityOption = { id: string; name: string; abbreviation: string };
 
@@ -47,6 +48,64 @@ export function CartOrderFlow({
   const [codeTyped, setCodeTyped] = React.useState("");
   const [couponBusy, setCouponBusy] = React.useState(false);
   const [couponProblem, setCouponProblem] = React.useState<string | null>(null);
+
+  // The order is kept in this browser as it is filled (founder, 8 Dec 2026):
+  // the services answered so far and where the client was. Never the password.
+  const draftKey = React.useMemo(
+    () =>
+      "cart:" +
+      units
+        .map((u) => [u.serviceCode, u.variantId ?? "", normalizeChapters(u.chapters).join("."), u.papers ?? "", u.afterIndex ?? ""].join("~"))
+        .join("|"),
+    [units]
+  );
+  const [draftChecked, setDraftChecked] = React.useState(false);
+  const [restored, setRestored] = React.useState<null | "kept" | "password">(null);
+  React.useEffect(() => {
+    const d = readDraft<{ answers: (IntakeSubmitInput | null)[] }>(draftKey);
+    const kept = d?.values.answers;
+    if (d && Array.isArray(kept) && kept.some(Boolean)) {
+      setAnswers(kept.slice(0, units.length).map((a) => a ?? undefined));
+      // The first service's password is not kept: it is typed again there.
+      setAt(d.needsPassword ? 0 : Math.max(0, Math.min(d.step, units.length)));
+      setRestored(d.needsPassword ? "password" : "kept");
+    }
+    setDraftChecked(true);
+    // Once, on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useDraftAutosave<{ answers: (IntakeSubmitInput | null)[] }>(
+    draftChecked && answers.some(Boolean) ? draftKey : null,
+    () => ({
+      step: at,
+      values: {
+        answers: answers.map((a) =>
+          a ? (draftValues(a as unknown as Record<string, unknown>) as unknown as IntakeSubmitInput) : null
+        ),
+      },
+      needsPassword: Boolean(answers[0]?.password),
+    }),
+    [answers, at]
+  );
+  function startOver() {
+    clearDraft(draftKey);
+    setAnswers([]);
+    setRestored(null);
+    setCoupon(null);
+    go(0);
+  }
+  const keptNote = restored ? (
+    <div role="status" className="mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl bg-zone px-4 py-3 text-sm">
+      <p className="text-foreground">
+        {restored === "password"
+          ? "We kept your order. Type your password again on the first service to carry on."
+          : "We kept your order, so you can carry on where you stopped."}
+      </p>
+      <button type="button" onClick={startOver} className="font-medium text-primary hover:underline">
+        Start over
+      </button>
+    </div>
+  ) : null;
 
   const reviewing = at >= units.length;
   const shared = React.useMemo(() => {
@@ -182,6 +241,7 @@ export function CartOrderFlow({
     const parent = u.afterIndex != null ? units[u.afterIndex] : null;
     return (
       <div>
+        {keptNote}
         <p className="meta-label">
           Service {at + 1} of {units.length}
         </p>
@@ -229,6 +289,7 @@ export function CartOrderFlow({
 
   return (
     <div className="space-y-8">
+      {keptNote}
       <div>
         <p className="meta-label">Review</p>
         <h2 className="mt-1 text-xl font-semibold tracking-tight text-foreground">Check everything, then pay once</h2>

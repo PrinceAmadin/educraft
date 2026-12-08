@@ -5,6 +5,7 @@ import { LuCircleCheck } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import { PayWithPaystackButton } from "@/components/track/PayWithPaystackButton";
 import { IntakeFinalizing } from "@/components/intake/IntakeFinalizing";
+import { ClearFormDrafts } from "@/components/intake/ClearFormDrafts";
 import { db } from "@/lib/db";
 import { getCompanyBankDetails } from "@/lib/settings";
 import { getHqContact } from "@/lib/services/hq-contact";
@@ -76,6 +77,7 @@ export default async function IntakeSuccessPage({
 
   return (
     <div className="mx-auto flex max-w-lg flex-col items-center px-4 py-16 text-center sm:py-20">
+      {project ? <ClearFormDrafts /> : null}
       <span className="rounded-full bg-success/12 p-3 text-success">
         <LuCircleCheck className="size-8" aria-hidden />
       </span>
