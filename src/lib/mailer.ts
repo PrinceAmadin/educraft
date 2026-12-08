@@ -23,6 +23,17 @@ export function mailerConfigured(): boolean {
 
 let transporter: Transporter | null = null;
 
+/** Connects and signs in to Gmail's SMTP server without sending anything (host diagnostics). */
+export async function verifyMailer(): Promise<{ ok: boolean; ms: number; error?: string }> {
+  const started = Date.now();
+  try {
+    await getTransporter().verify();
+    return { ok: true, ms: Date.now() - started };
+  } catch (err) {
+    return { ok: false, ms: Date.now() - started, error: err instanceof Error ? err.message.slice(0, 200) : "failed" };
+  }
+}
+
 function getTransporter(): Transporter {
   if (!transporter) {
     const { user, pass } = credentials();
