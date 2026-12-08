@@ -49,6 +49,7 @@ export function CouponField({
           serviceCode,
           serviceVariantId: v.serviceVariantId || null,
           chapters: v.chapters ?? undefined,
+          papers: v.papers ?? undefined,
           isExpressDelivery: Boolean(v.isExpressDelivery),
           referralCode: v.referralCode || null,
           email: v.email || null,

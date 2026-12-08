@@ -9,6 +9,7 @@ const cartSchema = z.object({
     .array(z.object({ data: intakeSubmitSchema, afterIndex: z.number().int().min(0).nullable() }))
     .min(2)
     .max(MAX_CART_UNITS),
+  couponCode: z.string().trim().max(32).nullish(),
 });
 
 /**
@@ -27,7 +28,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Please check the form", details: parsed.error.flatten() }, { status: 400 });
   }
   try {
-    const result = await initializeCartPayment(parsed.data.items);
+    const result = await initializeCartPayment(parsed.data.items, parsed.data.couponCode);
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
     if (error instanceof PaystackPaymentError) {

@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { LuCircleAlert, LuLoaderCircle, LuPencil } from "react-icons/lu";
+import { LuCheck, LuCircleAlert, LuLoaderCircle, LuPencil, LuTicket } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { CART_SHARED_FIELDS, IntakeForm, type ServiceProp } from "@/components/intake/IntakeForm";
 import { unitLabel, type CartUnit } from "@/lib/cart";
 import { intakeBasePrice, normalizeChapters } from "@/lib/chapter-pricing";
@@ -37,6 +38,11 @@ export function CartOrderFlow({
   const [agree, setAgree] = React.useState(false);
   const [paying, setPaying] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  // One code for the whole order, on the line where it saves the most (the server picks and prices it).
+  const [coupon, setCoupon] = React.useState<{ code: string; discountAmount: number; message: string; lineIndex: number } | null>(null);
+  const [codeTyped, setCodeTyped] = React.useState("");
+  const [couponBusy, setCouponBusy] = React.useState(false);
+  const [couponProblem, setCouponProblem] = React.useState<string | null>(null);
 
   const reviewing = at >= units.length;
   const shared = React.useMemo(() => {
@@ -49,6 +55,8 @@ export function CartOrderFlow({
 
   function go(i: number) {
     setError(null);
+    // Changing a line can change what the code is worth: it is applied again on the review.
+    if (i < units.length) setCoupon(null);
     setAt(i);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -70,7 +78,46 @@ export function CartOrderFlow({
       expressSurcharge: s.expressDeliverySurcharge ?? 0,
       isExpressDelivery: Boolean(a?.isExpressDelivery),
       downpaymentPercentage: s.downpaymentPercentage,
+      discountAmount: coupon?.lineIndex === i ? coupon.discountAmount : 0,
     });
+  }
+
+  async function applyCoupon() {
+    const typed = codeTyped.trim();
+    if (!typed) return;
+    setCouponBusy(true);
+    setCouponProblem(null);
+    try {
+      const first = answers[0];
+      const res = await fetch("/api/intake/cart-coupon", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: typed,
+          items: units.map((u, i) => ({
+            serviceCode: u.serviceCode,
+            serviceVariantId: answers[i]?.serviceVariantId || u.variantId || null,
+            chapters: answers[i]?.chapters ?? u.chapters,
+            papers: answers[i]?.papers ?? u.papers,
+            isExpressDelivery: Boolean(answers[i]?.isExpressDelivery),
+            startsNow: u.afterIndex == null,
+          })),
+          referralCode: first?.referralCode || null,
+          email: first?.email || null,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        setCoupon(null);
+        setCouponProblem(data.reason || "We couldn't apply that code.");
+        return;
+      }
+      setCoupon({ code: data.code, discountAmount: data.discountAmount, message: data.message, lineIndex: data.lineIndex });
+    } catch {
+      setCouponProblem("We couldn't reach EduCraft just then. Try again.");
+    } finally {
+      setCouponBusy(false);
+    }
   }
 
   async function pay() {
@@ -91,9 +138,10 @@ export function CartOrderFlow({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           items: units.map((u, i) => ({
-            data: { ...answers[i], ...shared, agreeTerms: true },
+            data: { ...answers[i], ...shared, agreeTerms: true, couponCode: "" },
             afterIndex: u.afterIndex,
           })),
+          couponCode: coupon?.code ?? null,
         }),
       });
       const body = (await res.json().catch(() => null)) as { authorizationUrl?: string; error?: string } | null;
@@ -150,7 +198,8 @@ export function CartOrderFlow({
   }
 
   const prices = units.map((_, i) => priced(i));
-  const total = prices.reduce((n, p) => n + p.total, 0);
+  // What the client owes: the list price less any code (`payable`).
+  const total = prices.reduce((n, p) => n + p.payable, 0);
   const dueNow = units.reduce((n, u, i) => n + (u.afterIndex == null ? prices[i].downpaymentAmount : 0), 0);
   const dueLater = units.reduce((n, u, i) => n + (u.afterIndex != null ? prices[i].downpaymentAmount : 0), 0);
   const pcts = [...new Set(units.map((u) => services[u.serviceCode].downpaymentPercentage))];
@@ -172,6 +221,11 @@ export function CartOrderFlow({
                 <p className="text-[15px] font-medium text-foreground">{unitLabel(u)}</p>
                 {a?.projectTitle ? <p className="truncate text-[13px] text-muted-foreground">{a.projectTitle}</p> : null}
                 {a?.isExpressDelivery ? <p className="text-[13px] text-muted-foreground">Express delivery</p> : null}
+                {coupon?.lineIndex === i && coupon.discountAmount > 0 ? (
+                  <p className="text-[13px] text-success">
+                    Code {coupon.code}: {formatNaira(coupon.discountAmount)} off
+                  </p>
+                ) : null}
                 {parent ? (
                   <p className="text-[13px] text-muted-foreground">
                     Starts after your {parent.serviceName.toLowerCase()} is approved. Paid then.
@@ -187,7 +241,7 @@ export function CartOrderFlow({
                 </button>
               </div>
               <div className="shrink-0 text-right">
-                <p className="font-mono text-sm font-medium tabular-nums text-foreground">{formatNaira(prices[i].total)}</p>
+                <p className="font-mono text-sm font-medium tabular-nums text-foreground">{formatNaira(prices[i].payable)}</p>
                 <p className="font-mono text-xs tabular-nums text-muted-foreground">
                   {formatNaira(prices[i].downpaymentAmount)} {parent ? "later" : "now"}
                 </p>
@@ -196,6 +250,60 @@ export function CartOrderFlow({
           );
         })}
       </ul>
+
+      <div>
+        {coupon ? (
+          <div className="flex items-start justify-between gap-3 text-sm">
+            <p className="flex items-start gap-2 text-foreground">
+              <LuCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+              <span>
+                <span className="font-mono font-medium">{coupon.code}</span> · {coupon.message}
+              </span>
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setCoupon(null);
+                setCodeTyped("");
+              }}
+              className="min-h-11 shrink-0 text-sm font-medium text-muted-foreground hover:text-foreground"
+            >
+              Remove
+            </button>
+          </div>
+        ) : (
+          <div>
+            <label htmlFor="cart-coupon" className="meta-label">
+              Have a code?
+            </label>
+            <div className="mt-1.5 flex gap-2">
+              <div className="relative flex-1">
+                <LuTicket className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-subtle" aria-hidden />
+                <Input
+                  id="cart-coupon"
+                  value={codeTyped}
+                  onChange={(e) => setCodeTyped(e.target.value.toUpperCase())}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void applyCoupon();
+                    }
+                  }}
+                  autoComplete="off"
+                  className="pl-10 font-mono uppercase"
+                  maxLength={32}
+                />
+              </div>
+              <Button type="button" variant="secondary" onClick={applyCoupon} disabled={couponBusy || !codeTyped.trim()}>
+                {couponBusy ? <LuLoaderCircle className="size-4 animate-spin" aria-hidden /> : null}
+                Apply
+              </Button>
+            </div>
+            {couponProblem ? <p className="mt-1.5 text-[13px] text-danger">{couponProblem}</p> : null}
+            <p className="mt-1.5 text-xs text-muted-foreground">One code per order. It goes on the service where it saves you the most.</p>
+          </div>
+        )}
+      </div>
 
       <dl className="space-y-2 rounded-2xl bg-zone p-4 text-sm">
         <div className="flex justify-between gap-4">

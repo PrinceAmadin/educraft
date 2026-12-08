@@ -12,7 +12,10 @@
  *                        a report in the same order) are created unpaid and
  *                        linked to that report.
  *
- * Coupons and instalment plan links are single-service only: a cart refuses them.
+ * Instalment plan links are single-service only: a cart refuses them. A coupon
+ * (8 Dec 2026) is ONE code for the whole cart, used ONCE: it goes on the line
+ * that starts now where it saves the most (`pickCartCoupon`), so a one-use code
+ * stays one use and the commission maths run on one project as they always have.
  */
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -25,6 +28,7 @@ import { callbackBaseUrl, initializeTransaction, PaystackError, type PaystackTra
 import { IntakeAccountError, passwordHashForNewLogin } from "@/lib/services/intake-account";
 import { IntakeError, submitIntake } from "@/lib/services/intake";
 import { notifyOperations } from "@/lib/services/notifications";
+import { CouponError, prospectiveLegs, resolveCouponForOrder } from "@/lib/services/finance/coupons";
 import { alertPaidIntakeFailed } from "@/lib/services/team-alerts";
 import {
   PaystackPaymentError,
@@ -47,9 +51,72 @@ export interface CartItemInput {
 interface StoredCartItem {
   payload: Partial<IntakeSubmitInput>;
   afterIndex: number | null;
+  /** The cart's coupon, priced before payment, on the one line it went to. */
+  coupon?: { couponId: string | null; discountAmount: number; broughtByCouponId: string | null };
 }
 
-export async function initializeCartPayment(items: CartItemInput[]): Promise<InitializePaystackPaymentResult> {
+/** What the coupon needs to know about one line. */
+export interface CartPricedLine {
+  serviceCode: string;
+  serviceName: string;
+  startsNow: boolean;
+  priceInputs: Parameters<typeof computePrice>[0];
+}
+
+export interface CartCouponPick {
+  index: number;
+  code: string;
+  message: string;
+  couponId: string | null;
+  discountAmount: number;
+  broughtByCouponId: string | null;
+}
+
+/**
+ * The line a cart's coupon goes on: of the lines that start now, the one where
+ * it saves the most (a tag-only code, saving nothing, goes on the first it is
+ * valid for). Refused everywhere = the first line's refusal, in plain words.
+ */
+export async function pickCartCoupon(input: {
+  code: string;
+  lines: CartPricedLine[];
+  referralCode: string | null;
+  email: string | null;
+}): Promise<CartCouponPick> {
+  const email = input.email?.trim() || "";
+  const returning = email
+    ? await db.client.findFirst({ where: { email: { equals: email, mode: "insensitive" } }, orderBy: { createdAt: "asc" }, select: { id: true } })
+    : null;
+  let best: CartCouponPick | null = null;
+  let firstRefusal: string | null = null;
+  for (const [index, line] of input.lines.entries()) {
+    if (!line.startsNow) continue;
+    const listPrice = computePrice(line.priceInputs).total;
+    try {
+      const r = await resolveCouponForOrder({
+        code: input.code,
+        serviceCode: line.serviceCode,
+        serviceLabel: line.serviceName,
+        legs: await prospectiveLegs({ listPrice, referralCode: input.referralCode }),
+        clientId: returning?.id ?? null,
+        audience: "client",
+      });
+      if (!best || r.discountAmount > best.discountAmount) {
+        best = { index, code: r.code, message: r.message, couponId: r.couponId, discountAmount: r.discountAmount, broughtByCouponId: r.broughtByCouponId };
+      }
+    } catch (error) {
+      if (!(error instanceof CouponError)) throw error;
+      firstRefusal ??= error.message;
+    }
+  }
+  if (!best) throw new CouponError(firstRefusal ?? "That code doesn't apply to this order.", 400);
+  return best;
+}
+
+export async function initializeCartPayment(
+  items: CartItemInput[],
+  couponCode?: string | null
+): Promise<InitializePaystackPaymentResult> {
   if (items.length < 2) throw new PaystackPaymentError("A cart needs at least two projects");
   if (items.length > MAX_CART_UNITS) throw new PaystackPaymentError(`One order can hold up to ${MAX_CART_UNITS} projects`);
 
@@ -104,8 +171,8 @@ export async function initializeCartPayment(items: CartItemInput[]): Promise<Ini
   const problem = cartProblem(lines, rows as CartService[]);
   if (problem) throw new PaystackPaymentError(problem);
 
-  let dueNow = 0;
   const stored: StoredCartItem[] = [];
+  const priced: CartPricedLine[] = [];
   for (const it of items) {
     const input = it.data;
     const service = byCode.get(input.serviceCode)!;
@@ -120,27 +187,50 @@ export async function initializeCartPayment(items: CartItemInput[]): Promise<Ini
       if (!variant) throw new PaystackPaymentError(`An option you chose for ${service.serviceName} is no longer available`);
       variantAddon = variant.priceAddon;
     }
-    const price = computePrice({
-      basePrice: intakeBasePrice({
-        serviceCode: input.serviceCode,
-        basePrice: service.basePrice,
-        variantAddon,
-        chapters: normalizeChapters(input.chapters),
-        papers: input.papers,
-      }),
+    const basePrice = intakeBasePrice({
+      serviceCode: input.serviceCode,
+      basePrice: service.basePrice,
+      variantAddon,
+      chapters: normalizeChapters(input.chapters),
+      papers: input.papers,
+    });
+    const priceInputs = {
+      basePrice,
       expressSurcharge: service.expressDeliverySurcharge ?? 0,
       isExpressDelivery: input.isExpressDelivery,
       downpaymentPercentage: service.downpaymentPercentage,
-    });
-    if (!(price.downpaymentAmount > 0)) {
+    };
+    if (!(computePrice(priceInputs).downpaymentAmount > 0)) {
       throw new PaystackPaymentError(`${service.serviceName} doesn't have a fixed price yet. Order it on its own.`);
     }
-    if (it.afterIndex == null) dueNow += price.downpaymentAmount;
+    priced.push({ serviceCode: input.serviceCode, serviceName: service.serviceName, startsNow: it.afterIndex == null, priceInputs });
     const payload: Partial<IntakeSubmitInput> = { ...input, couponCode: "", planToken: "" };
     delete payload.password;
     delete payload.passwordConfirm;
     stored.push({ payload, afterIndex: it.afterIndex });
   }
+
+  // One code for the whole cart, priced now and never resolved again: the
+  // webhook builds that line at exactly the figure Paystack charged.
+  if (couponCode?.trim()) {
+    try {
+      const pick = await pickCartCoupon({
+        code: couponCode,
+        lines: priced,
+        referralCode: items[0].data.referralCode || null,
+        email: items[0].data.email || null,
+      });
+      stored[pick.index].coupon = { couponId: pick.discountAmount > 0 ? pick.couponId : null, discountAmount: pick.discountAmount, broughtByCouponId: pick.broughtByCouponId };
+      stored[pick.index].payload.couponCode = pick.code;
+    } catch (error) {
+      if (error instanceof CouponError) throw new PaystackPaymentError(error.message);
+      throw error;
+    }
+  }
+  const dueNow = priced.reduce(
+    (n, line, i) => n + (line.startsNow ? computePrice({ ...line.priceInputs, discountAmount: stored[i].coupon?.discountAmount ?? 0 }).downpaymentAmount : 0),
+    0
+  );
   if (!(dueNow > 0)) throw new PaystackPaymentError("Nothing in this order starts now");
 
   // Lines that wait come after the report they wait for, so the webhook always
@@ -213,7 +303,7 @@ export async function processCartIntake(
       created = await submitIntake(it.payload as IntakeSubmitInput, {
         // The login is made once, by the first line; the rest join it by email.
         passwordHash: i === 0 ? pending.passwordHash ?? null : null,
-        lockedCoupon: { couponId: null, discountAmount: 0, broughtByCouponId: null },
+        lockedCoupon: it.coupon ?? { couponId: null, discountAmount: 0, broughtByCouponId: null },
         lockedPlan: { offerId: null, shares: null },
         orderGroupId,
         waitsForParentId: parentId,
