@@ -1,5 +1,6 @@
 import { BackToServices } from "@/components/intake/BackToServices";
 import type { Metadata } from "next";
+import { isTopicUpgradeService } from "@/lib/topics/rules";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
@@ -30,7 +31,7 @@ export default async function IntakeServicePage({
   searchParams,
 }: {
   params: { serviceCode: string };
-  searchParams: { ref?: string; chapters?: string; papers?: string; option?: string; plan?: string };
+  searchParams: { ref?: string; chapters?: string; papers?: string; option?: string; plan?: string; intended?: string };
 }) {
   const [service, hq] = await Promise.all([getServiceByCode(params.serviceCode), getHqContact()]);
   if (!service) notFound();
@@ -136,6 +137,7 @@ export default async function IntakeServicePage({
           initialPapers={initialPapers}
           initialVariantId={initialVariantId}
           topicUpgradeOptions={template === "academic_topic" ? await listTopicUpgradeOptions() : []}
+          initialTopicIntended={template === "academic_topic" && isTopicUpgradeService(searchParams.intended) ? searchParams.intended : ""}
         />
       ) : (
         <div className="rounded-2xl bg-zone p-6 text-sm">

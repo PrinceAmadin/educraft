@@ -150,8 +150,7 @@ check("catalogue: the master's dissertation is the founder's flat 120,000", mast
 check("catalogue: it offers data analysis as one option, not a band of three", masters?.variants?.length === 1 && /data analysis/i.test(masters?.variants?.[0]?.name ?? ""), masters?.variants);
 check("catalogue: its option is priced", (masters?.variants?.[0]?.priceAddon ?? 0) > 0, masters?.variants?.[0]?.priceAddon);
 const phd = SERVICE_CATALOGUE.find((s) => s.serviceCode === "PHD-THESIS");
-check("catalogue: the PhD is quote-only, so it carries no list price", phd?.basePrice === 0 && phd?.pricingModel === "VARIABLE", { price: phd?.basePrice, model: phd?.pricingModel });
-check("catalogue: the PhD has no data-analysis option to self-serve", !phd?.variants?.length);
+check("catalogue: the PhD has a definite price (founder, 8 Dec 2026): 200,000, 260,000 with data analysis", phd?.basePrice === 200000 && phd?.pricingModel === "FIXED" && phd?.variants?.some((v) => v.name === "With Data Analysis" && v.priceAddon === 60000) === true, { price: phd?.basePrice, model: phd?.pricingModel, variants: phd?.variants });
 
 // ─── The length target the planner writes to ─────────────────────────────────
 

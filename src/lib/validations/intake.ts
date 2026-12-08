@@ -1,3 +1,4 @@
+import { ENT_FUNDING_SOURCES, ENT_TEXT } from "@/lib/ent-intake";
 import { z } from "zod";
 import { CHAPTER_LIMIT_MESSAGE, MAX_REPORT_CHAPTERS } from "@/lib/deliverables";
 import { MAX_PAPERS } from "@/lib/publication-pricing";
@@ -99,6 +100,7 @@ export const INTAKE_TEMPLATES = [
   "academic_it",
   "academic_publication",
   "academic_topic",
+  "academic_ent",
   "career_cv",
   "design_presentation",
   "editing",
@@ -117,6 +119,7 @@ export const DEPARTMENT_TEMPLATES: readonly (typeof INTAKE_TEMPLATES)[number][] 
   "academic_it",
   "academic_publication",
   "academic_topic",
+  "academic_ent",
 ];
 
 /**
@@ -187,6 +190,18 @@ export const intakeSubmitSchema = z
     courseCode: text,
     wordCount: optionalPositiveInt(200_000),
     lecturerInstructions: longText,
+
+    // ENT business proposal / feasibility report (8 Dec 2026; keys in ent-intake.ts)
+    entHasIdea: z.enum(["yes", "no"]).optional().or(z.literal("")),
+    entCoverWording: z.enum(["PROPOSAL", "FEASIBILITY", ""]).optional(),
+    businessName: text,
+    businessIdea: longText,
+    businessOffer: longText,
+    businessCity: text,
+    entCapital: optionalPositiveInt(100_000_000_000),
+    entFundingSources: z.array(z.enum(ENT_FUNDING_SOURCES)).max(ENT_FUNDING_SOURCES.length).optional(),
+    entPartners: longText,
+    entPrices: longText,
 
     // IT report
     companyName: text,
@@ -291,6 +306,15 @@ export const intakeSubmitSchema = z
       require("topicIntendedService", isTopicUpgradeService(v.topicIntendedService), "Choose the project you plan to order");
     }
 
+    if (v.template === "academic_ent") {
+      require("entHasIdea", v.entHasIdea === "yes", ENT_TEXT.noIdeaRefusal);
+      require("entCoverWording", Boolean(v.entCoverWording), "Choose the wording on your cover");
+      require("businessName", Boolean(v.businessName && v.businessName.length >= 2), "Give the business a name");
+      require("businessIdea", Boolean(v.businessIdea && v.businessIdea.length >= 20), "Describe the business in a few sentences");
+      require("businessOffer", Boolean(v.businessOffer && v.businessOffer.length >= 5), "Say what it sells and to whom");
+      require("businessCity", Boolean(v.businessCity && v.businessCity.length >= 2), "Where will it operate?");
+    }
+
     if (v.template === "academic_termpaper") {
       require("courseTitle", Boolean(v.courseTitle), "Enter the course title");
     }
@@ -308,12 +332,19 @@ export const intakeSubmitSchema = z
       );
     }
     if (v.template === "design_presentation") {
-      require("purpose", Boolean(v.purpose), "What is the presentation for?");
+      require("purpose", Boolean(v.purpose), "Choose which defence the slides are for");
     }
     if (v.template === "editing") {
       require("editingType", Boolean(v.editingType), "Choose editing or formatting");
     }
   })
-  .transform(withComposedName);
+  // One transform (check:prompt-loader reads the object two layers in): the composed
+  // name, and an ENT report named after its business (the form asks no separate topic).
+  .transform((v) => {
+    const named = withComposedName(v);
+    return named.template === "academic_ent" && !named.projectTitle?.trim() && named.businessName
+      ? { ...named, projectTitle: named.businessName }
+      : named;
+  });
 
 export type IntakeSubmitInput = z.infer<typeof intakeSubmitSchema>;

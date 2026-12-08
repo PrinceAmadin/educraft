@@ -38,7 +38,7 @@ export function deckEligible(serviceCode: string | null | undefined, template: s
   const code = (serviceCode ?? "").toUpperCase();
   if (!template || code === "PUB" || code.startsWith("PPT-")) return false;
   const t = resolveTemplate(template);
-  return t === "academic_fyp" || t === "academic_seminar" || t === "academic_it" || t === "academic_termpaper";
+  return t === "academic_fyp" || t === "academic_seminar" || t === "academic_it" || t === "academic_termpaper" || t === "academic_ent";
 }
 
 /** A linked slides order (a deck bought for a report): its Presentation tab reads the parent report. */

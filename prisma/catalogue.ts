@@ -44,7 +44,7 @@ export const SERVICE_CATALOGUE: CatalogueService[] = [
   // ── Section A.1: Final year report ──
   {
     serviceCode: "PPT-FYP",
-    serviceName: "PowerPoint (FYP Defence Slides)",
+    serviceName: "Defence Slides",
     category: ServiceCategory.DESIGN,
     basePrice: 13000,
     intakeFormTemplate: "design_presentation",
@@ -55,7 +55,7 @@ export const SERVICE_CATALOGUE: CatalogueService[] = [
     // Defence slides for a master's dissertation or a PhD thesis (Presentation arm, 7 Dec 2026).
     // The undergraduate price until the founder changes it (founder, 7 Dec 2026).
     serviceCode: "PPT-PG",
-    serviceName: "PowerPoint (Postgraduate Defence Slides)",
+    serviceName: "Postgraduate Defence Slides",
     category: ServiceCategory.DESIGN,
     basePrice: 15000,
     intakeFormTemplate: "design_presentation",
@@ -311,7 +311,8 @@ export const SERVICE_CATALOGUE: CatalogueService[] = [
     serviceName: "ENT Business Proposal / Feasibility Report",
     category: ServiceCategory.ACADEMIC,
     basePrice: 30000,
-    intakeFormTemplate: "academic_termpaper",
+    // Its own form since 8 Dec 2026: the business idea first, then what the report is built from.
+    intakeFormTemplate: "academic_ent",
     estimatedDays: 7,
     expressDeliverySurcharge: EXPRESS_GENERAL,
   },
@@ -339,19 +340,18 @@ export const SERVICE_CATALOGUE: CatalogueService[] = [
     variants: [{ name: "With Data Analysis", priceAddon: 40000 }],
   },
   {
-    // Quote-only (founder, 26 Nov 2026): doctoral scope varies more than any other category, the
-    // six-chapter path has never been run, and an original contribution to knowledge is the one
-    // claim a generation pipeline cannot make for itself. ₦200,000 is the starting figure, agreed
-    // after we have seen the work, so this carries no list price.
+    // Quote-only from 26 Nov 2026; a definite price from 8 Dec 2026 (founder).
     serviceCode: "PHD-THESIS",
     serviceName: "PhD Thesis",
     category: ServiceCategory.ACADEMIC,
-    basePrice: 0,
-    pricingModel: PricingModel.VARIABLE,
+    // A definite price since 8 Dec 2026 (founder): ₦200,000, ₦260,000 with data analysis.
+    basePrice: 200000,
+    pricingModel: PricingModel.FIXED,
     intakeFormTemplate: "academic_fyp",
     estimatedDays: 90,
-    description: "A doctoral thesis. Quoted after we have seen the scope of the research.",
+    description: "A doctoral thesis written from your research and results, 250-400 pages.",
     expressDeliverySurcharge: EXPRESS_FINAL_YEAR,
+    variants: [{ name: "With Data Analysis", priceAddon: 60000 }],
   },
 
   // ── Section B.4: Letter writing ──

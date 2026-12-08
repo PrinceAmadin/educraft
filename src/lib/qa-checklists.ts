@@ -132,6 +132,7 @@ export function checklistForTemplate(intakeFormTemplate: string): QaChecklistDef
   switch (resolved) {
     case "academic_fyp":
       return FYP;
+    case "academic_ent":
     case "academic_termpaper":
       return TERM_PAPER;
     case "academic_seminar":

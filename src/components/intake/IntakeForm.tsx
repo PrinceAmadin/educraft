@@ -11,6 +11,8 @@ import {
   LuPlus as Plus,
   LuTrash2 as Trash2,
 } from "react-icons/lu";
+import { COLOUR_PRESETS, defenceOptions, normalizeHexColour } from "@/lib/defence-slides";
+import { ENT_COVER_WORDINGS, ENT_FUNDING_SOURCES, ENT_IDEA_STAGE_HREF, ENT_TEXT } from "@/lib/ent-intake";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -155,6 +157,13 @@ const STEP_FIELDS: Record<IntakeTemplate, Record<string, (keyof IntakeSubmitInpu
     files: ["lecturerInstructions", "isExpressDelivery", "expressDays"],
     review: ["agreeTerms"],
   },
+  academic_ent: {
+    personal: ["surname", "firstName", "middleName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
+    ent: ["entHasIdea", "entCoverWording", "businessName", "businessIdea", "businessOffer", "businessCity"],
+    money: ["entCapital", "entFundingSources", "entPartners", "entPrices"],
+    files: ["specialInstructions", "attachments", "isExpressDelivery", "expressDays"],
+    review: ["agreeTerms"],
+  },
   academic_seminar: {
     personal: ["surname", "firstName", "middleName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
     seminar: ["projectTitle", "supervisorName", "referencingStyle"],
@@ -187,7 +196,7 @@ const STEP_FIELDS: Record<IntakeTemplate, Record<string, (keyof IntakeSubmitInpu
   },
   design_presentation: {
     personal: ["surname", "firstName", "middleName", "phone", "email", "password", "passwordConfirm", "universityId", "referralCode"],
-    presentation: ["projectTitle", "purpose", "audience", "slideCount", "contentSource"],
+    presentation: ["projectTitle", "purpose", "slideCount", "contentSource", "attachments"],
     design: ["colorScheme", "designStyle"],
     files: ["specialInstructions", "isExpressDelivery", "expressDays"],
     review: ["agreeTerms"],
@@ -208,6 +217,7 @@ export function IntakeForm({
   initialChapters = [],
   initialPapers = 1,
   initialVariantId = "",
+  initialTopicIntended = "",
   proBono,
   topicUpgradeOptions = [],
   plan = null,
@@ -220,6 +230,8 @@ export function IntakeForm({
   initialChapters?: number[];
   initialPapers?: number;
   initialVariantId?: string;
+  /** The topic stage opened for a named project (`/intake/TOPIC?intended=BIZ-PROP`). */
+  initialTopicIntended?: string;
   proBono?: ProBonoMode;
   /** Topic package only: the projects the student may name as the one they plan to order. */
   topicUpgradeOptions?: TopicUpgradeOption[];
@@ -237,6 +249,7 @@ export function IntakeForm({
       template,
       serviceCode: service.serviceCode,
       serviceVariantId: initialVariantId,
+      ...(initialTopicIntended ? { topicIntendedService: initialTopicIntended } : {}),
       chapters: initialChapters,
       papers: initialPapers,
       attachments: [],
@@ -698,8 +711,12 @@ function StepContent({
       return <CvSkillsStep />;
     case "style":
       return <CvStyleStep service={service} />;
+    case "ent":
+      return <EntStep />;
+    case "money":
+      return <EntMoneyStep />;
     case "presentation":
-      return <PresentationStep />;
+      return <PresentationStep service={service} />;
     case "design":
       return <PresentationDesignStep />;
     case "editing":
@@ -1502,51 +1519,300 @@ function CvStyleStep({ service }: { service: ServiceProp }) {
   );
 }
 
-// ── Presentation steps ───────────────────────────────────────
+// ── ENT business proposal / feasibility report (8 Dec 2026) ─────────────
 
-function PresentationStep() {
+function EntStep() {
   const {
     register,
+    watch,
+    setValue,
+    formState: { errors },
+  } = useFormContext<IntakeSubmitInput>();
+  const hasIdea = watch("entHasIdea");
+  return (
+    <div className="space-y-5">
+      <h2 className="text-lg font-semibold tracking-tight text-foreground">Your business</h2>
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-medium text-foreground">{ENT_TEXT.hasIdeaQuestion}</legend>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup">
+          {(
+            [
+              ["yes", ENT_TEXT.hasIdeaYes],
+              ["no", ENT_TEXT.hasIdeaNo],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={hasIdea === value}
+              onClick={() => setValue("entHasIdea", value, { shouldDirty: true, shouldValidate: value === "yes" })}
+              className={cn(
+                "min-h-12 rounded-xl px-4 text-left text-[15px] font-medium transition-colors duration-fast",
+                hasIdea === value ? "bg-primary text-primary-foreground" : "bg-zone text-foreground hover:bg-zone/70"
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {errors.entHasIdea && hasIdea !== "no" ? (
+          <p className="text-[13px] text-danger">{errors.entHasIdea.message as string}</p>
+        ) : null}
+      </fieldset>
+
+      {hasIdea === "no" ? (
+        <div className="space-y-3 rounded-2xl bg-zone p-4">
+          <p className="font-medium text-foreground">{ENT_TEXT.noIdeaTitle}</p>
+          <p className="text-sm text-muted-foreground">{ENT_TEXT.noIdeaBody}</p>
+          <a
+            href={ENT_IDEA_STAGE_HREF}
+            className="inline-flex h-12 items-center rounded-xl bg-primary px-5 text-[0.9375rem] font-medium text-primary-foreground hover:bg-primary-hover"
+          >
+            {ENT_TEXT.noIdeaAction}
+          </a>
+        </div>
+      ) : null}
+
+      {hasIdea === "yes" ? (
+        <>
+          <Field label="On the cover" required htmlFor="entCoverWording" error={errors.entCoverWording?.message as string | undefined}>
+            <Select id="entCoverWording" {...register("entCoverWording")}>
+              <option value="">Choose one</option>
+              {ENT_COVER_WORDINGS.map((w) => (
+                <option key={w.value} value={w.value}>
+                  {w.label} ({w.cover})
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Business name" required htmlFor="businessName" error={errors.businessName?.message as string | undefined}>
+            <Input id="businessName" {...register("businessName")} />
+          </Field>
+          <Field
+            label="The business in a few sentences"
+            required
+            htmlFor="businessIdea"
+            hint="What it is and why people need it"
+            error={errors.businessIdea?.message as string | undefined}
+          >
+            <Textarea id="businessIdea" rows={4} {...register("businessIdea")} />
+          </Field>
+          <Field
+            label="What it sells, and to whom"
+            required
+            htmlFor="businessOffer"
+            hint="Products or services, and the customers you have in mind"
+            error={errors.businessOffer?.message as string | undefined}
+          >
+            <Textarea id="businessOffer" rows={3} {...register("businessOffer")} />
+          </Field>
+          <Field label="City where it will operate" required htmlFor="businessCity" error={errors.businessCity?.message as string | undefined}>
+            <Input id="businessCity" {...register("businessCity")} />
+          </Field>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function EntMoneyStep() {
+  const {
+    register,
+    control,
     formState: { errors },
   } = useFormContext<IntakeSubmitInput>();
   return (
     <div className="space-y-5">
-      <h2 className="text-lg font-semibold tracking-tight text-foreground">Presentation</h2>
-      <Field label="Topic" required htmlFor="projectTitle" error={errors.projectTitle?.message as string | undefined}>
-        <Input id="projectTitle" {...register("projectTitle")} />
+      <h2 className="text-lg font-semibold tracking-tight text-foreground">Money and people</h2>
+      <Field
+        label="Capital set by your lecturer or competition (naira)"
+        htmlFor="entCapital"
+        hint="Leave blank if none was set. We work the whole budget around this figure."
+        error={errors.entCapital?.message as string | undefined}
+      >
+        <Input id="entCapital" type="number" inputMode="numeric" min={1} placeholder="2500000" {...register("entCapital")} />
       </Field>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field label="Purpose" required htmlFor="purpose" error={errors.purpose?.message as string | undefined} hint="Class presentation, defence, pitch…">
-          <Input id="purpose" {...register("purpose")} />
-        </Field>
-        <Field label="Audience" htmlFor="audience">
-          <Input id="audience" {...register("audience")} />
-        </Field>
-        <Field label="Approx. slides" htmlFor="slideCount" error={errors.slideCount?.message as string | undefined}>
-          <Input id="slideCount" type="number" inputMode="numeric" min={1} {...register("slideCount")} />
-        </Field>
-      </div>
-      <Field label="Content source" htmlFor="contentSource" hint="Do you have the content, or should we write it? Paste what you have.">
-        <Textarea id="contentSource" rows={3} {...register("contentSource")} />
+      <Controller
+        control={control}
+        name="entFundingSources"
+        render={({ field }) => {
+          const picked = (field.value ?? []) as string[];
+          return (
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium text-foreground">Where the money will come from</legend>
+              <p className="-mt-1 text-xs text-muted-foreground">Pick any that apply, or none and we propose a mix.</p>
+              <div className="flex flex-wrap gap-2">
+                {ENT_FUNDING_SOURCES.map((src) => {
+                  const on = picked.includes(src);
+                  return (
+                    <button
+                      key={src}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => field.onChange(on ? picked.filter((p) => p !== src) : [...picked, src])}
+                      className={cn(
+                        "min-h-11 rounded-full px-4 text-[13.5px] font-medium transition-colors duration-fast",
+                        on ? "bg-foreground text-background" : "bg-zone text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {src}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+          );
+        }}
+      />
+      <Field label="Partners or group members" htmlFor="entPartners" hint="Names, if the business is a group's (optional)">
+        <Textarea id="entPartners" rows={2} {...register("entPartners")} />
+      </Field>
+      <Field label="Prices you have in mind" htmlFor="entPrices" hint="For example: bread ₦1,200 a loaf (optional)">
+        <Textarea id="entPrices" rows={2} {...register("entPrices")} />
       </Field>
     </div>
   );
 }
 
-function PresentationDesignStep() {
-  const { register } = useFormContext<IntakeSubmitInput>();
+// ── Presentation steps ───────────────────────────────────────
+
+function PresentationStep({ service }: { service: ServiceProp }) {
+  const {
+    register,
+    formState: { errors },
+  } = useFormContext<IntakeSubmitInput>();
+  const defences = defenceOptions(service.serviceCode);
   return (
     <div className="space-y-5">
-      <h2 className="text-lg font-semibold tracking-tight text-foreground">Design preferences</h2>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field label="Colour scheme" htmlFor="colorScheme" hint="Brand colours, school colours, or 'your choice'">
-          <Input id="colorScheme" {...register("colorScheme")} />
-        </Field>
-        <Field label="Style" htmlFor="designStyle" hint="Minimal, corporate, playful…">
-          <Input id="designStyle" {...register("designStyle")} />
-        </Field>
-      </div>
+      <h2 className="text-lg font-semibold tracking-tight text-foreground">Your defence</h2>
+      <Field label="Which defence is it for?" required htmlFor="purpose" error={errors.purpose?.message as string | undefined}>
+        <Select id="purpose" {...register("purpose")}>
+          <option value="">Choose one</option>
+          {defences.map((d) => (
+            <option key={d} value={d}>
+              {d}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <Field label="Project topic" required htmlFor="projectTitle" error={errors.projectTitle?.message as string | undefined}>
+        <Input id="projectTitle" {...register("projectTitle")} />
+      </Field>
+      <Field
+        label="Approx. slides"
+        htmlFor="slideCount"
+        hint="Leave it blank and we follow your department's usual length"
+        error={errors.slideCount?.message as string | undefined}
+      >
+        <Input id="slideCount" type="number" inputMode="numeric" min={1} {...register("slideCount")} />
+      </Field>
+      <Field
+        label="What should the slides cover?"
+        htmlFor="contentSource"
+        hint="Paste what you have, or tell us what to take from your report. Upload the report below and we build the slides from it."
+      >
+        <Textarea id="contentSource" rows={4} {...register("contentSource")} />
+      </Field>
+      <AttachmentsField
+        id="att-report"
+        category="from_client"
+        label="Upload your project report"
+        hint="Word or PDF. Add your department's slide template too, if you have one."
+      />
     </div>
+  );
+}
+
+function PresentationDesignStep() {
+  const { register, control } = useFormContext<IntakeSubmitInput>();
+  return (
+    <div className="space-y-5">
+      <h2 className="text-lg font-semibold tracking-tight text-foreground">Colour and style</h2>
+      <Controller
+        control={control}
+        name="colorScheme"
+        render={({ field }) => <ColourPicker value={(field.value as string | undefined) ?? ""} onChange={field.onChange} />}
+      />
+      <Field label="Style" htmlFor="designStyle" hint="Minimal, formal, bold… (optional)">
+        <Input id="designStyle" {...register("designStyle")} />
+      </Field>
+    </div>
+  );
+}
+
+/**
+ * The deck's colour (founder, 8 Dec 2026): the slides' theme is built from it.
+ * Stored as a hex in `colorScheme`; blank = the designer chooses.
+ */
+function ColourPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const hex = normalizeHexColour(value);
+  const [typed, setTyped] = React.useState(hex ?? "");
+  React.useEffect(() => setTyped(hex ?? ""), [hex]);
+  return (
+    <fieldset className="space-y-3">
+      <legend className="text-sm font-medium text-foreground">Main colour</legend>
+      <p className="-mt-1 text-xs text-muted-foreground">
+        Your school or department colour works well. The whole deck is styled around it.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => onChange("")}
+          aria-pressed={!hex}
+          className={cn(
+            "min-h-11 rounded-full px-4 text-[13.5px] font-medium transition-colors duration-fast",
+            !hex ? "bg-foreground text-background" : "bg-zone text-muted-foreground hover:text-foreground"
+          )}
+        >
+          Designer&apos;s choice
+        </button>
+        {COLOUR_PRESETS.map((c) => (
+          <button
+            key={c.hex}
+            type="button"
+            onClick={() => onChange(c.hex)}
+            aria-label={c.name}
+            aria-pressed={hex === c.hex}
+            title={c.name}
+            className={cn(
+              "flex size-11 items-center justify-center rounded-full transition-transform duration-fast",
+              hex === c.hex ? "ring-2 ring-foreground ring-offset-2 ring-offset-background" : "hover:scale-105"
+            )}
+          >
+            <span className="size-8 rounded-full" style={{ backgroundColor: c.hex }} />
+          </button>
+        ))}
+      </div>
+      <div className="flex items-center gap-3">
+        <label className="relative flex size-12 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-xl bg-zone">
+          <span className="sr-only">Pick any colour</span>
+          <span
+            className="size-8 rounded-lg"
+            style={{ backgroundColor: hex ?? "transparent", boxShadow: hex ? undefined : "inset 0 0 0 1.5px rgb(100 116 139 / 0.55)" }}
+          />
+          <input
+            type="color"
+            value={hex ?? "#0D9488"}
+            onChange={(e) => onChange(e.target.value.toUpperCase())}
+            className="absolute inset-0 cursor-pointer opacity-0"
+          />
+        </label>
+        <Input
+          aria-label="Colour code"
+          placeholder="#0D9488"
+          value={typed}
+          maxLength={7}
+          onChange={(e) => {
+            setTyped(e.target.value);
+            const next = normalizeHexColour(e.target.value);
+            if (next) onChange(next);
+            else if (!e.target.value.trim()) onChange("");
+          }}
+          className="max-w-[10rem] font-mono uppercase"
+        />
+      </div>
+    </fieldset>
   );
 }
 
@@ -1590,7 +1856,7 @@ function FilesStep({ template, service }: { template: IntakeTemplate; service: S
     template === "academic_it"
       ? "Anything else we should know"
       : template === "design_presentation"
-        ? "Content, references, or brand assets"
+        ? "Anything else we should know"
         : template === "editing"
           ? "Notes for the editor"
           : "Special instructions";
@@ -1606,12 +1872,16 @@ function FilesStep({ template, service }: { template: IntakeTemplate; service: S
         hint={
           template === "editing"
             ? "Attach the document you want edited or formatted, and add any notes"
-            : "Type your requirements, and attach any documents (lecturer instructions, an outline, existing work)"
+            : template === "design_presentation"
+              ? "Your defence date, your supervisor's wishes, anything else (optional)"
+              : template === "academic_ent"
+                ? "Attach your lecturer's ENT template or guide, and any pictures you want in the report (optional)"
+              : "Type your requirements, and attach any documents (lecturer instructions, an outline, existing work)"
         }
       >
         <div className="space-y-2.5">
           <Textarea id="specialInstructions" rows={5} {...register("specialInstructions")} />
-          <AttachmentsField bare id="att-docs" category="from_client" />
+          {template === "design_presentation" ? null : <AttachmentsField bare id="att-docs" category="from_client" />}
         </div>
       </Field>
       {template !== "editing" ? <DeliveryField service={service} /> : null}

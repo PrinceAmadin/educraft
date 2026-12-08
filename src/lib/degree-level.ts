@@ -10,7 +10,7 @@
  *  - It is longer and deeper, "especially from chapter 2, 3 and 4", every chapter well referenced
  *    and measured against published standard results or percentage values.
  *  - A master's dissertation is 150-200 body pages; a PhD thesis 250-400.
- *  - A master's dissertation is priced at a flat ₦120,000; a PhD is quote-only.
+ *  - A master's dissertation is priced at a flat ₦120,000; a PhD was quote-only until 8 Dec 2026, when it got a definite price (₦200,000; ₦260,000 with data analysis).
  *
  * Six chapters are PhD only. NALT states it for law — "six in case of PhD thesis" — and it holds
  * everywhere: an undergraduate long essay and a master's dissertation both have five.
@@ -229,8 +229,8 @@ export function abstractBandFor(level: DegreeLevel): { min: number; max: number;
  * question: someone ordering a master's dissertation has told us by choosing it. Anything not
  * listed is undergraduate, which keeps every existing service exactly as it was.
  *
- * The admin New project form can still set the level by hand, which is how a PhD (quote-only, never
- * self-serve) and any mis-picked service are handled.
+ * The admin New project form can still set the level by hand, which is how any mis-picked service is handled (a PhD was
+ * also handled this way while it was quote-only, before 8 Dec 2026).
  */
 const SERVICE_LEVEL: Record<string, DegreeLevel> = {
   THESIS: "MASTERS",

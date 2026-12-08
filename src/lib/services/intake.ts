@@ -299,6 +299,17 @@ export async function submitIntake(
     additionalData[key] = value;
   };
 
+  // ENT business proposal / feasibility report (8 Dec 2026)
+  add("entCoverWording", input.entCoverWording);
+  add("businessName", input.businessName);
+  add("businessIdea", input.businessIdea);
+  add("businessOffer", input.businessOffer);
+  add("businessCity", input.businessCity);
+  add("entCapital", input.entCapital);
+  add("entFundingSources", input.entFundingSources);
+  add("entPartners", input.entPartners);
+  add("entPrices", input.entPrices);
+
   add("courseTitle", input.courseTitle);
   add("courseCode", input.courseCode);
   add("wordCount", input.wordCount);

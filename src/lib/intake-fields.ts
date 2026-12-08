@@ -1,4 +1,5 @@
 import type { IntakeTemplate } from "@/lib/intake-templates";
+import { ENT_COVER_WORDINGS } from "@/lib/ent-intake";
 import { ACADEMIC_LEVELS, INTAKE_MODE_ANSWERS, INTAKE_MODE_LABEL, PROJECT_TYPES, REFERENCING_STYLES } from "@/lib/constants";
 
 /**
@@ -28,6 +29,7 @@ export interface IntakeFieldDef {
 }
 
 const FYP: IntakeTemplate[] = ["academic_fyp"];
+const ENT: IntakeTemplate[] = ["academic_ent"];
 
 const DATA_OPTIONS = [
   { value: "PRIMARY", label: "Primary (client collects data)" },
@@ -141,11 +143,28 @@ export const INTAKE_FIELDS: IntakeFieldDef[] = [
     templates: ["career_cv"],
   },
 
-  { key: "purpose", label: "Purpose", target: "additional", kind: "text", templates: ["design_presentation"] },
+  {
+    key: "entCoverWording",
+    label: "Cover wording",
+    target: "additional",
+    kind: "select",
+    options: ENT_COVER_WORDINGS.map((w) => ({ value: w.value, label: w.label })),
+    templates: ENT,
+  },
+  { key: "businessName", label: "Business name", target: "additional", kind: "text", templates: ENT },
+  { key: "businessIdea", label: "The business", target: "additional", kind: "textarea", templates: ENT },
+  { key: "businessOffer", label: "What it sells, to whom", target: "additional", kind: "textarea", templates: ENT },
+  { key: "businessCity", label: "City of operation", target: "additional", kind: "text", templates: ENT },
+  { key: "entCapital", label: "Capital set by the lecturer (naira)", target: "additional", kind: "number", templates: ENT },
+  { key: "entFundingSources", label: "Funding sources", target: "additional", kind: "tags", templates: ENT },
+  { key: "entPartners", label: "Partners / group members", target: "additional", kind: "textarea", templates: ENT },
+  { key: "entPrices", label: "Prices in mind", target: "additional", kind: "textarea", templates: ENT },
+
+  { key: "purpose", label: "Defence", target: "additional", kind: "text", templates: ["design_presentation"] },
   { key: "audience", label: "Audience", target: "additional", kind: "text", templates: ["design_presentation"] },
   { key: "slideCount", label: "Slides", target: "additional", kind: "number", templates: ["design_presentation"] },
-  { key: "contentSource", label: "Content source", target: "additional", kind: "textarea", templates: ["design_presentation"] },
-  { key: "colorScheme", label: "Colour scheme", target: "additional", kind: "text", templates: ["design_presentation"] },
+  { key: "contentSource", label: "What the slides cover", target: "additional", kind: "textarea", templates: ["design_presentation"] },
+  { key: "colorScheme", label: "Main colour", target: "additional", kind: "text", templates: ["design_presentation"] },
   { key: "designStyle", label: "Design style", target: "additional", kind: "text", templates: ["design_presentation"] },
 
   {
