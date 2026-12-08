@@ -36,7 +36,9 @@ import { AttachmentsField, UploadBusyContext } from "@/components/intake/Attachm
 import { VariantField, type ServiceVariantProp } from "@/components/intake/VariantField";
 import { ModeAnswerField } from "@/components/intake/ModeAnswerField";
 import { cn, formatNaira } from "@/lib/utils";
-import { AccountFields, AccountStateContext, PreferredNameField, type AccountState } from "@/components/intake/AccountFields";
+import { AccountFields, AccountStateContext, type AccountState } from "@/components/intake/AccountFields";
+import { NamePartsFields } from "@/components/forms/NamePartsFields";
+import { composeFullName } from "@/lib/call-name";
 import { INTAKE_ACCOUNT_TEXT, INTAKE_PASSWORD_MIN } from "@/lib/intake-account";
 import { TOPIC_TEXT } from "@/lib/topics/rules";
 import { INSTALMENT_TEXT, dueOf, legsForPlan, planAmounts } from "@/lib/finance/instalment-rules";
@@ -97,8 +99,9 @@ export interface CartMode {
 
 /** The fields every line of a cart shares, copied from the first line. */
 export const CART_SHARED_FIELDS = [
-  "fullName",
-  "preferredName",
+  "surname",
+  "firstName",
+  "middleName",
   "phone",
   "email",
   "password",
@@ -134,42 +137,42 @@ const DATA_OPTIONS = [
 
 const STEP_FIELDS: Record<IntakeTemplate, Record<string, (keyof IntakeSubmitInput)[]>> = {
   academic_fyp: {
-    personal: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
+    personal: ["surname", "firstName", "middleName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
     project: ["projectTitle", "intakeModeAnswer", "supervisorName", "hodName", "projectType", "chapterCount", "referencingStyle", "dataRequirements", "minimumPages"],
     requirements: ["departmentOutline", "proposalNotes", "specialInstructions", "clientDeadline", "isExpressDelivery", "expressDays"],
     prelims: ["dedicationType", "dedicationDetails", "acknowledgmentDetails"],
     review: ["agreeTerms"],
   },
   academic_termpaper: {
-    personal: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "universityId", "department", "level", "referralCode"],
+    personal: ["surname", "firstName", "middleName", "phone", "email", "password", "passwordConfirm", "universityId", "department", "level", "referralCode"],
     details: ["courseTitle", "courseCode", "projectTitle", "wordCount", "referencingStyle", "clientDeadline"],
     files: ["lecturerInstructions"],
     review: ["agreeTerms"],
   },
   academic_seminar: {
-    personal: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
+    personal: ["surname", "firstName", "middleName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
     seminar: ["projectTitle", "supervisorName", "referencingStyle"],
     requirements: ["departmentOutline", "specialInstructions", "clientDeadline", "isExpressDelivery", "expressDays"],
     review: ["agreeTerms"],
   },
   academic_it: {
-    personal: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
+    personal: ["surname", "firstName", "middleName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
     it: ["companyName", "companyAddress", "itDuration", "companyDepartment", "companySupervisor", "projectTitle"],
     files: ["specialInstructions", "clientDeadline"],
     review: ["agreeTerms"],
   },
   academic_topic: {
-    personal: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
+    personal: ["surname", "firstName", "middleName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
     topic: ["topicHaveOwn", "projectTitle", "topicInterest", "intakeModeAnswer", "specialInstructions", "topicIntendedService", "topicIntendedVariantId"],
     review: ["agreeTerms"],
   },
   academic_publication: {
-    personal: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "universityId", "department", "level", "referralCode"],
+    personal: ["surname", "firstName", "middleName", "phone", "email", "password", "passwordConfirm", "universityId", "department", "level", "referralCode"],
     source: ["projectTitle", "attachments", "specialInstructions", "clientDeadline", "isExpressDelivery", "expressDays"],
     review: ["agreeTerms"],
   },
   career_cv: {
-    contact: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "linkedin", "address", "universityId", "referralCode"],
+    contact: ["surname", "firstName", "middleName", "phone", "email", "password", "passwordConfirm", "linkedin", "address", "universityId", "referralCode"],
     education: ["education"],
     experience: ["experience"],
     skills: ["skills", "certifications"],
@@ -177,14 +180,14 @@ const STEP_FIELDS: Record<IntakeTemplate, Record<string, (keyof IntakeSubmitInpu
     review: ["agreeTerms"],
   },
   design_presentation: {
-    personal: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "universityId", "referralCode"],
+    personal: ["surname", "firstName", "middleName", "phone", "email", "password", "passwordConfirm", "universityId", "referralCode"],
     presentation: ["projectTitle", "purpose", "audience", "slideCount", "contentSource"],
     design: ["colorScheme", "designStyle"],
     files: ["specialInstructions", "clientDeadline", "isExpressDelivery", "expressDays"],
     review: ["agreeTerms"],
   },
   editing: {
-    personal: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "universityId", "referralCode"],
+    personal: ["surname", "firstName", "middleName", "phone", "email", "password", "passwordConfirm", "universityId", "referralCode"],
     editing: ["editingType", "pageCount", "referencingStyle", "clientDeadline"],
     files: ["specialInstructions"],
     review: ["agreeTerms"],
@@ -231,6 +234,9 @@ export function IntakeForm({
       chapters: initialChapters,
       papers: initialPapers,
       attachments: [],
+      surname: "",
+      firstName: "",
+      middleName: "",
       fullName: "",
       preferredName: "",
       password: "",
@@ -1028,10 +1034,7 @@ function PersonalStep({
     <div className="space-y-5">
       <h2 className="text-lg font-semibold tracking-tight text-foreground">Your details</h2>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field label="Full name" required htmlFor="fullName" error={errors.fullName?.message}>
-          <Input id="fullName" autoComplete="name" {...register("fullName")} />
-        </Field>
-        <PreferredNameField />
+        <NamePartsFields register={register} errors={errors} />
         <Field label="Phone (WhatsApp)" required htmlFor="phone" error={errors.phone?.message}>
           <Input id="phone" inputMode="tel" autoComplete="tel" {...register("phone")} />
         </Field>
@@ -1328,10 +1331,7 @@ function CvContactStep({ universities }: { universities: UniversityOption[] }) {
     <div className="space-y-5">
       <h2 className="text-lg font-semibold tracking-tight text-foreground">Contact</h2>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field label="Full name" required htmlFor="fullName" error={errors.fullName?.message}>
-          <Input id="fullName" autoComplete="name" {...register("fullName")} />
-        </Field>
-        <PreferredNameField />
+        <NamePartsFields register={register} errors={errors} />
         <Field label="Phone (WhatsApp)" required htmlFor="phone" error={errors.phone?.message}>
           <Input id="phone" inputMode="tel" {...register("phone")} />
         </Field>
@@ -1646,7 +1646,7 @@ function ReviewStep({
 
       <dl className="divide-y divide-border/80 text-sm">
         <Row label="Service" value={service.serviceName} />
-        <Row label="Name" value={v.fullName} />
+        <Row label="Name" value={composeFullName({ surname: v.surname ?? "", firstName: v.firstName ?? "", middleName: v.middleName })} />
         <Row label="Phone" value={v.phone} />
         {v.projectTitle ? <Row label="Topic" value={v.projectTitle} /> : null}
         {template === "career_cv" ? (

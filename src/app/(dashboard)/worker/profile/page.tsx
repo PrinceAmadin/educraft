@@ -6,8 +6,8 @@ import { WorkerBankForm } from "@/components/worker/WorkerBankForm";
 import { WorkerIntakeForm } from "@/components/worker/WorkerIntakeForm";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { formatDateTime } from "@/lib/utils";
-import { preferredNameFor } from "@/lib/services/call-name";
-import { CallNamePrompt } from "@/components/account/CallNamePrompt";
+import { namePartsFor } from "@/lib/services/call-name";
+import { NamePartsForm } from "@/components/account/NamePartsForm";
 
 export const metadata: Metadata = { title: "My profile" };
 export const dynamic = "force-dynamic";
@@ -23,9 +23,9 @@ export default async function WorkerProfilePage() {
     return <EmptyState icon={LuInbox} title="No worker profile" description="Contact an admin." />;
   }
 
-  const [{ profile, metrics }, preferredName] = await Promise.all([
+  const [{ profile, metrics }, nameParts] = await Promise.all([
     getWorkerProfile(worker.id),
-    preferredNameFor(session!.user.id),
+    namePartsFor(session!.user.id),
   ]);
 
   return (
@@ -67,7 +67,7 @@ export default async function WorkerProfilePage() {
           </p>
         ) : null}
         <div className="mt-4 border-t border-border pt-4">
-          <CallNamePrompt current={preferredName} variant="field" />
+          <NamePartsForm initial={nameParts} />
         </div>
       </section>
 

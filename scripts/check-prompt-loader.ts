@@ -435,7 +435,7 @@ async function main() {
   expect("a combined degree keeps the name as typed", matchDepartment("Economics Education")?.displayName, "Economics Education");
 
   // ── Five chapters at most at intake and in the document slots ───────────────────────────
-  const intakeChapters = intakeSubmitSchema.innerType().shape.chapterCount;
+  const intakeChapters = intakeSubmitSchema.innerType().innerType().shape.chapterCount;
   expect("intake refuses 6 chapters", intakeChapters.safeParse("6").success, false);
   expect("intake accepts 5 chapters", intakeChapters.safeParse("5").success, true);
   expect("the refusal says why", intakeChapters.safeParse(6).error?.issues[0]?.message, CHAPTER_LIMIT_MESSAGE);

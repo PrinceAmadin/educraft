@@ -1,4 +1,4 @@
-import { PREFERRED_NAME_MAX, validatePreferredName } from "@/lib/call-name";
+import { namePartsShape, withComposedName } from "@/lib/validations/name-parts";
 import { z } from "zod";
 import { phoneSchema } from "@/lib/validations/clients";
 
@@ -9,15 +9,9 @@ const tagList = z
   .transform((arr) => Array.from(new Set(arr.map((s) => s.trim()).filter(Boolean))));
 
 /** Public self-registration submission — the worker sets their own password here. */
-export const workerRegistrationSchema = z.object({
-  fullName: z.string().trim().min(2, "Enter your full name").max(120),
-    /** "What should we call you?" — names are typed in both orders, so we ask. */
-    preferredName: z
-      .string()
-      .trim()
-      .min(1, "Tell us what to call you")
-      .max(PREFERRED_NAME_MAX)
-      .refine((v) => validatePreferredName(v).ok, "Use letters only (a hyphen or apostrophe is fine)"),
+export const workerRegistrationFields = z.object({
+  /** Surname / first name / middle name; fullName + preferredName are composed from them. */
+  ...namePartsShape,
   phone: phoneSchema,
   email: z.string().trim().min(1, "Enter your email").email("Enter a valid email").max(160),
   educationLevel: z.string().trim().max(80).optional().or(z.literal("")),
@@ -30,6 +24,8 @@ export const workerRegistrationSchema = z.object({
   /** 6-digit code emailed when this email already has a login (ambassador applying as worker). */
   emailCode: z.string().trim().regex(/^\d{6}$/).optional().or(z.literal("")),
 });
+/** What the server parses: the name composed from the three boxes. */
+export const workerRegistrationSchema = workerRegistrationFields.transform(withComposedName);
 export type WorkerRegistrationInput = z.infer<typeof workerRegistrationSchema>;
 
 export const rejectWorkerApplicationSchema = z.object({

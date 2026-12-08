@@ -56,6 +56,14 @@ model User {
   /// ("Prince Amadin" and "Amadin Prince"). Null = not asked yet; greetings then
   /// fall back to the last word of the full name (see src/lib/call-name.ts).
   preferredName       String?
+  /// The name in three boxes (founder, 6 Dec 2026): sign-up forms take surname,
+  /// first name and an optional middle name, compose the profile's fullName
+  /// surname first, and set preferredName to the first name. Null = this login
+  /// signed up before the split (its greeting still reads preferredName, or the
+  /// "What should we call you?" card asks once).
+  surname             String?
+  firstName           String?
+  middleName          String?
   phone               String?   @unique
   passwordHash        String
   role                UserRole

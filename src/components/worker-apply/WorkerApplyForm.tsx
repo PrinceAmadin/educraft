@@ -12,11 +12,11 @@ import { FormSection } from "@/components/forms/FormSection";
 import { StepShell } from "@/components/forms/StepShell";
 import { TagInput } from "@/components/forms/TagInput";
 import { COMMON_SKILLS, COMMON_SPECIALTIES } from "@/lib/constants";
-import { workerRegistrationSchema } from "@/lib/validations/worker-application";
-import { CALL_NAME_TEXT } from "@/lib/call-name";
+import { workerRegistrationFields } from "@/lib/validations/worker-application";
+import { NamePartsFields } from "@/components/forms/NamePartsFields";
 
 /** Client-only extension — confirmPassword never leaves this form. */
-const formSchema = workerRegistrationSchema
+const formSchema = workerRegistrationFields
   .extend({ confirmPassword: z.string().min(1, "Confirm your password") })
   .refine((data) => data.password === data.confirmPassword, {
     message: "Passwords don't match",
@@ -34,7 +34,7 @@ const STEPS = [
 
 /** Fields that belong to each page, used to validate a page before moving on. */
 const STEP_FIELDS: (keyof FormValues)[][] = [
-  ["fullName", "preferredName", "phone", "email", "educationLevel"],
+  ["surname", "firstName", "middleName", "phone", "email", "educationLevel"],
   ["specialties", "skills"],
   ["bankName", "accountNumber", "accountName"],
   ["password", "confirmPassword", "emailCode"],
@@ -61,6 +61,9 @@ export function WorkerApplyForm() {
     resolver: zodResolver(formSchema),
     mode: "onBlur",
     defaultValues: {
+      surname: "",
+      firstName: "",
+      middleName: "",
       fullName: "",
       preferredName: "",
       phone: "",
@@ -140,18 +143,7 @@ export function WorkerApplyForm() {
           <div key="about">
             <FormSection title="Personal information">
               <div className="grid grid-cols-1 gap-x-5 gap-y-5 sm:grid-cols-2">
-                <Field label="Full name" required htmlFor="w-name" error={errors.fullName?.message}>
-                  <Input id="w-name" autoComplete="name" {...register("fullName")} />
-                </Field>
-                <Field
-                  label={CALL_NAME_TEXT.label}
-                  required
-                  htmlFor="w-callname"
-                  error={errors.preferredName?.message}
-                  hint={CALL_NAME_TEXT.hint}
-                >
-                  <Input id="w-callname" autoComplete="given-name" maxLength={60} {...register("preferredName")} />
-                </Field>
+                <NamePartsFields register={register} errors={errors} idPrefix="w-" />
                 <Field label="Phone" required htmlFor="w-phone" error={errors.phone?.message}>
                   <Input id="w-phone" inputMode="tel" autoComplete="tel" {...register("phone")} />
                 </Field>

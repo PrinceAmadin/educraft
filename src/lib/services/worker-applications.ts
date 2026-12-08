@@ -15,7 +15,7 @@ import type {
   WorkerRegistrationInput,
   EditWorkerApplicationInput,
 } from "@/lib/validations/worker-application";
-import { recordPreferredName } from "@/lib/services/call-name";
+import { namePartsForUser, recordNameParts, recordPreferredName } from "@/lib/services/call-name";
 
 export class WorkerApplicationError extends Error {
   constructor(
@@ -86,7 +86,10 @@ export async function submitWorkerApplication(
 
   try {
     // Someone already on EduCraft keeps the name they chose; a first answer is kept.
-    if (ownLogin) await recordPreferredName(ownLogin.userId, input.preferredName).catch(() => {});
+    if (ownLogin) {
+    await recordPreferredName(ownLogin.userId, input.preferredName).catch(() => {});
+    await recordNameParts(ownLogin.userId, input).catch(() => {});
+  }
     const application = await db.$transaction(async (tx) => {
       const user = ownLogin
         ? { id: ownLogin.userId }
@@ -95,6 +98,7 @@ export async function submitWorkerApplication(
               email,
               displayName: input.fullName.trim(),
               preferredName: input.preferredName?.trim() || null,
+            ...(namePartsForUser(input) ?? {}),
               passwordHash,
               role: "WORKER",
               isActive: false,

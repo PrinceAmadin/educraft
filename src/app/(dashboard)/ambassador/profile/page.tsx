@@ -16,8 +16,8 @@ import { PAYING_CLIENTS_HINT, tierProgressLine } from "@/lib/ambassador-copy";
 import { TOUR_TEXT } from "@/lib/ambassador-tour";
 import { getAmbassadorTourVideo } from "@/lib/services/settings";
 import { formatDate } from "@/lib/utils";
-import { preferredNameFor } from "@/lib/services/call-name";
-import { CallNamePrompt } from "@/components/account/CallNamePrompt";
+import { namePartsFor } from "@/lib/services/call-name";
+import { NamePartsForm } from "@/components/account/NamePartsForm";
 
 export const metadata: Metadata = { title: "My profile" };
 export const dynamic = "force-dynamic";
@@ -36,11 +36,11 @@ export default async function AmbassadorProfilePage() {
     return <EmptyState icon={LuInbox} title="No ambassador profile" description="Contact an admin." />;
   }
 
-  const [{ profile, progress, rate, nextRate, rates, ladder }, tourVideo, name, preferredName] = await Promise.all([
+  const [{ profile, progress, rate, nextRate, rates, ladder }, tourVideo, name, nameParts] = await Promise.all([
     getAmbassadorProfile(ambassador.id),
     getAmbassadorTourVideo(),
     getNameChangeView(ambassador.id),
-    preferredNameFor(session!.user.id),
+    namePartsFor(session!.user.id),
   ]);
   const link = referralLink(origin(), profile.referralCode);
 
@@ -71,7 +71,7 @@ export default async function AmbassadorProfilePage() {
           <Item label="Joined">{formatDate(profile.createdAt)}</Item>
         </dl>
         <div className="mt-4 border-t border-border pt-4">
-          <CallNamePrompt current={preferredName} variant="field" />
+          <NamePartsForm initial={nameParts} />
         </div>
       </section>
 

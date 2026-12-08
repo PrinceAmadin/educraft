@@ -9,8 +9,8 @@ import { ClientPasswordForm } from "@/components/client/ClientPasswordForm";
 import { ClientAccountActions } from "@/components/client/ClientAccountActions";
 import { educraftWaLink } from "@/lib/whatsapp";
 import { getHqContact } from "@/lib/services/hq-contact";
-import { preferredNameFor } from "@/lib/services/call-name";
-import { CallNamePrompt } from "@/components/account/CallNamePrompt";
+import { namePartsFor } from "@/lib/services/call-name";
+import { NamePartsForm } from "@/components/account/NamePartsForm";
 
 export const metadata: Metadata = { title: "Profile" };
 export const dynamic = "force-dynamic";
@@ -35,7 +35,7 @@ export default async function ClientProfilePage() {
     },
   });
   if (!client) redirect("/client/login");
-  const [hq, preferredName] = await Promise.all([getHqContact(), preferredNameFor(scope.userId)]);
+  const [hq, nameParts] = await Promise.all([getHqContact(), namePartsFor(scope.userId)]);
 
   const details: { label: string; value: string | null; mono?: boolean }[] = [
     { label: "Client ID", value: client.clientId, mono: true },
@@ -74,7 +74,7 @@ export default async function ClientProfilePage() {
           <LuMessageCircle className="size-4" aria-hidden />
           Something wrong? Message us on WhatsApp to change it
         </a>
-        <CallNamePrompt current={preferredName} variant="field" />
+        <NamePartsForm initial={nameParts} />
       </FormSection>
 
       <FormSection title="Password">

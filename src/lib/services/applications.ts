@@ -18,7 +18,7 @@ import { recountAmbassador } from "@/lib/services/ambassador-platform/conversion
 import { creditForApproval, creditFromCard } from "@/lib/services/growth/recruit-credit";
 import type { SendFn } from "@/lib/services/client-otp";
 import type { AmbassadorApplicationInput, EditApplicationInput } from "@/lib/validations/application";
-import { recordPreferredName } from "@/lib/services/call-name";
+import { namePartsForUser, recordNameParts, recordPreferredName } from "@/lib/services/call-name";
 
 export class ApplicationError extends Error {
   constructor(
@@ -129,7 +129,10 @@ export async function submitApplication(
   // inactive (isActive: false blocks sign-in) until an admin approves. An
   // existing login is reused as it is (already active, password untouched).
   // Someone already on EduCraft keeps the name they chose; a first answer is kept.
-  if (ownLogin) await recordPreferredName(ownLogin.userId, input.preferredName).catch(() => {});
+  if (ownLogin) {
+    await recordPreferredName(ownLogin.userId, input.preferredName).catch(() => {});
+    await recordNameParts(ownLogin.userId, input).catch(() => {});
+  }
   const application = await db.$transaction(async (tx) => {
     const user = ownLogin
       ? { id: ownLogin.userId }
@@ -138,6 +141,7 @@ export async function submitApplication(
             email,
             displayName: input.fullName.trim(),
             preferredName: input.preferredName?.trim() || null,
+            ...(namePartsForUser(input) ?? {}),
             passwordHash,
             role: "AMBASSADOR",
             isActive: false,

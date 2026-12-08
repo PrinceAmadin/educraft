@@ -673,6 +673,7 @@ export async function submitIntake(
     email: typedEmail,
     fullName: input.fullName,
     preferredName: input.preferredName,
+    nameParts: input,
     passwordHash: newLoginHash,
   });
 

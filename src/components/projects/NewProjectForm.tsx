@@ -16,6 +16,8 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Field } from "@/components/forms/Field";
+import { NamePartsFields } from "@/components/forms/NamePartsFields";
+import { composeFullName } from "@/lib/call-name";
 import { FormActions } from "@/components/forms/FormActions";
 import { UniversityCombobox } from "@/components/forms/UniversityCombobox";
 import {
@@ -121,6 +123,9 @@ export function NewProjectForm({
     defaultValues: {
       clientMode: "new",
       clientId: "",
+      surname: "",
+      firstName: "",
+      middleName: "",
       fullName: "",
       phone: "",
       email: "",
@@ -163,7 +168,7 @@ export function NewProjectForm({
       case 0:
         return clientMode === "existing"
           ? ["clientId"]
-          : ["fullName", "phone", "email", "universityId", "faculty", "department", "level"];
+          : ["surname", "firstName", "middleName", "phone", "email", "universityId", "faculty", "department", "level"];
       case 1:
         return ["serviceId", "serviceVariantId", "isExpressDelivery", "expressDays", "priceOverride", "ambassadorId", "ambassadorRate", "proBono", "proBonoReason"];
       case 2:
@@ -368,9 +373,7 @@ function ClientStep({
         />
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="Full name" required htmlFor="c-fullName" error={errors.fullName?.message}>
-            <Input id="c-fullName" autoComplete="off" {...register("fullName")} />
-          </Field>
+          <NamePartsFields register={register} errors={errors} idPrefix="c-" />
           <Field label="Phone" required htmlFor="c-phone" error={errors.phone?.message}>
             <Input id="c-phone" inputMode="tel" autoComplete="off" {...register("phone")} />
           </Field>
@@ -984,7 +987,10 @@ function ReviewStep({
           <ReviewRow label="Existing client" value={values.clientId ? "Selected" : "Not selected"} />
         ) : (
           <>
-            <ReviewRow label="Name" value={values.fullName || "—"} />
+            <ReviewRow
+              label="Name"
+              value={composeFullName({ surname: values.surname ?? "", firstName: values.firstName ?? "", middleName: values.middleName }) || "—"}
+            />
             <ReviewRow label="Phone" value={values.phone || "—"} />
             {values.email ? <ReviewRow label="Email" value={values.email} /> : null}
             <ReviewRow label="University" value={uniName ?? "—"} />

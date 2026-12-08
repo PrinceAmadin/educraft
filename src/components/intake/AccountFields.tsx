@@ -7,7 +7,6 @@ import { Field } from "@/components/forms/Field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { INTAKE_ACCOUNT_TEXT as T, INTAKE_PASSWORD_MIN, type IntakeAccountKind } from "@/lib/intake-account";
-import { CALL_NAME_TEXT } from "@/lib/call-name";
 import type { IntakeSubmitInput } from "@/lib/validations/intake";
 
 /**
@@ -27,25 +26,6 @@ export const AccountStateContext = React.createContext<{
 function noop() {}
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-/** "What should we call you?" — sits beside the full name. */
-export function PreferredNameField() {
-  const {
-    register,
-    formState: { errors },
-  } = useFormContext<IntakeSubmitInput>();
-  return (
-    <Field
-      label={CALL_NAME_TEXT.label}
-      required
-      htmlFor="preferredName"
-      error={errors.preferredName?.message}
-      hint={CALL_NAME_TEXT.hint}
-    >
-      <Input id="preferredName" autoComplete="given-name" maxLength={60} {...register("preferredName")} />
-    </Field>
-  );
-}
 
 /**
  * The login part of the order form, under the email (founder, 4 Dec 2026):

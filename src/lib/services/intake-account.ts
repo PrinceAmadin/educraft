@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { sendMail } from "@/lib/mailer";
 import { siteUrl } from "@/lib/site-url";
 import { linkClientOrders } from "@/lib/services/account-links";
-import { recordPreferredName } from "@/lib/services/call-name";
+import { namePartsForUser, recordNameParts, recordPreferredName, type TypedNameParts } from "@/lib/services/call-name";
 import { clientAccountCreatedEmail } from "@/lib/emails/client-account";
 import { INTAKE_PASSWORD_MAX, INTAKE_PASSWORD_MIN, type IntakeAccountKind } from "@/lib/intake-account";
 
@@ -70,6 +70,8 @@ export async function attachIntakeLogin(input: {
   email: string;
   fullName: string;
   preferredName?: string | null;
+  /** The three name boxes (absent on an order paid for before the split). */
+  nameParts?: TypedNameParts | null;
   passwordHash: string | null;
 }): Promise<void> {
   const email = input.email.trim();
@@ -86,6 +88,7 @@ export async function attachIntakeLogin(input: {
           data: {
             email: email.toLowerCase(),
             displayName: input.fullName.trim(),
+            ...(namePartsForUser(input.nameParts) ?? {}),
             passwordHash: input.passwordHash,
             role: "CLIENT",
             isActive: true,
@@ -104,6 +107,7 @@ export async function attachIntakeLogin(input: {
     }
     if (!user) return;
     await recordPreferredName(user.id, input.preferredName);
+    await recordNameParts(user.id, input.nameParts);
     // Only an active login collects orders; a pending applicant's picks them up
     // when it is approved (linkClientOrders runs at every sign-in).
     if (!user.isActive) return;

@@ -4,6 +4,7 @@ import { DEGREE_LEVELS, PAGE_REQUIREMENT_MESSAGE, parsePageRequirement } from "@
 import { INTAKE_MODE_ANSWERS } from "@/lib/constants";
 import { ProjectStatus, ProjectType, ReferencingStyle } from "@prisma/client";
 import { commissionRateSchema } from "@/lib/validations/commission";
+import { composeFullName, isValidNamePart, NAME_PART_MAX, NAME_PARTS_TEXT } from "@/lib/call-name";
 
 const statusValues = Object.values(ProjectStatus) as [ProjectStatus, ...ProjectStatus[]];
 const projectTypeValues = Object.values(ProjectType) as [ProjectType, ...ProjectType[]];
@@ -119,7 +120,11 @@ export const createProjectSchema = z
   .object({
     clientMode: z.enum(["existing", "new"]).default("new"),
     clientId: z.string().optional().or(z.literal("")),
-    fullName: z.string().trim().max(120).optional().or(z.literal("")),
+    /** A new client's name in three boxes; `fullName` is composed from them (surname first). */
+    surname: z.string().trim().max(NAME_PART_MAX).optional().or(z.literal("")),
+    firstName: z.string().trim().max(NAME_PART_MAX).optional().or(z.literal("")),
+    middleName: z.string().trim().max(NAME_PART_MAX).optional().or(z.literal("")),
+    fullName: z.string().trim().max(160).optional().or(z.literal("")),
     phone: z.string().trim().max(20).optional().or(z.literal("")),
     email: emailOrBlank,
     universityId: z.string().optional().or(z.literal("")),
@@ -190,8 +195,18 @@ export const createProjectSchema = z
       }
       return;
     }
-    if (!val.fullName || val.fullName.trim().length < 2) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["fullName"], message: "Enter the client's full name" });
+    if (!val.surname) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["surname"], message: "Enter the client's surname" });
+    } else if (!isValidNamePart(val.surname)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["surname"], message: NAME_PARTS_TEXT.badCharacters });
+    }
+    if (!val.firstName) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["firstName"], message: "Enter the client's first name" });
+    } else if (!isValidNamePart(val.firstName)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["firstName"], message: NAME_PARTS_TEXT.badCharacters });
+    }
+    if (val.middleName && !isValidNamePart(val.middleName)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["middleName"], message: NAME_PARTS_TEXT.badCharacters });
     }
     if (!val.phone || val.phone.trim().length < 7) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["phone"], message: "Enter a valid phone number" });
@@ -205,6 +220,15 @@ export const createProjectSchema = z
     if (!val.level) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["level"], message: "Select a level" });
     }
-  });
+  })
+  // A new client's full name is composed on the server, surname first.
+  .transform((val) =>
+    val.clientMode === "new"
+      ? {
+          ...val,
+          fullName: composeFullName({ surname: val.surname ?? "", firstName: val.firstName ?? "", middleName: val.middleName }),
+        }
+      : val
+  );
 
 export type CreateProjectInput = z.infer<typeof createProjectSchema>;

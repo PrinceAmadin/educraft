@@ -5,7 +5,7 @@ import { DataRequirement, ProjectType, ReferencingStyle } from "@prisma/client";
 import { phoneSchema } from "@/lib/validations/clients";
 import { PAGE_REQUIREMENT_MESSAGE, parsePageRequirement } from "@/lib/degree-level";
 import { INTAKE_MODE_ANSWERS } from "@/lib/constants";
-import { PREFERRED_NAME_MAX, validatePreferredName } from "@/lib/call-name";
+import { namePartsShape, withComposedName } from "@/lib/validations/name-parts";
 import { INTAKE_ACCOUNT_TEXT, INTAKE_PASSWORD_MAX, INTAKE_PASSWORD_MIN } from "@/lib/intake-account";
 import { isTopicUpgradeService } from "@/lib/topics/rules";
 
@@ -137,17 +137,12 @@ export const intakeSubmitSchema = z
     attachments: z.array(attachmentSchema).max(MAX_ATTACHMENTS).optional(),
 
     // Personal / contact
-    fullName: z.string().trim().min(2, "Enter your full name").max(120),
+    // Surname / first name / middle name: the full name and the first name to
+    // greet by are composed from these on the server (withComposedName).
+    ...namePartsShape,
     phone: phoneSchema,
     // Required: it is where the client's dashboard sign-in code is sent.
     email: z.string().trim().min(1, "Enter your email, you will sign in with it").email("Enter a valid email").max(160),
-    /** "What should we call you?" — names are typed in both orders, so we ask. */
-    preferredName: z
-      .string()
-      .trim()
-      .min(1, "Tell us what to call you")
-      .max(PREFERRED_NAME_MAX)
-      .refine((v) => validatePreferredName(v).ok, "Use letters only (a hyphen or apostrophe is fine)"),
     /**
      * A NEW client's dashboard password (only when nobody has used this email).
      * The server re-checks which case applies and hashes it; it is never stored
@@ -318,6 +313,7 @@ export const intakeSubmitSchema = z
     if (v.template === "editing") {
       require("editingType", Boolean(v.editingType), "Choose editing or formatting");
     }
-  });
+  })
+  .transform(withComposedName);
 
 export type IntakeSubmitInput = z.infer<typeof intakeSubmitSchema>;
