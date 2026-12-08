@@ -13,7 +13,7 @@
  * chapter has been generated (403 MODE_LOCKED), like the brief.
  */
 
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import mammoth from "mammoth";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";

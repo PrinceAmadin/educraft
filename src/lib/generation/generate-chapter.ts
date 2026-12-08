@@ -25,6 +25,7 @@
  * The output stays internal: nothing here reaches a client. The finished
  * report becomes a normal document version at assembly (D7).
  */
+import { isProductionDeploy } from "@/lib/host";
 import { fixMechanicalVoice } from "@/lib/quality/voice-scan";
 import { Prisma, type GenerationCheckpoint, type GenerationStatus } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -139,6 +140,12 @@ export interface GenerationOptions {
 export interface StepContext {
   /** Epoch ms after which no Claude call of this step may still be running. */
   deadline: number;
+  /**
+   * True for a slice's first step: it runs even when its estimate is longer
+   * than the slice (a slice budget set below the estimate would otherwise hand
+   * over for ever); the Claude call still stops at the deadline.
+   */
+  firstInSlice?: boolean;
 }
 
 /**
@@ -156,6 +163,7 @@ export class YieldToNextSlice extends Error {
 const STEP_MARGIN_MS = 10_000;
 
 function yieldIfNoTime(ctx: StepContext, estimateMs: number): void {
+  if (ctx.firstInSlice) return;
   if (Date.now() + estimateMs + STEP_MARGIN_MS > ctx.deadline) throw new YieldToNextSlice();
 }
 
@@ -542,7 +550,7 @@ async function planChapter(cp: GenerationCheckpoint, ctx: StepContext): Promise<
 
 function simulateFailureIfAsked(cp: GenerationCheckpoint, partIndex: number): void {
   const sim = options(cp).simulateFailure;
-  if (!sim || sim.atPart !== partIndex || process.env.VERCEL_ENV === "production") return;
+  if (!sim || sim.atPart !== partIndex || isProductionDeploy()) return;
   throw new GenerationError(`Simulated failure for testing: part ${partIndex + 1} was not written.`, sim.kind === "fatal");
 }
 
@@ -625,7 +633,7 @@ async function writePart(cp: GenerationCheckpoint, ctx: StepContext): Promise<{ 
     console.warn(
       `[generation] chapter ${chapter} part ${k + 1}: structural empty reply (${result.usage.outputTokens} output tokens, ${result.text.length} chars). Silent retry ${silentRetries} of ${STRUCTURAL_EMPTY_SILENT_RETRIES}; not counted against the failure cap.`,
     );
-    yieldIfNoTime(ctx, stepEstimateMs({ kind: "part", targetWords: part.targetWords }));
+    yieldIfNoTime({ ...ctx, firstInSlice: false }, stepEstimateMs({ kind: "part", targetWords: part.targetWords }));
   }
 
   if (result.stopReason === "max_tokens") throw new GenerationError(`Part ${k + 1} was cut off at the length limit.`);

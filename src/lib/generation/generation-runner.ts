@@ -1,3 +1,4 @@
+import { maxHops, sliceBudgetMs } from "@/lib/host";
 import crypto from "crypto";
 import { db } from "@/lib/db";
 import { ClaudeStreamError } from "@/lib/anthropic";
@@ -38,9 +39,9 @@ import { isStalled, type SnapshotLike } from "./generation-events";
 const LEASE_MS = 90_000;
 const HEARTBEAT_MS = 20_000;
 /** Claude calls in a slice stop by this long after the invocation began (Vercel's limit is 300 s; the rest is for saves and the handover). */
-const SLICE_DEADLINE_MS = 270_000;
+const SLICE_DEADLINE_MS = (): number => sliceBudgetMs();
 /** Vercel allows 5 functions deep in one request chain; the request that started the run is #1. */
-const MAX_HOPS = 5;
+const MAX_HOPS = (): number => maxHops(5);
 export const MAX_CONSECUTIVE_FAILURES = 4;
 const MAX_DELAY_SECONDS = 20;
 
@@ -179,13 +180,14 @@ class Lease {
  */
 export async function runGenerationSlice(checkpointId: string, delaySeconds = 0, hop = 2, invokedAt = Date.now()): Promise<void> {
   if (delaySeconds > 0) await sleep(Math.min(delaySeconds, MAX_DELAY_SECONDS) * 1000);
-  const deadline = invokedAt + SLICE_DEADLINE_MS;
+  const deadline = invokedAt + SLICE_DEADLINE_MS();
 
   const lease = await Lease.take(checkpointId);
   if (!lease) return; // another slice has it, it is finished or failed, or it was replaced
   const heartbeat = setInterval(() => void lease.renew(), HEARTBEAT_MS);
 
   let next: { delaySeconds: number } | null = null;
+  let stepsTried = 0;
   try {
     for (;;) {
       // Confirm the lease before every step (and extend it for the step): a slice that lost it stops here.
@@ -196,7 +198,9 @@ export async function runGenerationSlice(checkpointId: string, delaySeconds = 0,
       if (await stoppedByPerson(checkpointId)) return;
       let retryInSliceMs: number | null = null;
       try {
-        const { done } = await advanceChapterGeneration(checkpointId, { deadline });
+        const firstInSlice = stepsTried === 0;
+        stepsTried++;
+        const { done } = await advanceChapterGeneration(checkpointId, { deadline, firstInSlice });
         if (done) return;
         await db.generationCheckpoint.updateMany({ where: { id: checkpointId }, data: { failedSteps: 0, lastError: null } });
         continue; // the next step checks for itself whether it fits before the deadline
@@ -222,7 +226,7 @@ export async function runGenerationSlice(checkpointId: string, delaySeconds = 0,
     clearInterval(heartbeat);
     await lease.release();
     // At the request-chain limit the run waits until something restarts it (the progress stream or a status read).
-    if (next && hop < MAX_HOPS) await chain(checkpointId, next.delaySeconds, hop + 1);
+    if (next && hop < MAX_HOPS()) await chain(checkpointId, next.delaySeconds, hop + 1);
   }
 }
 

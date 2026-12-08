@@ -36,6 +36,7 @@ import { SourcesSection, type ManualSourceDraft } from "./SourcesSection";
 import { ClientMaterialSection, type MaterialAction } from "./ClientMaterialSection";
 import { DOSSIER_BLOCK_LINE } from "@/lib/client-material/rules";
 import { cn, formatDateTime } from "@/lib/utils";
+import { PENDING_NOTICE, isPendingAnswer, pollUntil } from "@/lib/pending-work";
 
 /** Every department in Table A the COO can confirm (group labels are never a department). */
 const DEPARTMENT_NAMES = DEPARTMENTS.filter((d) => !d.group)
@@ -302,6 +303,26 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
         if (Array.isArray(data?.problems)) setProblems(data.problems);
         else setMessage(data?.message ?? data?.error ?? "That did not work. Try again.");
         return false;
+      }
+      if (isPendingAnswer(res, data)) {
+        // The work outlasted the request and carries on: show the card as it is, then read it until it changes.
+        const now = data.card as ModeCardData;
+        setCard(now);
+        setMessage(data.message ?? PENDING_NOTICE);
+        const before = JSON.stringify(now);
+        await pollUntil(async () => {
+          const r = await fetch(`/api/admin/projects/${card.projectId}/mode`, { cache: "no-store" });
+          if (!r.ok) return false;
+          const latest = (await r.json()) as ModeCardData;
+          if (JSON.stringify(latest) === before) return false;
+          setCard(latest);
+          setForm((f) => withSuggestion({ ...f, ...briefForm(latest) }, latest));
+          if (kind === "suggest_aim") setLockedAim(latest.brief?.draftedAim ?? "");
+          return true;
+        });
+        setMessage(done);
+        router.refresh();
+        return true;
       }
       const next = data as ModeCardData;
       setCard(next);

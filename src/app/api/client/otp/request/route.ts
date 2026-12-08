@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { z } from "zod";
 import { sendMail } from "@/lib/mailer";
 import { requestCode } from "@/lib/services/client-otp";

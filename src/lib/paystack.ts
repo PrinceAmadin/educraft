@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { onVercel } from "@/lib/host";
 
 /**
  * Thin wrapper over Paystack's REST API — no SDK dependency, just fetch.
@@ -25,9 +26,9 @@ export function callbackBaseUrl(): string {
   // A localhost override is what a developer copies from .env.local into Vercel.
   // On a real deployment it would send every paying client to a page on their
   // own machine, so it is ignored there.
-  const onVercel = Boolean(process.env.VERCEL);
+  const deployed = onVercel() || process.env.APP_ENV !== undefined;
   const isLocal = override ? /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(override.trim()) : false;
-  if (override && !(onVercel && isLocal)) return override.replace(/\/+$/, "");
+  if (override && !(deployed && isLocal)) return override.replace(/\/+$/, "");
   if (process.env.VERCEL_ENV === "production" && process.env.VERCEL_PROJECT_PRODUCTION_URL) {
     return `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`;
   }

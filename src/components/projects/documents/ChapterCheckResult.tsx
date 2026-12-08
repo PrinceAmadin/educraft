@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { CHAPTER_REVIEW_TEXT } from "@/lib/chapter-review";
 import type { CheckView } from "@/lib/quality/chapter-gate";
 import { cn } from "@/lib/utils";
+import { PENDING_NOTICE, isPendingAnswer, pollUntil } from "@/lib/pending-work";
 
 /**
  * Chapter gate: one chapter check's result (the AI text's, or an upload's), for the COO's card and the
@@ -50,6 +51,15 @@ export function ChapterCheckResult({
       const res = await fetch(figuresUrl, { method: "POST" });
       const data = (await res.json().catch(() => null)) as { error?: string; drawn?: number; failed?: { description: string }[] } | null;
       if (!res.ok) throw new Error(data?.error ?? "That didn't go through. Try again.");
+      if (isPendingAnswer(res, data)) {
+        // Still drawing after the request ran out: the figures are saved as they land; refresh until then.
+        setDrawNote(PENDING_NOTICE);
+        await pollUntil(async () => {
+          router.refresh();
+          return false;
+        }, { everyMs: 15_000, forMs: 3 * 60_000 });
+        return;
+      }
       const failed = data?.failed?.length ?? 0;
       setDrawNote(
         `${data?.drawn ?? 0} figure${data?.drawn === 1 ? "" : "s"} drawn${failed ? `; ${failed} could not be drawn and stay${failed === 1 ? "s" : ""} for the specialist` : ""}. The chapter is being checked again.`,

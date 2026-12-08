@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { sendMail } from "@/lib/mailer";
 import { ApplicationError, submitApplication } from "@/lib/services/applications";
 import { ambassadorApplicationSchema } from "@/lib/validations/application";

@@ -1,3 +1,4 @@
+import { isProductionDeploy } from "@/lib/host";
 /**
  * Local and preview runs share the live database and the Gmail sender, so a
  * test on a made-up project would ring the real team's bells and land in their
@@ -10,7 +11,7 @@
  */
 
 export function qaNotifyOnly(): string[] | null {
-  if (process.env.VERCEL_ENV === "production") return null;
+  if (isProductionDeploy()) return null;
   const raw = process.env.QA_NOTIFY_ONLY?.trim();
   if (!raw) return null;
   const list = raw

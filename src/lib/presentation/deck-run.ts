@@ -16,8 +16,9 @@
  * Server only.
  */
 
+import { maxHops } from "@/lib/host";
 import crypto from "crypto";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { Prisma, type PresentationRun } from "@prisma/client";
 import { db } from "@/lib/db";
 import { callClaudeForJson } from "@/lib/anthropic";
@@ -51,7 +52,7 @@ import { morphReport } from "./inject-morph";
 
 
 const LEASE_MS = 310_000;
-const MAX_HOPS = 6;
+const MAX_HOPS = (): number => maxHops(6);
 const MAX_FAILURES = 3;
 const MAX_REFUSALS = MAX_PLAN_ATTEMPTS;
 const QUIET_MS = 90_000;
@@ -371,7 +372,7 @@ export async function runDeckStep(runId: string, ctx: { invokedAt: number; hop: 
   } finally {
     await db.presentationRun.updateMany({ where: { id: runId, lockedUntil: until }, data: { lockedUntil: null } }).catch(() => undefined);
   }
-  if (again && ctx.hop < MAX_HOPS) await scheduleStep(runId, ctx.hop + 1).catch((e) => console.error("[deck] could not hand over", e));
+  if (again && ctx.hop < MAX_HOPS()) await scheduleStep(runId, ctx.hop + 1).catch((e) => console.error("[deck] could not hand over", e));
 }
 
 // ── Building ──────────────────────────────────────────────────────────

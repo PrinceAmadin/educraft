@@ -1,4 +1,4 @@
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { db } from "@/lib/db";
 import { sendMail } from "@/lib/mailer";
 import { realEmail } from "@/lib/client-email";

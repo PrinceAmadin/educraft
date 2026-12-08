@@ -1,5 +1,5 @@
 import type { UserRole } from "@prisma/client";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { db } from "@/lib/db";
 import { sendMail } from "@/lib/mailer";
 import { siteUrl } from "@/lib/site-url";

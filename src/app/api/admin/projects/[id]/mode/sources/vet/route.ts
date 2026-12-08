@@ -1,3 +1,4 @@
+import { finishWithinBudget, pendingResponse } from "@/lib/within-budget";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { opsGuard, parseBody } from "@/lib/services/operations/route-helpers";
@@ -22,8 +23,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   const body = await parseBody(req, bodySchema);
   if (!body.ok) return body.response;
   try {
-    await vetBriefCases(params.id, guard.actor, { all: body.data.all });
+    const within = await finishWithinBudget(vetBriefCases(params.id, guard.actor, { all: body.data.all }), "case vetting");
     const { card } = await getModeCard(params.id);
+    if (!within.finished) return pendingResponse("Still checking the cases. The ticks show on the card when the check finishes.", { card });
     return NextResponse.json(card, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return modeErrorResponse("POST /api/admin/projects/[id]/mode/sources/vet", error);

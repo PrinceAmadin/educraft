@@ -22,11 +22,22 @@ export const REPORT_CHAPTERS = 5;
  * works the length targets out from it, so the planner and the targets can never disagree.
  */
 export { WORDS_PER_PAGE };
-/** Words written per Claude call: about 60–120 seconds of output. A section longer than this is split across parts by its sub-sections. */
-export const PART_WORD_LIMIT = 2000;
+/** The usual words per Claude call. */
+const DEFAULT_PART_WORD_LIMIT = 2000;
+/**
+ * Words written per Claude call: about 60–120 seconds of output. A section longer than this is split across parts by its sub-sections.
+ * PART_WORD_LIMIT (600–2,000) lowers it on a host whose background work must finish in shorter windows; the chapter keeps its length, in more parts.
+ */
+export const PART_WORD_LIMIT = partWordLimit(process.env.PART_WORD_LIMIT);
 /** A section with no sub-sections to split it by may run this long in one call; a longer one sends the plan back. */
-export const MAX_UNSPLIT_SECTION_WORDS = 2500;
-export const MAX_PARTS = 16;
+export const MAX_UNSPLIT_SECTION_WORDS = PART_WORD_LIMIT + 500;
+/** 16 parts at the usual size; more, smaller parts when the limit is lowered (the longest chapter stays the same). */
+export const MAX_PARTS = Math.ceil((16 * DEFAULT_PART_WORD_LIMIT) / PART_WORD_LIMIT);
+
+export function partWordLimit(raw: string | undefined): number {
+  const n = Math.round(Number(raw));
+  return Number.isFinite(n) && n >= 600 && n <= DEFAULT_PART_WORD_LIMIT ? n : DEFAULT_PART_WORD_LIMIT;
+}
 /** Sonnet 5 counts roughly 1.6 tokens per English word; 2.5 leaves room, and thinking gets its own allowance on top. */
 const TOKENS_PER_WORD_CAP = 2.5;
 const THINKING_ALLOWANCE = 16_000;

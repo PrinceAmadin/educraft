@@ -43,3 +43,6 @@ video/
 EduCraft_Ambassador_Dashboard_Tutorial_16x9.mp4
 *.mp4
 .next-qa/
+
+# Database backups (never commit)
+/backups/

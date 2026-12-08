@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { runObjectivesCheck, verifyCheckRequest } from "@/lib/research/objectives-check";
 
 // Two judge attempts of at most 140 s each.

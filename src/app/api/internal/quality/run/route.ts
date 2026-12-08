@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { db } from "@/lib/db";
 import { effectiveRole } from "@/lib/rbac";
 import { verifyQualityToken, wakeRun } from "@/lib/generation/orchestrator";

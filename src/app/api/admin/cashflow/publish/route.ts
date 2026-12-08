@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { badRequest, requireSuperAdmin, serverError } from "@/lib/api";
 import { rateLimited } from "@/lib/rate-limit";
 import { CashflowPublishError, publishCashflow } from "@/lib/services/cashflow";

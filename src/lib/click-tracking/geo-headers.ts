@@ -55,7 +55,10 @@ function devSample(): ClickGeo | null {
 }
 
 export function readGeo(headers: Headers): ClickGeo {
-  const country = parseCountry(headers.get("x-vercel-ip-country") ?? null);
+  // Off Vercel (Hostinger) there are no x-vercel-ip-* headers; a CDN in front may still send the
+  // visitor's country (Cloudflare's cf-ipcountry). Nothing is guessed: what is not sent stays null.
+  const cdnCountry = (headers.get("cf-ipcountry") ?? headers.get("x-country-code") ?? "").trim().toUpperCase();
+  const country = parseCountry(headers.get("x-vercel-ip-country") ?? (/^[A-Z]{2}$/.test(cdnCountry) && cdnCountry !== "XX" ? cdnCountry : null));
   const regionCode = decode(headers.get("x-vercel-ip-country-region"))?.toUpperCase() ?? null;
 
   if (!country && !headers.get("x-vercel-ip-city")) {

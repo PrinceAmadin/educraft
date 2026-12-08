@@ -6,6 +6,7 @@ import { CHAPTER_REVIEW_TEXT } from "@/lib/chapter-review";
 import { projectReviewState } from "@/lib/services/chapter-review";
 import { opsGuard } from "@/lib/services/operations/route-helpers";
 import { runQualityGate } from "@/lib/quality-gate";
+import { finishWithinBudget, pendingResponse } from "@/lib/within-budget";
 import { qualityErrorResponse } from "@/lib/quality/routes";
 
 export const dynamic = "force-dynamic";
@@ -29,9 +30,11 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
     if (!review.allSettled) {
       return NextResponse.json({ error: CHAPTER_REVIEW_TEXT.notAllApproved(review.pending), code: "CHAPTERS_NOT_APPROVED", pending: review.pending }, { status: 409 });
     }
-    const result = await runQualityGate(project.id, guard.actor, { rebuild: true });
-    await wakeRun(project.id);
-    return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
+    const projectId = project.id;
+    const work = runQualityGate(projectId, guard.actor, { rebuild: true }).finally(() => wakeRun(projectId));
+    const outcome = await finishWithinBudget(work, "report rebuild");
+    if (!outcome.finished) return pendingResponse("The rebuilt report is still being checked. Its result shows here when it finishes.");
+    return NextResponse.json(outcome.value, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return qualityErrorResponse("POST /api/admin/projects/[id]/report/rebuild", error);
   }

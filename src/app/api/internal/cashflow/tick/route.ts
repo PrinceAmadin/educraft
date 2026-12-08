@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { cashflowTickCaller, noteCashflowSchedulerTick, runCashflowTick } from "@/lib/services/finance/cashflow-tick";
 
 export const dynamic = "force-dynamic";

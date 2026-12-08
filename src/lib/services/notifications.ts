@@ -1,5 +1,5 @@
 import { Prisma, type UserRole } from "@prisma/client";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { db } from "@/lib/db";
 import { sendPushToUsers } from "@/lib/services/push";
 import { mayNotify } from "@/lib/qa-scope";

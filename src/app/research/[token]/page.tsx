@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import Image from "next/image";
 import { LuDownload, LuExternalLink, LuFileText } from "react-icons/lu";
 import { CopyCitationButton } from "@/components/research/CopyCitationButton";

@@ -30,6 +30,7 @@
     "check:prompts": "tsx scripts/check-prompt-loader.ts",
     "check:degree-level": "tsx scripts/check-degree-level.ts",
     "check:generation": "tsx scripts/check-generation.ts",
+    "check:host": "tsx scripts/check-host.ts",
     "check:modes": "tsx scripts/check-mode-classifier.ts",
     "check:sources": "tsx scripts/check-source-stage.ts",
     "check:client-material": "tsx scripts/check-client-material.ts",

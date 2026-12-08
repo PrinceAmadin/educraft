@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { contentDisposition, downloadName } from "@/lib/files/policy";
 import { readReferencePdf } from "@/lib/services/research-files";
 import { loadSupervisorReference, recordSupervisorPdfDownload } from "@/lib/services/supervisor-package";

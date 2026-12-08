@@ -1,3 +1,4 @@
+import { maxHops, sliceBudgetMs } from "@/lib/host";
 import crypto from "crypto";
 import { db } from "@/lib/db";
 import { AnthropicError } from "@/lib/anthropic";
@@ -30,8 +31,8 @@ import { ACTIVE_STAGE_STATUSES, SourceStageError, YieldToNextSlice, advanceSourc
 
 const LEASE_MS = 150_000; // a web-search step may take 100 s
 const HEARTBEAT_MS = 20_000;
-const SLICE_DEADLINE_MS = 270_000;
-const MAX_HOPS = 5;
+const SLICE_DEADLINE_MS = (): number => sliceBudgetMs();
+const MAX_HOPS = (): number => maxHops(5);
 export const MAX_STAGE_FAILURES = 4;
 const MAX_DELAY_SECONDS = 20;
 
@@ -147,7 +148,7 @@ class Lease {
 
 export async function runSourceStageSlice(briefId: string, delaySeconds = 0, hop = 2, invokedAt = Date.now()): Promise<void> {
   if (delaySeconds > 0) await sleep(Math.min(delaySeconds, MAX_DELAY_SECONDS) * 1000);
-  const deadline = invokedAt + SLICE_DEADLINE_MS;
+  const deadline = invokedAt + SLICE_DEADLINE_MS();
   const lease = await Lease.take(briefId);
   if (!lease) return; // another slice has it, it is settled, or it stopped after repeated failures
   const heartbeat = setInterval(() => void lease.renew(), HEARTBEAT_MS);
@@ -183,7 +184,7 @@ export async function runSourceStageSlice(briefId: string, delaySeconds = 0, hop
   } finally {
     clearInterval(heartbeat);
     await lease.release();
-    if (next && hop < MAX_HOPS) await chain(briefId, next.delaySeconds, hop + 1);
+    if (next && hop < MAX_HOPS()) await chain(briefId, next.delaySeconds, hop + 1);
   }
 }
 

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { noteSchedulerTick, tickCaller, tickOrchestrator } from "@/lib/generation/orchestrator";
 import { reconcileSubOrders } from "@/lib/services/presentation/slides-order";
 

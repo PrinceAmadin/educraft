@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { sendMail } from "@/lib/mailer";
 import { siteUrl } from "@/lib/site-url";
 import { getHqContact } from "@/lib/services/hq-contact";

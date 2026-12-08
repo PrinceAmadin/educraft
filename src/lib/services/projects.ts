@@ -3,7 +3,7 @@ import { balancePaidSoFar, nextBalanceCharge } from "@/lib/services/finance/inst
 import { balanceComplete, INSTALMENT_TEXT } from "@/lib/finance/instalment-rules";
 import { FINISHED_STATUSES } from "@/lib/project-display";
 import { FINISHED_WORK_WHERE } from "@/lib/deliverables";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { db } from "@/lib/db";
 import { waitingLineHold } from "@/lib/cart";
 import { sqlTable } from "@/lib/db-schema";

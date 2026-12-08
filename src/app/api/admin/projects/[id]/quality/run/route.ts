@@ -4,6 +4,9 @@ import { wakeRun } from "@/lib/generation/orchestrator";
 import { projectNotFound } from "@/lib/generation/route-helpers";
 import { opsGuard } from "@/lib/services/operations/route-helpers";
 import { runQualityGate } from "@/lib/quality-gate";
+import { finishWithinBudget, pendingResponse } from "@/lib/within-budget";
+
+const QUALITY_STILL_RUNNING = "The quality check is still running. Its result shows here when it finishes.";
 import { qualityErrorResponse } from "@/lib/quality/routes";
 
 export const dynamic = "force-dynamic";
@@ -22,9 +25,11 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
   try {
     const project = await resolveGenerationProject(params.id);
     if (!project) return projectNotFound();
-    const result = await runQualityGate(project.id, guard.actor);
-    await wakeRun(project.id); // D9: the report's run reads this result on its next tick
-    return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
+    const projectId = project.id;
+    const work = runQualityGate(projectId, guard.actor).finally(() => wakeRun(projectId)); // D9: the report's run reads this result on its next tick
+    const outcome = await finishWithinBudget(work, "quality gate");
+    if (!outcome.finished) return pendingResponse(QUALITY_STILL_RUNNING);
+    return NextResponse.json(outcome.value, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return qualityErrorResponse("POST /api/admin/projects/[id]/quality/run", error);
   }

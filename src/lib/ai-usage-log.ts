@@ -1,4 +1,4 @@
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { db } from "@/lib/db";
 import { costUsd, type CacheTtl } from "@/lib/ai-pricing";
 import { getUsdToNairaRate } from "@/lib/fx-rate";

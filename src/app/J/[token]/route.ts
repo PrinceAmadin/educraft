@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { db } from "@/lib/db";
 import { drainClickRetryQueue, recordClick } from "@/lib/click-tracking/record-click";
 import { recruitScanCode } from "@/lib/click-tracking/namespaces";

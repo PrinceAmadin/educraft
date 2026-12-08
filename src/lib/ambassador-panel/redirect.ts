@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { redisConfigured, withRedis } from "@/lib/ambassador-panel/redis";
 import { drainClickRetryQueue, recordClick } from "@/lib/click-tracking/record-click";
 import { redirectWithVisitor, resolveVisitorId } from "@/lib/click-tracking/visitor-cookie";

@@ -5,6 +5,7 @@
  * Excel reader or the file store). The actions are in orchestrator.ts.
  */
 
+import { deployEnv } from "@/lib/host";
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { expectedChapters } from "@/lib/deliverables";
@@ -17,7 +18,7 @@ export const GENERATION_PAUSED_SETTING = "generation_paused";
 
 /** A run belongs to the server that started it; a tick only works on its own server's runs. */
 export function currentRunner(): string {
-  return process.env.ORCHESTRATOR_RUNNER || process.env.VERCEL_ENV || "development";
+  return process.env.ORCHESTRATOR_RUNNER || deployEnv();
 }
 
 /** The off switch: nothing new starts while it is on; chapters being written finish. */

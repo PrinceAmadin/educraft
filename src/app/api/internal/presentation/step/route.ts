@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { runDeckStep, verifyDeckToken } from "@/lib/presentation/deck-run";
 
 export const maxDuration = 300;

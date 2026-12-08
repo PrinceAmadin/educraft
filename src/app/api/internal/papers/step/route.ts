@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { runPaperSlice, verifyPaperToken } from "@/lib/publication/paper-run";
 
 export const maxDuration = 300;

@@ -16,12 +16,13 @@
  * on by the next read of the Papers tab.
  */
 
+import { maxHops, sliceBudgetMs } from "@/lib/host";
 import { fixMechanicalVoice } from "@/lib/quality/voice-scan";
 import crypto from "crypto";
 import mammoth from "mammoth";
 import path from "path";
 import { Packer } from "docx";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { Prisma, type PaperRun } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ClaudeStreamError, streamClaude, type ClaudeContentBlock, type ClaudeStreamResult, type ClaudeTextBlock } from "@/lib/anthropic";
@@ -60,9 +61,9 @@ import { PaperSourceError, paperMedia, pdfAttachment, resolvePaperSource } from 
 const TEMPLATE_PATH = path.join(process.cwd(), "prompts", "publication", "MASTER PUBLICATION PAPER GENERATION TEMPLATE.docx");
 /** A lease longer than a function can live (300 s): the slice that holds it cannot be outlived by it. */
 const LEASE_MS = 310_000;
-const SLICE_DEADLINE_MS = 270_000;
+const SLICE_DEADLINE_MS = (): number => sliceBudgetMs();
 const SAFETY_MS = 10_000;
-const MAX_HOPS = 5;
+const MAX_HOPS = (): number => maxHops(5);
 const MAX_FAILURES = 4;
 const MAX_PLAN_REFUSALS = 3;
 /** A run with a lapsed lease and nothing written for this long is carried on by the next read. */
@@ -362,7 +363,7 @@ export async function runPaperSlice(runId: string, ctx: { invokedAt: number; hop
   });
   if (took.count !== 1) return;
   const lease: Lease = { id: runId, until };
-  const deadline = ctx.invokedAt + SLICE_DEADLINE_MS;
+  const deadline = ctx.invokedAt + SLICE_DEADLINE_MS();
   let more = false;
   try {
     for (;;) {
@@ -397,7 +398,7 @@ export async function runPaperSlice(runId: string, ctx: { invokedAt: number; hop
     await db.paperRun.updateMany({ where: { id: runId, lockedUntil: until }, data: { lockedUntil: null } }).catch(() => undefined);
   }
   // Vercel refuses a chain more than five functions deep; past that, the next read of the tab carries on.
-  if (more && ctx.hop < MAX_HOPS) await scheduleSlice(runId, ctx.hop + 1).catch((e) => console.error("[paper] could not hand over", e));
+  if (more && ctx.hop < MAX_HOPS()) await scheduleSlice(runId, ctx.hop + 1).catch((e) => console.error("[paper] could not hand over", e));
 }
 
 // ─── Building and checking ───────────────────────────────────────────────────

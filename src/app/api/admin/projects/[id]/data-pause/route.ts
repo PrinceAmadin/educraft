@@ -1,3 +1,4 @@
+import { finishWithinBudget, pendingResponse } from "@/lib/within-budget";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { opsGuard, parseBody } from "@/lib/services/operations/route-helpers";
@@ -56,9 +57,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
     const actor = { userId: guard.actor.userId, role: "ADMIN" as const };
     const b = body.data;
-    if (b.action === "open") await openDataPause(project.id, b.afterChapter, { userId: guard.actor.userId });
-    else if (b.action === "regenerate_form") await regenerateDataForm(b.pauseId);
-    else if (b.action === "cancel") {
+    if (b.action === "open" || b.action === "regenerate_form") {
+      // Claude drafts the data form; on a host with a short request limit, answer before it and let the draft land.
+      const draft = b.action === "open" ? openDataPause(project.id, b.afterChapter, { userId: guard.actor.userId }) : regenerateDataForm(b.pauseId);
+      const projectId = project.id;
+      const within = await finishWithinBudget(draft.then(() => nudge(projectId)), "data form");
+      if (!within.finished) return pendingResponse("Claude is still drafting the data form. It shows here when it is ready.", { pauses: await getAdminPauses(project.id), dataByEduCraft: await dataSupplierOf(project.id) });
+    } else if (b.action === "cancel") {
       const owned = await db.pipelinePause.count({ where: { id: b.pauseId, projectId: project.id } });
       if (!owned) throw new DataPauseError("Pause not found", 404);
       if (!(await cancelDataPause(b.pauseId))) throw new DataPauseError("This pause has already ended.");
@@ -73,7 +78,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     else if (b.action === "verify") await verifyDataPause(actor, project.id, b.pauseId, b.chapterFileIds, b.values);
     else await requestMoreFiles(project.id, b.pauseId, b.note || null);
     // D9: a verified, cancelled, reopened or redrafted request is what the report's run was waiting for.
-    if (b.action === "verify" || b.action === "cancel" || b.action === "reopen" || b.action === "open" || b.action === "regenerate_form") await nudge(project.id);
+    if (b.action === "verify" || b.action === "cancel" || b.action === "reopen") await nudge(project.id);
     return NextResponse.json({ pauses: await getAdminPauses(project.id), dataByEduCraft: await dataSupplierOf(project.id) }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return dataPauseErrorResponse("POST /api/admin/projects/[id]/data-pause", error);

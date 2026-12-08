@@ -14,7 +14,7 @@
  * src/lib/topics/drafting.ts. Checked by `npm run check:topics`.
  */
 
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { watDateKey } from "@/lib/ambassadors/weeks";
 import { Prisma, type IntakeModeAnswer, type TopicStage } from "@prisma/client";
 import { db } from "@/lib/db";

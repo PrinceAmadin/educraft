@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { startChapterCheck, verifyChapterCheckToken } from "@/lib/services/chapter-gate";
 
 export const dynamic = "force-dynamic";

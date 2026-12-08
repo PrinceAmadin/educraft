@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { runSourceStageSlice, verifySourceStageToken } from "@/lib/research/source-stage-runner";
 
 // A slice drafts objectives or searches for sources for up to ~4.5 minutes inside this window.

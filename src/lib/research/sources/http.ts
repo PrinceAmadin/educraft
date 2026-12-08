@@ -1,3 +1,4 @@
+import { siteUrl } from "@/lib/site-url";
 /**
  * The one way the source stage calls an outside archive or court: an honest
  * User-Agent with a contact address, a timeout, and at most one request a
@@ -6,7 +7,7 @@
  */
 
 const CONTACT = process.env.RESEARCH_CONTACT_EMAIL || "educraft611@gmail.com";
-export const SOURCE_USER_AGENT = `EduCraftResearch/1.0 (+https://educraft-hq.vercel.app; ${CONTACT})`;
+export const SOURCE_USER_AGENT = `EduCraftResearch/1.0 (+${siteUrl()}; ${CONTACT})`;
 
 const MIN_GAP_MS = 1_000;
 const lastCall = new Map<string, number>();

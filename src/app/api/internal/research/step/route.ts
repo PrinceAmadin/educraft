@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { runResearchStep, verifyJobToken } from "@/lib/services/research-runner";
 
 // A slice works through many steps (about 3.5 minutes) inside this window.

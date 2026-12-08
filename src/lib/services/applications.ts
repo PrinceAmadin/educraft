@@ -1,5 +1,5 @@
 import bcrypt from "bcryptjs";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { nextId } from "@/lib/services/projects";

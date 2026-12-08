@@ -1,3 +1,4 @@
+import { maxHops, sliceBudgetMs } from "@/lib/host";
 import crypto from "crypto";
 import { db } from "@/lib/db";
 import { advanceResearchJob, ResearchError } from "@/lib/services/research";
@@ -30,9 +31,9 @@ import { selfBaseUrl } from "@/lib/self-base-url";
 
 const LEASE_MS = 90_000; // renewed after every step; longer than the slowest single step
 /** Don't start another step after this long into a slice — the function limit is 300s and one step can take ~40s. */
-const SLICE_BUDGET_MS = 220_000;
+const SLICE_BUDGET_MS = (): number => Math.min(220_000, sliceBudgetMs() - 50_000);
 /** Vercel allows 5 functions deep in one request chain; the request that started the job is #1. */
-const MAX_HOPS = 5;
+const MAX_HOPS = (): number => maxHops(5);
 const MAX_CONSECUTIVE_FAILURES = 4;
 const MAX_DELAY_SECONDS = 20;
 
@@ -130,7 +131,7 @@ export async function runResearchStep(jobId: string, delaySeconds = 0, hop = 2):
         await db.researchJob.updateMany({ where: { id: jobId }, data: { lockedUntil: null, lastStepAt: new Date(), failedSteps: 0 } });
         return;
       }
-      if (Date.now() - sliceStart < SLICE_BUDGET_MS) {
+      if (Date.now() - sliceStart < SLICE_BUDGET_MS()) {
         // Keep the lease and carry on with the next step in this same invocation.
         await db.researchJob.updateMany({ where: { id: jobId }, data: { lockedUntil: lease(), lastStepAt: new Date(), failedSteps: 0 } });
         continue;
@@ -138,7 +139,7 @@ export async function runResearchStep(jobId: string, delaySeconds = 0, hop = 2):
 
       // Out of slice time: hand over to a fresh invocation.
       await db.researchJob.updateMany({ where: { id: jobId }, data: { lockedUntil: null, lastStepAt: new Date(), failedSteps: 0 } });
-      if (hop < MAX_HOPS) await chain(jobId, 0, hop + 1);
+      if (hop < MAX_HOPS()) await chain(jobId, 0, hop + 1);
       // else: at the request-chain limit. The job stays put until something resumes it.
       return;
     } catch (error) {
@@ -175,5 +176,5 @@ async function handleStepFailure(jobId: string, error: unknown, hop: number): Pr
   }
 
   await db.researchJob.update({ where: { id: jobId }, data: { lockedUntil: null, failedSteps, lastStepAt: new Date() } });
-  if (hop < MAX_HOPS) await chain(jobId, 5 * failedSteps, hop + 1);
+  if (hop < MAX_HOPS()) await chain(jobId, 5 * failedSteps, hop + 1);
 }

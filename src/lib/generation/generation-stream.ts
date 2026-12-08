@@ -1,3 +1,4 @@
+import { requestBudgetMs } from "@/lib/host";
 import { getUsdToNairaRate } from "@/lib/ai-usage-log";
 import { generationContext, listPauseSnapshots, projectPhase } from "@/lib/services/generation-dashboard";
 import { queueStateFor } from "@/lib/services/generation-queue";
@@ -13,8 +14,8 @@ const POLL_MS = 2000;
 const QUEUE_EVERY_TICKS = 3;
 /** A comment line this often keeps proxies from closing a quiet stream. */
 const KEEPALIVE_MS = 15_000;
-/** The stream closes itself before the function limit; EventSource reconnects after `retry`. */
-const STREAM_MAX_MS = 240_000;
+/** The stream closes itself before the host's request limit (240 s on Vercel, about 80 s on Hostinger); EventSource reconnects after `retry`. */
+const STREAM_MAX_MS = (): number => Math.min(240_000, requestBudgetMs() - 15_000);
 const RECONNECT_MS = 3000;
 /** At most one restart of a stalled run per stream per minute (the lease makes extra ones harmless anyway). */
 const RESUME_EVERY_MS = 60_000;
@@ -83,7 +84,7 @@ export function generationEventStream(opts: GenerationStreamOptions): Response {
       // Read alongside the first tick rather than before it: every round trip counts on a slow link.
       const contextRead = opts.queue ? generationContext(opts.projectId).catch(() => null) : Promise.resolve(null);
 
-      while (!closed && Date.now() - started < STREAM_MAX_MS) {
+      while (!closed && Date.now() - started < STREAM_MAX_MS()) {
         try {
           const [rows, pauses] = await Promise.all([
             listGenerationSnapshots(opts.projectId, opts.chapter),

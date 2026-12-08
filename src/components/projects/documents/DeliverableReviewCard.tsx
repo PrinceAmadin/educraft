@@ -31,6 +31,7 @@ import { isFinishedWork } from "@/lib/deliverables";
 import { ReadbackSummary } from "@/components/projects/documents/ReadbackSummary";
 import { ChapterCheckResult } from "@/components/projects/documents/ChapterCheckResult";
 import { cn, formatDate } from "@/lib/utils";
+import { PENDING_NOTICE, isPendingAnswer, pollUntil } from "@/lib/pending-work";
 
 export interface ClientContact {
   waNumber: string | null;
@@ -771,6 +772,15 @@ function RebuildFromChapters({ projectCode }: { projectCode: string }) {
       const res = await fetch(`/api/admin/projects/${encodeURIComponent(projectCode)}/report/rebuild`, { method: "POST" });
       const data = (await res.json().catch(() => null)) as { error?: string; passed?: boolean; qualityScore?: number; totalChecks?: number; autoSubmitError?: string | null } | null;
       if (!res.ok) throw new Error(data?.error ?? "That didn't go through. Try again.");
+      if (isPendingAnswer(res, data)) {
+        // The check outlasted the request and carries on; its result lands on the Report tab.
+        setMessage({ tone: "ok", text: PENDING_NOTICE });
+        await pollUntil(async () => {
+          router.refresh();
+          return false;
+        }, { everyMs: 15_000, forMs: 3 * 60_000 });
+        return;
+      }
       setMessage(
         data?.passed
           ? { tone: "ok", text: `Rebuilt from the approved chapters and checked (${data.qualityScore} of ${data.totalChecks}).${data.autoSubmitError ? ` It could not be recorded: ${data.autoSubmitError}` : ""}` }

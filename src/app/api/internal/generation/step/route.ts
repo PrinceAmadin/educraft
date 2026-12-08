@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { waitUntil } from "@vercel/functions";
+import { waitUntil } from "@/lib/background";
 import { runGenerationSlice, verifyGenerationToken } from "@/lib/generation/generation-runner";
 
 // A slice writes parts back to back for up to ~4.75 minutes inside this window.

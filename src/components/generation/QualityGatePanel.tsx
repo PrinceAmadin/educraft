@@ -21,6 +21,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { QualityRunResponse } from "@/lib/quality-gate";
 import type { QualityItem } from "@/lib/quality/types";
 import { cn, formatDateTime } from "@/lib/utils";
+import { PENDING_NOTICE, isPendingAnswer, pollUntil } from "@/lib/pending-work";
 
 const LAYERS: { key: "formattingScore" | "structuralScore" | "referenceScore" | "voiceScore"; label: string; total: number }[] = [
   { key: "formattingScore", label: "Formatting", total: LAYER_TOTALS.formatting },
@@ -101,6 +102,7 @@ export function QualityGatePanel({
         setError(json?.error ?? "That didn't work. Try again.");
         return null;
       }
+      if (isPendingAnswer(res, json)) return { pending: true as const, message: String(json?.message ?? PENDING_NOTICE) };
       return json;
     } catch {
       setError("Could not reach EduCraft. Check your connection and try again.");
@@ -111,8 +113,23 @@ export function QualityGatePanel({
   }
 
   async function run() {
+    const before = report?.ranAt ?? null;
     const json = await post("run", "run");
     if (!json) return;
+    if ((json as { pending?: boolean }).pending) {
+      // The check outlasted the request: it carries on in the background; read its saved result until it lands.
+      setNotice((json as { message: string }).message);
+      const landed = await pollUntil(async () => {
+        const res = await fetch(endpoint, { cache: "no-store" });
+        const body = (await res.json().catch(() => null)) as QualityRunResponse | null;
+        if (!res.ok || !body || !body.ranAt || body.ranAt === before) return false;
+        setReport(body);
+        return true;
+      });
+      setNotice(landed ? null : "The quality check is taking longer than expected. Reload this page in a few minutes to see its result.");
+      router.refresh();
+      return;
+    }
     setReport(json as QualityRunResponse);
     if ((json as QualityRunResponse).autoSubmitError) setError(`The report passed but could not be sent to QA: ${(json as QualityRunResponse).autoSubmitError}`);
     router.refresh();

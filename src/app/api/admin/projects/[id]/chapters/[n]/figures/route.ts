@@ -1,3 +1,4 @@
+import { finishWithinBudget, pendingResponse } from "@/lib/within-budget";
 import { NextRequest, NextResponse } from "next/server";
 import { badRequest, serverError } from "@/lib/api";
 import { db } from "@/lib/db";
@@ -26,7 +27,9 @@ export async function POST(_req: NextRequest, { params }: { params: { id: string
   try {
     const project = await db.project.findFirst({ where: { OR: [{ id: params.id }, { projectId: params.id }] }, select: { id: true } });
     if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
-    const outcome = await drawCompletedChapterFigures(project.id, chapter);
+    const within = await finishWithinBudget(drawCompletedChapterFigures(project.id, chapter), "chapter figures");
+    if (!within.finished) return pendingResponse("The figures are still being drawn. They show on the chapter when they are ready.");
+    const outcome = within.value;
     return NextResponse.json({ drawn: outcome.drawn, failed: outcome.failed, leftForSpecialist: outcome.leftForSpecialist });
   } catch (error) {
     if (error instanceof ChapterFiguresError) return NextResponse.json({ error: error.message }, { status: error.status });
