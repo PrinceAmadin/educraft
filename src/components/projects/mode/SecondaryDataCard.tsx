@@ -9,6 +9,7 @@ import type { SecondaryDataResponse, SecondaryDataStatus } from "@/lib/services/
 import { isPermanentMissing, MISSING_CODE_LABELS, type MissingItem } from "@/lib/data-fetchers/dataset-csv";
 import type { RequestLogEntry } from "@/lib/data-fetchers/timed-fetch";
 import { formatDateTime } from "@/lib/utils";
+import { isPendingAnswer, PENDING_NOTICE, pollUntil } from "@/lib/pending-work";
 
 /**
  * A Mode 5 project's dataset, fetched for the model its Chapter 3 specifies
@@ -36,8 +37,23 @@ export function SecondaryDataCard({ initial, endpoint, uploadEndpoint, filesBase
     setError(null);
     setFailed(null);
     try {
+      const before = JSON.stringify(status.latest ?? null);
       const res = await fetch(endpoint, { method: "POST" });
       const body = await res.json().catch(() => null);
+      if (isPendingAnswer(res, body)) {
+        // The host answered before the fetch finished; it carries on and saves the dataset.
+        setError(PENDING_NOTICE);
+        const landed = await pollUntil(async () => {
+          const r = await fetch(endpoint, { cache: "no-store" }).catch(() => null);
+          const s = r?.ok ? ((await r.json().catch(() => null)) as SecondaryDataStatus | null) : null;
+          if (!s || JSON.stringify(s.latest ?? null) === before) return false;
+          setStatus(s);
+          return true;
+        });
+        if (landed) setError(null);
+        else await refreshStatus();
+        return;
+      }
       if (!res.ok) {
         setError(body?.error ?? "That didn't work. Try again.");
         if (body?.missing || body?.requests) setFailed({ missing: body.missing, requests: body.requests });

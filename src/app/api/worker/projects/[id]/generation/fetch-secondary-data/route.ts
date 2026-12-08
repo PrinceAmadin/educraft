@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireWorker, serverError } from "@/lib/api";
 import { resolveGenerationProject } from "@/lib/generation/generate-chapter";
 import { projectNotFound, secondaryDataErrorBody } from "@/lib/generation/route-helpers";
+import { finishWithinBudget, pendingResponse } from "@/lib/within-budget";
 import { runSecondaryDataFetch, secondaryDataResponse, secondaryDataStatus, SecondaryDataError } from "@/lib/services/secondary-data";
 
 export const dynamic = "force-dynamic";
@@ -35,7 +36,9 @@ export async function POST(_req: Request, { params }: { params: { id: string } }
   try {
     const project = await resolveGenerationProject(params.id, guard.workerId);
     if (!project) return projectNotFound();
-    const result = await runSecondaryDataFetch(project.id, { userId: guard.userId, role: "WORKER" });
+    const done = await finishWithinBudget(runSecondaryDataFetch(project.id, { userId: guard.userId, role: "WORKER" }), "secondary data fetch");
+    if (!done.finished) return pendingResponse("The data is still being fetched. It is saved here when it is ready.");
+    const result = done.value;
     return NextResponse.json(secondaryDataResponse(result.projectCode, result), { headers: NO_STORE });
   } catch (error) {
     if (error instanceof SecondaryDataError) return NextResponse.json(secondaryDataErrorBody(error), { status: error.status, headers: NO_STORE });

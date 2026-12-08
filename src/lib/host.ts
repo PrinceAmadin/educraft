@@ -27,8 +27,8 @@ export function isProductionDeploy(): boolean {
 
 /** Vercel's function limit for the routes that declare maxDuration = 300, less room for saves. */
 const VERCEL_BUDGET_MS = 270_000;
-/** Hostinger answers a request for at most 120 s; this leaves room for saves and the answer. */
-const DEFAULT_HOST_BUDGET_MS = 95_000;
+/** Hostinger's proxy cuts a request at 60 s (measured 8 Dec 2026: nginx 504 at 59 s, though the plan says 120 s); this leaves room for saves and the answer. */
+const DEFAULT_HOST_BUDGET_MS = 50_000;
 const MIN_BUDGET_MS = 30_000;
 
 function budgetFromEnv(name: string): number | null {

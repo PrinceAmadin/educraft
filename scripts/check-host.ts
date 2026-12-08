@@ -47,7 +47,7 @@ withEnv({ ...clean, VERCEL: "1", VERCEL_ENV: "preview" }, () => {
 withEnv({ ...clean, APP_ENV: "production" }, () => {
   check("hostinger production: not vercel", !onVercel());
   check("hostinger production: production", isProductionDeploy());
-  check("hostinger: request budget 95 s, under the 120 s limit", requestBudgetMs() === 95_000 && requestBudgetMs() < 120_000);
+  check("hostinger: request budget 50 s, under the measured 60 s proxy cut", requestBudgetMs() === 50_000 && requestBudgetMs() < 60_000);
   check("hostinger: background slices keep 270 s unless told otherwise", sliceBudgetMs() === 270_000);
   check("hostinger: no hop limit (no 508 rule)", maxHops(5) > 1000);
 });

@@ -9,7 +9,7 @@ import { requestBudgetMs } from "@/lib/host";
  * and let the work finish in the background.
  *
  * On Vercel the budget is 270 s, so nothing changes there. On Hostinger it is
- * about 85 s, under its 120 s limit. The work saves its own result (the
+ * about 40 s, under its measured 60 s proxy cut. The work saves its own result (the
  * QaReview row, the brief, the figures), so the page shows it once it lands:
  * the browser keeps checking (see pending-work.ts), and a person who leaves
  * finds it there when they come back.
