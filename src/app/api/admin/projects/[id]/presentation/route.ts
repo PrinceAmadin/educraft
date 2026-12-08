@@ -6,7 +6,7 @@ import { resolveGenerationProject } from "@/lib/generation/generate-chapter";
 import { projectNotFound } from "@/lib/generation/route-helpers";
 import { presentationState, refreshDeckChecks, setDeckTheme, startDeck } from "@/lib/presentation/deck-run";
 import { deckError, deckScope } from "@/lib/presentation/deck-respond";
-import { THEME_KEYS } from "@/lib/presentation/themes";
+import { isThemeKey } from "@/lib/presentation/themes";
 import { addSlidesOrder, reconcileSubOrders, requestSlidesFree, slidesOffer, SlidesOrderError } from "@/lib/services/presentation/slides-order";
 import { TransitionError } from "@/lib/services/projects";
 import { actorFor } from "@/lib/services/operations/actor";
@@ -35,7 +35,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   }
 }
 
-const theme = { themeKey: z.enum(THEME_KEYS), themeTone: z.enum(["dark", "white"]) };
+// A house theme, or the client's own colour ("custom:RRGGBB").
+const theme = { themeKey: z.string().max(20).refine(isThemeKey, "Choose a theme"), themeTone: z.enum(["dark", "white"]) };
 const chapter = z.number().int().min(1).max(9);
 const bodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("start"), from: chapter, to: chapter, orderProjectId: z.string().min(1).optional().nullable(), ...theme }),

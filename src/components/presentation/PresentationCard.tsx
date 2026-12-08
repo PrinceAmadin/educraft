@@ -7,7 +7,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime } from "@/lib/utils";
-import { allThemes, deckTheme, type ThemeKey, type ThemeTone } from "@/lib/presentation/themes";
+import { allThemes, customThemeKey, deckTheme, isCustomThemeKey, type ThemeKey, type ThemeTone } from "@/lib/presentation/themes";
 import type { DeckView, PresentationState, StoredDeckChecks } from "@/lib/presentation/deck-run";
 import { MAX_PLAN_ATTEMPTS } from "@/lib/presentation/slide-types";
 import { ProgressBar } from "@/components/generation/ProgressBar";
@@ -30,6 +30,9 @@ export const PRESENTATION_CARD_TEXT = {
   wholeDocument: "The whole report",
   theme: "Theme",
   recommended: "HQ's pick",
+  clientColour: "Client's colour",
+  ownColour: "Another colour",
+  clientColourHint: "The deck is built in this colour, lightened or deepened just enough to read on the slide.",
   dark: "Dark",
   white: "White",
   build: (label: string) => `Build deck on ${label}`,
@@ -103,6 +106,50 @@ function runsOf(written: number[]): number[][] {
   return runs;
 }
 
+/** The client's own colour: their pick from the order form, or any colour the specialist chooses. */
+function CustomColourPicker({ value, tone, onChange, recommended }: { value: ThemeKey; tone: ThemeTone; onChange: (k: ThemeKey, t: ThemeTone) => void; recommended: ThemeKey }) {
+  const selected = isCustomThemeKey(value);
+  const hex = selected ? value.slice(7) : isCustomThemeKey(recommended) ? recommended.slice(7) : "0D9488";
+  const shown = deckTheme(`custom:${hex}`, tone);
+  const fromClient = isCustomThemeKey(recommended) && recommended === `custom:${hex}`;
+  return (
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={selected}
+          onClick={() => onChange(`custom:${hex}`, tone)}
+          className={`flex min-h-[48px] items-center gap-2 rounded-xl px-3 py-2 text-left text-sm transition-colors ${selected ? "bg-primary/10 text-foreground ring-2 ring-primary" : "bg-zone text-muted-foreground hover:text-foreground"}`}
+        >
+          <span className="relative inline-flex h-7 w-7 shrink-0 overflow-hidden rounded-full" aria-hidden style={{ background: `#${shown.tokens.base}`, boxShadow: `inset 0 0 0 1px #${shown.tokens.line}` }}>
+            <span className="absolute bottom-0 right-0 h-3.5 w-3.5 rounded-full" style={{ background: `#${shown.tokens.accent}` }} />
+          </span>
+          <span className="min-w-0">
+            <span className="block font-medium text-foreground">{fromClient ? PRESENTATION_CARD_TEXT.clientColour : PRESENTATION_CARD_TEXT.ownColour}</span>
+            <span className="block font-mono text-xs text-muted-foreground">#{hex}</span>
+            {fromClient && recommended === value ? <span className="block text-xs text-primary">{PRESENTATION_CARD_TEXT.recommended}</span> : null}
+          </span>
+        </button>
+        <label className="flex min-h-[48px] cursor-pointer items-center gap-2 rounded-xl bg-zone px-3 text-sm text-muted-foreground hover:text-foreground">
+          <input
+            type="color"
+            value={`#${hex.toLowerCase()}`}
+            onChange={(e) => {
+              const key = customThemeKey(e.target.value);
+              if (key) onChange(key, tone);
+            }}
+            className="h-7 w-9 cursor-pointer rounded border-0 bg-transparent p-0"
+            aria-label={PRESENTATION_CARD_TEXT.ownColour}
+          />
+          {PRESENTATION_CARD_TEXT.ownColour}
+        </label>
+      </div>
+      {selected ? <p className="text-xs text-muted-foreground">{PRESENTATION_CARD_TEXT.clientColourHint}</p> : null}
+    </div>
+  );
+}
+
 function ThemePicker({ value, tone, onChange, recommended }: { value: ThemeKey; tone: ThemeTone; onChange: (k: ThemeKey, t: ThemeTone) => void; recommended: ThemeKey }) {
   const dark = THEMES.filter((t) => t.tone === "dark");
   return (
@@ -131,6 +178,7 @@ function ThemePicker({ value, tone, onChange, recommended }: { value: ThemeKey; 
           );
         })}
       </div>
+      <CustomColourPicker value={value} tone={tone} recommended={recommended} onChange={onChange} />
       <div className="inline-flex rounded-xl bg-zone p-1" role="radiogroup" aria-label="Background">
         {(["dark", "white"] as const).map((t) => (
           <button

@@ -40,7 +40,8 @@ import {
   type DeckRange,
 } from "./deck-plan";
 import { DeckSourceError, deckMedia, deckReportInfo, readDeckSource, type DeckReportInfo } from "./deck-source";
-import { deckTheme, isThemeKey, isThemeTone, recommendTheme, type ThemeKey, type ThemeTone } from "./themes";
+import { clientColourTheme, deckTheme, isThemeKey, isThemeTone, recommendTheme, type ThemeKey, type ThemeTone } from "./themes";
+import { isStandaloneSlidesOrder } from "./deck-plan";
 import { schoolLogoFor } from "./school-logos";
 import { siteUrl } from "@/lib/site-url";
 import { LOGO_KEY, layoutDeck, outOfBounds, textProblems, type DeckMeta, type LaidSlide } from "./layout";
@@ -78,7 +79,7 @@ export const DECK_RUN_TEXT = {
   running: "This deck is being planned now.",
   notFound: "Deck not found.",
   notBuilt: "This deck has not been planned yet.",
-  badTheme: "Pick one of the house themes.",
+  badTheme: "Pick one of the house themes, or a colour.",
 } as const;
 
 // ── Allowances: which decks this report may have ──────────────────────
@@ -98,11 +99,16 @@ export interface DeckAllowance {
   included: boolean;
   includedUsedBy: number | null;
   orders: DeckOrder[];
+  /** A standalone slides order: its one deck is its own; it needs its downpayment first. */
+  standalone: { paid: boolean } | null;
 }
 
 export async function deckAllowance(reportProjectDbId: string): Promise<DeckAllowance> {
   const [report, children, runs] = await Promise.all([
-    db.project.findUnique({ where: { id: reportProjectDbId }, select: { service: { select: { serviceCode: true } } } }),
+    db.project.findUnique({
+      where: { id: reportProjectDbId },
+      select: { parentProjectId: true, isProBono: true, downpaymentStatus: true, service: { select: { serviceCode: true } } },
+    }),
     db.project.findMany({
       where: { parentProjectId: reportProjectDbId, service: { serviceCode: { in: [...SLIDE_ORDER_CODES] } }, status: { notIn: ["CANCELLED", "REFUNDED"] } },
       select: { id: true, projectId: true, isProBono: true, downpaymentStatus: true, status: true, service: { select: { serviceCode: true } } },
@@ -111,8 +117,10 @@ export async function deckAllowance(reportProjectDbId: string): Promise<DeckAllo
     db.presentationRun.findMany({ where: { projectId: reportProjectDbId }, select: { deckNumber: true, orderProjectId: true } }),
   ]);
   const byOrder = new Map(runs.filter((r) => r.orderProjectId).map((r) => [r.orderProjectId as string, r.deckNumber]));
+  const standalone = report && isStandaloneSlidesOrder(report.service.serviceCode, report.parentProjectId);
   return {
-    included: includesSlides(report?.service.serviceCode),
+    included: includesSlides(report?.service.serviceCode) || Boolean(standalone),
+    standalone: standalone && report ? { paid: report.isProBono || report.downpaymentStatus === "Verified" } : null,
     includedUsedBy: runs.find((r) => !r.orderProjectId)?.deckNumber ?? null,
     orders: children.map((c) => ({
       id: c.id,
@@ -169,6 +177,8 @@ export async function startDeck(input: StartDeckInput): Promise<PresentationRun>
       if (order.deckNumber !== null) throw new DeckRunError(DECK_RUN_TEXT.orderUsed, 409, "ORDER_USED");
       if (!order.paid) throw new DeckRunError(DECK_RUN_TEXT.orderNotPaid, 409, "NOT_PAID");
       orderProjectId = order.id;
+    } else if (allowance.standalone && !allowance.standalone.paid) {
+      throw new DeckRunError(DECK_RUN_TEXT.orderNotPaid, 409, "NOT_PAID");
     } else if (!allowance.included || allowance.includedUsedBy !== null) {
       const free = allowance.orders.find((o) => o.paid && o.deckNumber === null);
       if (!free) throw new DeckRunError(DECK_RUN_TEXT.noAllowance, 409, "NO_ALLOWANCE");
@@ -602,10 +612,24 @@ export async function presentationState(reportProjectDbId: string, opts: { resta
       refusals: r.refusals,
     };
   });
-  const canStartNew = (allowance.included && allowance.includedUsedBy === null) || allowance.orders.some((o) => o.paid && o.deckNumber === null);
+  const canStartNew =
+    (allowance.included && allowance.includedUsedBy === null && (!allowance.standalone || allowance.standalone.paid)) ||
+    allowance.orders.some((o) => o.paid && o.deckNumber === null);
+  // The client's colour from the order form is HQ's pick when they gave one (an order still
+  // waiting for its deck first, then the report's own form, as for a standalone slides order).
+  const formsWithColour = await db.project.findMany({
+    where: { id: { in: [...allowance.orders.map((o) => o.id), info.id] } },
+    select: { id: true, additionalData: true },
+  });
+  const ranked = [
+    ...allowance.orders.filter((o) => o.deckNumber === null).map((o) => o.id),
+    ...allowance.orders.filter((o) => o.deckNumber !== null).map((o) => o.id),
+    info.id,
+  ];
+  const clientColour = clientColourTheme(ranked.map((id) => formsWithColour.find((f) => f.id === id)?.additionalData ?? null));
   return {
     report: { id: info.id, code: info.code, title: info.title, level: degreeLevelLabel(info.level), chapters: info.chapters, written: info.written, chapterReport: info.chapterReport },
-    recommended: recommendTheme(info.section, info.department),
+    recommended: clientColour ? { key: clientColour, tone: "dark" } : recommendTheme(info.section, info.department),
     allowance,
     canStartNew,
     decks,

@@ -11,12 +11,27 @@
 import fs from "node:fs";
 import path from "node:path";
 import JSZip from "jszip";
-import { allThemes, deckTheme, recommendTheme, THEME_KEYS } from "../src/lib/presentation/themes";
+import {
+  ACCENT_MIN_CONTRAST,
+  ACCENT_MIN_PANEL_CONTRAST,
+  allThemes,
+  clientColourTheme,
+  contrastRatio,
+  customThemeKey,
+  deckTheme,
+  deckThemeFromHex,
+  isThemeKey,
+  normalizeHex,
+  recommendTheme,
+  THEME_KEYS,
+  type ThemeKey,
+} from "../src/lib/presentation/themes";
 import { slideShapeProblems, SLIDE_KINDS, type SlideSpec } from "../src/lib/presentation/slide-types";
 import { BODY_FLOOR_PT, layoutDeck, outOfBounds, paginate, textProblems } from "../src/lib/presentation/layout";
 import { buildDeckPptx, type DeckMedia } from "../src/lib/presentation/build-pptx";
 import { morphReport, withMorph } from "../src/lib/presentation/inject-morph";
 import { DECK_FIXTURE, FIXTURE_FIGURE_KEY } from "./fixtures/deck-fixture";
+import { hasDeckTab, isStandaloneSlidesOrder } from "../src/lib/presentation/deck-plan";
 import { planOverrun, checkDeckRange, contentsFrom, deckEligible, isSlidesOrder, middleBudget, picturesIn, rangeLabel, reportKindFor, spineFor, toSlideSpec, validateDeckPlan } from "../src/lib/presentation/deck-plan";
 
 let passed = 0;
@@ -59,6 +74,43 @@ async function main() {
   check("unknown → Slate & Violet", recommendTheme(null, "Theatre Arts").key === "slate_violet");
   check("default tone is dark", recommendTheme(null, null).tone === "dark");
   check("all theme keys resolve", THEME_KEYS.every((k) => deckTheme(k, "dark").name && deckTheme(k, "white").name));
+
+  // ── The client's own colour (8 Dec 2026) ──
+  check("#0d9488 reads as 0D9488", normalizeHex("#0d9488") === "0D9488");
+  check("three digits widen", normalizeHex("#0d9") === "00DD99");
+  check("a colour name is not a hex", normalizeHex("teal") === null && normalizeHex("") === null && normalizeHex(null) === null);
+  check("the theme key is custom:RRGGBB", customThemeKey("#0d9488") === "custom:0D9488");
+  check("a custom key is a theme key", isThemeKey("custom:0D9488") && !isThemeKey("custom:0d9488") && !isThemeKey("custom:12345") && !isThemeKey("custom:"));
+  check("house keys are still theme keys", THEME_KEYS.every((k) => isThemeKey(k)) && !isThemeKey("teal"));
+  check("WCAG contrast: black on white is 21", Math.abs(contrastRatio("000000", "FFFFFF") - 21) < 0.01);
+  check("WCAG contrast: same colour is 1", Math.abs(contrastRatio("0D9488", "0D9488") - 1) < 0.001);
+  // Every awkward client colour still gives a readable deck, in both twins.
+  const awkward = ["0D9488", "FFE600", "FFFFFF", "000000", "1B1F3A", "FF00FF", "7F7F7F", "00FF00", "3B9EFF", "8B0000", "F5F5DC"];
+  for (const hex of awkward) {
+    for (const tone of ["dark", "white"] as const) {
+      const t = deckThemeFromHex(hex, tone);
+      const tk = t.tokens;
+      check(`#${hex} ${tone}: every token a 6-digit hex`, Object.values(tk).every((v) => /^[0-9A-F]{6}$/.test(v)), tk);
+      check(`#${hex} ${tone}: accent reads on the slide`, contrastRatio(tk.accent, tk.base) >= ACCENT_MIN_CONTRAST, contrastRatio(tk.accent, tk.base));
+      check(`#${hex} ${tone}: accent reads on a card`, contrastRatio(tk.accent, tk.panel) >= ACCENT_MIN_PANEL_CONTRAST, contrastRatio(tk.accent, tk.panel));
+      check(`#${hex} ${tone}: text on the accent reads`, contrastRatio(tk.onAccent, tk.accent) >= 3, [tk.onAccent, tk.accent]);
+      check(`#${hex} ${tone}: body text reads`, contrastRatio(tk.body, tk.base) >= 4.5 && contrastRatio(tk.heading, tk.base) >= 7, [tk.body, tk.heading, tk.base]);
+      check(`#${hex} ${tone}: the same as deckTheme(custom:…)`, JSON.stringify(deckTheme(`custom:${hex}` as ThemeKey, tone).tokens) === JSON.stringify(tk));
+    }
+  }
+  check("a colour that already reads is kept as it is", deckThemeFromHex("0D9488", "white").tokens.accent === "0D9488" || contrastRatio("0D9488", "FFFFFF") < ACCENT_MIN_CONTRAST);
+  check("a dark-twin accent keeps its hue (a teal stays teal)", /^[0-9A-F]{6}$/.test(deckThemeFromHex("0D9488", "dark").tokens.accent) && deckThemeFromHex("0D9488", "dark").tokens.accent !== "FFFFFF");
+  check("the white twin is on white", deckThemeFromHex("8B0000", "white").tokens.base === "FFFFFF");
+  check("the client's colour is picked from their form", clientColourTheme([null, { colorScheme: "blue and white" }, { colorScheme: "#8b0000" }, { colorScheme: "#0d9488" }]) === "custom:8B0000");
+  check("no colour on any form means HQ's own pick", clientColourTheme([{}, null, { colorScheme: "" }]) === null);
+
+  // ── Standalone slides orders ──
+  check("a slides order with no report of ours is standalone", isStandaloneSlidesOrder("PPT-FYP", null) && isStandaloneSlidesOrder("ppt-pg", undefined));
+  check("a linked slides order is not", !isStandaloneSlidesOrder("PPT-FYP", "parent-id"));
+  check("a report is not a slides order", !isStandaloneSlidesOrder("FYP-FULL", null));
+  check("a standalone slides order shows the Presentation tab", hasDeckTab("PPT-FYP", "design_presentation", null));
+  check("so does a linked one, and every report", hasDeckTab("PPT-FYP", "design_presentation", "p") && hasDeckTab("FYP-FULL", "academic_fyp", null));
+  check("a paper or a CV does not", !hasDeckTab("PUB", "academic_publication", null) && !hasDeckTab("CV-STD", "career_cv", null));
 
   // ── Slide limits ──
   check("fixture uses every slide kind", SLIDE_KINDS.every((k) => DECK_FIXTURE.some((s) => s.kind === k)));
@@ -192,7 +244,8 @@ async function main() {
 
   // ── Built deck ──
   const media = new Map([[FIXTURE_FIGURE_KEY, figure]]);
-  for (const [key, tone] of [["graphite_amber", "dark"], ["midnight_gold", "white"]] as const) {
+  const builds: Array<[ThemeKey, "dark" | "white"]> = [["graphite_amber", "dark"], ["midnight_gold", "white"], ["custom:0D9488", "dark"], ["custom:FFE600", "white"]];
+  for (const [key, tone] of builds) {
     const theme = deckTheme(key, tone);
     const slides = layoutDeck(DECK_FIXTURE, theme, sizes);
     const buf = await buildDeckPptx({ slides, theme, media, title: "Fixture deck", author: "EduCraft" });
@@ -211,7 +264,7 @@ async function main() {
     check(`${theme.name}: 13.333 × 7.5 in`, pres.includes('cx="12192000"') && pres.includes('cy="6858000"'), pres.match(/<p:sldSz[^>]*>/)?.[0]);
     if (outDir) {
       fs.mkdirSync(outDir, { recursive: true });
-      const file = path.join(outDir, `fixture-${key}-${tone}.pptx`);
+      const file = path.join(outDir, `fixture-${key.replace(":", "-")}-${tone}.pptx`);
       fs.writeFileSync(file, buf);
       console.log(`wrote ${file} (${(buf.length / 1024).toFixed(0)} KB)`);
     }

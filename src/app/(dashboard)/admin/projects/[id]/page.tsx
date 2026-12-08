@@ -25,7 +25,7 @@ import { PresentationCard } from "@/components/presentation/PresentationCard";
 import { TopicReviewCard } from "@/components/projects/TopicReviewCard";
 import { StartOnTrust } from "@/components/projects/StartOnTrust";
 import { TRUST_REASON_MIN, trustRefusals } from "@/lib/trust";
-import { deckEligible, isSlidesOrder } from "@/lib/presentation/deck-plan";
+import { hasDeckTab } from "@/lib/presentation/deck-plan";
 import { isPublicationService } from "@/lib/publication-pricing";
 import { OpsOverview } from "@/components/operations/OpsOverview";
 import { CooActions, type TransitionOption } from "@/components/operations/CooActions";
@@ -218,7 +218,7 @@ export default async function ProjectDetailPage({
       : []),
     // The Presentation arm: every report can have defence decks built from its chapters; a linked
     // slides order shows the deck it pays for.
-    ...(deckEligible(project.service.serviceCode, project.service.intakeFormTemplate) || isSlidesOrder(project.service.serviceCode, project.parentProjectId)
+    ...(hasDeckTab(project.service.serviceCode, project.service.intakeFormTemplate, project.parentProjectId)
       ? [{ id: "presentation", label: "Presentation", content: <PresentationCard endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/presentation`} /> }]
       : []),
     { id: "timeline", label: "Timeline", content: <TimelineTab project={project} /> },

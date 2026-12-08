@@ -10,6 +10,9 @@
  *   whole report as one piece, read from the latest Word file of its finished
  *   document, else the client's own uploaded report. Its range is 1 of 1.
  *
+ *   A standalone slides order (8 Dec 2026: the client brings their own report):
+ *   the same whole-document path, from the .docx uploaded with the order.
+ *
  * Server only.
  */
 
@@ -23,7 +26,7 @@ import { isReportTemplate } from "@/lib/generation/generation-state";
 import { lookupDepartment, type SectionKey } from "@/lib/generation/department-map";
 import type { DegreeLevel } from "@/lib/degree-level";
 import { bytesOf, FILE_SELECT, type FileRow } from "@/lib/publication/paper-source";
-import { chaptersIn, deckEligible, picturesIn, reportKindFor, type DeckRange, type ReportKind } from "./deck-plan";
+import { chaptersIn, deckEligible, isStandaloneSlidesOrder, picturesIn, reportKindFor, type DeckRange, type ReportKind } from "./deck-plan";
 
 /** About 250,000 tokens: a whole doctoral thesis fits, and it is read once per plan. */
 const MAX_SOURCE_CHARS = 1_000_000;
@@ -54,6 +57,7 @@ const REPORT_SELECT = {
   degreeLevel: true,
   chapterCount: true,
   additionalData: true,
+  parentProjectId: true,
   service: { select: { serviceCode: true, intakeFormTemplate: true } },
   client: { select: { fullName: true, department: true, faculty: true, university: { select: { name: true } } } },
 } as const;
@@ -96,7 +100,8 @@ async function wholeDocumentFile(projectDbId: string): Promise<FileRow | null> {
 
 export async function deckReportInfo(projectDbId: string): Promise<DeckReportInfo> {
   const p = await db.project.findUnique({ where: { id: projectDbId }, select: REPORT_SELECT });
-  if (!p || !deckEligible(p.service.serviceCode, p.service.intakeFormTemplate)) throw new DeckSourceError(DECK_SOURCE_TEXT.notReport, 404, "NOT_A_REPORT");
+  const eligible = p && (deckEligible(p.service.serviceCode, p.service.intakeFormTemplate) || isStandaloneSlidesOrder(p.service.serviceCode, p.parentProjectId));
+  if (!p || !eligible) throw new DeckSourceError(DECK_SOURCE_TEXT.notReport, 404, "NOT_A_REPORT");
   const chapterReport = isReportTemplate(p.service.intakeFormTemplate);
   let chapters = [1];
   let written: number[] = [];

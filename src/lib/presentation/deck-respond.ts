@@ -18,7 +18,8 @@ export async function deckScope(projectDbId: string): Promise<{ reportId: string
   const p = await db.project.findUnique({ where: { id: projectDbId }, select: { id: true, parentProjectId: true, service: { select: { serviceCode: true } } } });
   if (!p) return null;
   const isOrder = (SLIDE_ORDER_CODES as readonly string[]).includes(p.service.serviceCode);
-  if (isOrder) return p.parentProjectId ? { reportId: p.parentProjectId, onlyOrderId: p.id } : null;
+  // A standalone slides order (no report of ours) is its own source: the client's uploaded report.
+  if (isOrder) return p.parentProjectId ? { reportId: p.parentProjectId, onlyOrderId: p.id } : { reportId: p.id, onlyOrderId: null };
   return { reportId: p.id, onlyOrderId: null };
 }
 

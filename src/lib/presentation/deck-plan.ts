@@ -46,6 +46,20 @@ export function isSlidesOrder(serviceCode: string | null | undefined, parentProj
   return Boolean(parentProjectId) && (serviceCode ?? "").toUpperCase().startsWith("PPT-");
 }
 
+/**
+ * A defence-slides order with no report of ours behind it (8 Dec 2026): the
+ * student brings their own report. Its deck reads the .docx they uploaded with
+ * the order, as a whole document; with no .docx it stays manual.
+ */
+export function isStandaloneSlidesOrder(serviceCode: string | null | undefined, parentProjectId: string | null | undefined): boolean {
+  return !parentProjectId && (serviceCode ?? "").toUpperCase().startsWith("PPT-");
+}
+
+/** Projects whose page shows the Presentation tab: every report, and every slides order (linked or standalone). */
+export function hasDeckTab(serviceCode: string | null | undefined, template: string | null | undefined, parentProjectId: string | null | undefined): boolean {
+  return deckEligible(serviceCode, template) || isSlidesOrder(serviceCode, parentProjectId) || isStandaloneSlidesOrder(serviceCode, parentProjectId);
+}
+
 export function reportKindFor(serviceCode: string | null | undefined): ReportKind {
   const c = (serviceCode ?? "").toUpperCase();
   if (c === "SEM") return "SEMINAR";
