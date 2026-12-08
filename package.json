@@ -88,6 +88,7 @@
     "pots:reset-claude": "dotenv -e .env.local -- tsx scripts/reset-claude-pot.ts",
     "orchestrator:schedule": "dotenv -e .env.local -- tsx scripts/setup-orchestrator-schedule.ts",
     "cashflow:schedule": "dotenv -e .env.local -- tsx scripts/setup-cashflow-schedule.ts",
+    "crons:schedule": "dotenv -e .env.local -- tsx scripts/setup-daily-crons.ts",
     "email:test": "dotenv -e .env.local -- tsx scripts/send-test-emails.ts",
     "demo:seed": "dotenv -e .env.demo -- tsx scripts/demo-seed.ts",
     "demo:seed-ambassador": "dotenv -e .env.demo -- tsx scripts/demo-seed-ambassador.ts",

@@ -46,3 +46,6 @@ EduCraft_Ambassador_Dashboard_Tutorial_16x9.mp4
 
 # Database backups (never commit)
 /backups/
+
+# Environment files prepared for a host (never commit)
+/deploy-secrets/
