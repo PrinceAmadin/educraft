@@ -87,7 +87,7 @@ export default async function ClientHomePage({ searchParams }: { searchParams: {
           icon={LuFolderPlus}
           title="No projects yet"
           description="When you order from EduCraft, your project appears here."
-          action={{ label: "Start a project", href: "/intake" }}
+          action={{ label: "Start a project", href: "/services" }}
         />
       ) : (
         SECTIONS.filter(({ group }) => VIEW_GROUPS[view].includes(group)).map(({ group, title }) => {

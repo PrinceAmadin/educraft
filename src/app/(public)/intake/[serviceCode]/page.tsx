@@ -1,7 +1,7 @@
+import { BackToServices } from "@/components/intake/BackToServices";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { LuArrowLeft as ArrowLeft } from "react-icons/lu";
 import { db } from "@/lib/db";
 import { getServiceByCode } from "@/lib/services/intake";
 import { resolveTemplate } from "@/lib/intake-templates";
@@ -70,13 +70,7 @@ export default async function IntakeServicePage({
 
   return (
     <div className="mx-auto w-full max-w-2xl px-4 py-8 sm:py-12">
-      <Link
-        href="/intake"
-        className="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:underline"
-      >
-        <ArrowLeft className="size-4" aria-hidden />
-        All services
-      </Link>
+      <BackToServices href={initialReferralCode ? `/services?ref=${encodeURIComponent(initialReferralCode)}` : "/services"} />
 
       <div className="mb-9 mt-3">
         <h1 className="font-display text-[1.75rem] font-bold leading-tight tracking-tight text-foreground sm:text-[2rem]">
@@ -151,7 +145,7 @@ export default async function IntakeServicePage({
             {hq.email} with your requirements and we&apos;ll take it from there.
           </p>
           <Link
-            href="/intake"
+            href="/services"
             className="mt-4 inline-flex text-sm font-medium text-primary hover:underline"
           >
             Choose another service

@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { referralLink } from "@/lib/ambassador";
 
 export function ReferralLinkCard({ code, path }: { code: string; path?: string }) {
-  const [link, setLink] = React.useState(path ?? `/intake?ref=${code}`);
+  const [link, setLink] = React.useState(path ?? `/services?ref=${code}`);
   const [copied, setCopied] = React.useState(false);
 
   React.useEffect(() => {

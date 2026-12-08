@@ -42,7 +42,7 @@ function groups(hq: HqContact) {
         { label: "WhatsApp us", href: hq.whatsappUrl },
         { label: hq.email, href: `mailto:${hq.email}` },
         ...(hq.telegram ? [{ label: `Telegram @${hq.telegram}`, href: `https://t.me/${hq.telegram}` }] : []),
-        { label: "Start a project", href: "/intake" },
+        { label: "Start a project", href: "/services" },
       ],
     },
   ];

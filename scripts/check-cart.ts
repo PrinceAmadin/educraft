@@ -11,7 +11,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   cartProblem,
+  cartSaving,
   cartTotals,
+  spreadSaving,
   decodeCart,
   encodeCart,
   isReportService,
@@ -132,6 +134,49 @@ check("the staff message names the report and says when", (staffHold("IN_PROGRES
     const b = body(name);
     check(`${name} refuses a waiting line's downpayment`, b.includes('waitingLineHold(') && b.includes('"staff"') && b.includes("parentProject: { select: { projectId: true, status: true } }"));
   }
+}
+
+// ── The multi-service saving (replaces the combos, founder 8 Dec 2026) ──
+check("one service saves nothing", cartSaving(1, 3000) === 0 && cartSaving(0, 3000) === 0);
+check("each extra service saves the setting", cartSaving(2, 3000) === 3000 && cartSaving(4, 3000) === 9000);
+check("a saving of 0 turns it off", cartSaving(5, 0) === 0);
+check("spread: dearest line that starts now first", JSON.stringify(spreadSaving(3000, [
+  { startsNow: true, price: 13_000 },
+  { startsNow: true, price: 75_000 },
+  { startsNow: false, price: 90_000 },
+])) === JSON.stringify([0, 3000, 0]));
+check("spread: overflows to the next line, never below zero", JSON.stringify(spreadSaving(9000, [
+  { startsNow: true, price: 5_000 },
+  { startsNow: true, price: 2_500 },
+])) === JSON.stringify([5000, 2500]));
+check("spread: ties go in order", JSON.stringify(spreadSaving(3000, [
+  { startsNow: true, price: 10_000 },
+  { startsNow: true, price: 10_000 },
+])) === JSON.stringify([3000, 0]));
+{
+  // A report and its slides (the old COMBO-RS), and the founder's order with papers.
+  const two = cartTotals([{ serviceCode: "MSC", quantity: 1 }, { serviceCode: "CV", quantity: 2 }], services, 3000);
+  check("2 services, 3 projects: one saving of 3,000", two.saving === 3000, two.saving);
+  check("the saving lands on the dissertation", two.units[0].saving === 3000 && two.units[0].total === 117_000, two.units[0]);
+  check("the CVs keep their price", two.units.slice(1).every((u) => u.saving === 0 && u.total === 10_000));
+  const plain = cartTotals([{ serviceCode: "MSC", quantity: 1 }, { serviceCode: "CV", quantity: 2 }], services);
+  check("totals fall by exactly the saving", plain.total - two.total === 3000);
+  check("the downpayment comes off the lowered price", two.units[0].downpayment === computePrice({ basePrice: 117_000, downpaymentPercentage: 45 }).downpaymentAmount);
+  check("due now + later + balance still add to the total", two.dueNow + two.dueLater <= two.total);
+  const withPapers = cartTotals(order, services, 3000);
+  const papers = withPapers.units.find((u) => u.serviceCode === "PUB")!;
+  check("waiting papers count as a service but take no saving", withPapers.saving === 6000 && papers.saving === 0, withPapers.saving);
+  check("waiting papers' later downpayment is untouched", withPapers.dueLater === cartTotals(order, services).dueLater);
+}
+{
+  // The server's half applies the same spread (one function, both sides).
+  const src = readFileSync(join(__dirname, "../src/lib/services/cart-payments.ts"), "utf8");
+  check("the payment start applies the saving", src.includes("applyCartSaving(priced, comboDiscount)") && src.includes("stored[i].saving = share"));
+  check("the webhook builds each line at its saving", src.includes("multiSaving: it.saving ?? 0"));
+  const intake = readFileSync(join(__dirname, "../src/lib/services/intake.ts"), "utf8");
+  check("submitIntake takes the saving off the base price", intake.includes("basePrice: basePrice - multiSaving"));
+  const coupon = readFileSync(join(__dirname, "../src/app/api/intake/cart-coupon/route.ts"), "utf8");
+  check("the coupon quote prices after the saving", coupon.includes("applyCartSaving(lines,"));
 }
 
 if (failures.length) {

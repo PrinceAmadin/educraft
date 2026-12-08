@@ -8,7 +8,7 @@ export default function ServiceNotFound() {
       <span className="rounded-lg bg-elevated p-2.5 text-muted-foreground"><LuSearchX className="size-6" aria-hidden /></span>
       <p className="text-sm font-medium text-foreground">Service not found</p>
       <p className="text-xs text-muted-foreground">That service link is invalid or no longer available.</p>
-      <Button asChild variant="outline" size="sm" className="mt-1"><Link href="/intake">Browse services</Link></Button>
+      <Button asChild variant="outline" size="sm" className="mt-1"><Link href="/services">Browse services</Link></Button>
     </div>
   );
 }

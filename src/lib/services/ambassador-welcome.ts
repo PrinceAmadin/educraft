@@ -161,7 +161,7 @@ export async function buildAmbassadorWelcome(ambassadorId: string, actorId?: str
       : slot.startsWith("ECSA-")
         ? `/ECSA/${slot.replace(/^ECSA/, "")}`
         : `/EduCraftA/${slot}`
-    : `/intake?ref=${encodeURIComponent(a.referralCode)}`;
+    : `/services?ref=${encodeURIComponent(a.referralCode)}`;
 
   const preferredName = a.user?.preferredName ?? null;
   const sender = await welcomeSender(actorId);

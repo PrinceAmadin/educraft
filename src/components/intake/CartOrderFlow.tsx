@@ -5,7 +5,7 @@ import { LuCheck, LuCircleAlert, LuLoaderCircle, LuPencil, LuTicket } from "reac
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CART_SHARED_FIELDS, IntakeForm, type ServiceProp } from "@/components/intake/IntakeForm";
-import { unitLabel, type CartUnit } from "@/lib/cart";
+import { cartSaving, spreadSaving, unitLabel, type CartUnit } from "@/lib/cart";
 import { intakeBasePrice, normalizeChapters } from "@/lib/chapter-pricing";
 import { computePrice } from "@/lib/pricing";
 import { expressQuote, parseSchedule } from "@/lib/express";
@@ -28,7 +28,10 @@ export function CartOrderFlow({
   services,
   universities,
   initialReferralCode,
+  perExtra = 0,
 }: {
+  /** The multi-service saving per extra service (naira). */
+  perExtra?: number;
   units: CartUnit[];
   services: Record<string, CartFlowService>;
   universities: UniversityOption[];
@@ -62,26 +65,38 @@ export function CartOrderFlow({
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  /** What one line costs from its own answers (its option and express included). */
-  function priced(i: number) {
+  /** One line's price before express and the saving (its option, chapters and papers). */
+  function baseOf(i: number) {
     const u = units[i];
     const s = services[u.serviceCode];
     const a = answers[i];
     const addon = s.variants?.find((v) => v.id === (a?.serviceVariantId ?? u.variantId))?.priceAddon ?? 0;
-    const basePrice = intakeBasePrice({
+    return intakeBasePrice({
       serviceCode: u.serviceCode,
       basePrice: s.basePrice,
       variantAddon: addon,
       chapters: normalizeChapters(a?.chapters ?? u.chapters),
       papers: a?.papers ?? u.papers,
     });
+  }
+  // The multi-service saving, spread as the server spreads it (dearest line that starts now first).
+  const savingShares = spreadSaving(
+    cartSaving(new Set(units.map((u) => u.serviceCode)).size, perExtra),
+    units.map((u, i) => ({ startsNow: u.afterIndex == null, price: baseOf(i) }))
+  );
+
+  /** What one line costs from its own answers (its option, express and saving included). */
+  function priced(i: number) {
+    const s = services[units[i].serviceCode];
+    const a = answers[i];
+    const basePrice = baseOf(i);
     // Express: the fee for the day this line's client picked (the server prices it again).
     const q =
       a?.expressDays != null
         ? expressQuote({ schedule: parseSchedule(s.expressSchedule), standardDays: s.estimatedDays, base: basePrice, days: a.expressDays })
         : null;
     return computePrice({
-      basePrice,
+      basePrice: basePrice - savingShares[i],
       expressSurcharge: q?.ok ? q.surcharge : 0,
       isExpressDelivery: Boolean(q?.ok),
       downpaymentPercentage: s.downpaymentPercentage,
@@ -232,6 +247,9 @@ export function CartOrderFlow({
                   <p className="text-[13px] text-muted-foreground">
                     Express, {a.expressDays} days (+{formatNaira(prices[i].expressSurcharge)})
                   </p>
+                ) : null}
+                {savingShares[i] > 0 ? (
+                  <p className="text-[13px] text-success">Multi-service saving: {formatNaira(savingShares[i])} off</p>
                 ) : null}
                 {coupon?.lineIndex === i && coupon.discountAmount > 0 ? (
                   <p className="text-[13px] text-success">

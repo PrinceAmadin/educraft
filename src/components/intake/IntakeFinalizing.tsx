@@ -74,7 +74,7 @@ export function IntakeFinalizing({ reference, phone }: { reference: string; phon
         </p>
         <p className="mt-2 font-mono text-xs text-muted-foreground">{reference}</p>
         <Button asChild variant="outline" className="mt-6">
-          <Link href="/intake">Back to intake</Link>
+          <Link href="/services">Back to services</Link>
         </Button>
       </div>
     );

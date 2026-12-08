@@ -609,8 +609,9 @@ check(
     "FYP-CH4",
     "THESIS",
     "SEM",
-    "ENT-PROJ",
+    "BIZ-PROP",
     "PPT-FYP",
+    "PPT-PG",
   ].every((c) => !RETIRED.includes(c)),
   [
     "FYP-FULL",
@@ -619,8 +620,9 @@ check(
     "FYP-CH4",
     "THESIS",
     "SEM",
-    "ENT-PROJ",
+    "BIZ-PROP",
     "PPT-FYP",
+    "PPT-PG",
   ].filter((c) => RETIRED.includes(c)),
 );
 check(
@@ -628,7 +630,7 @@ check(
   new Set(RETIRED).size === RETIRED.length,
 );
 check(
-  "the overlap is exactly the twelve services retired on 26 Nov 2026, so a live service cannot be retired by accident",
+  "the overlap is exactly the twelve services retired on 26 Nov 2026 and the eight of 8 Dec 2026 (combos, PPT-FULL, ENT-PROJ), so a live service cannot be retired by accident",
   (() => {
     const overlap = SERVICE_CATALOGUE.filter((s) =>
       RETIRED.includes(s.serviceCode),
@@ -638,7 +640,14 @@ check(
     const expected = [
       "ASSIGN",
       "CASE",
+      "COMBO-PFRS",
+      "COMBO-PR",
+      "COMBO-PR-DA",
+      "COMBO-PRDS",
+      "COMBO-RS",
+      "COMBO-RS-DA",
       "EDIT-IT",
+      "ENT-PROJ",
       "ESSAY",
       "IT-3M",
       "IT-6M",
@@ -647,6 +656,7 @@ check(
       "LTR-FORM",
       "LTR-INF",
       "MINI",
+      "PPT-FULL",
       "TERM",
     ];
     return JSON.stringify(overlap) === JSON.stringify(expected);

@@ -308,7 +308,7 @@ export const SERVICE_CATALOGUE: CatalogueService[] = [
   },
   {
     serviceCode: "BIZ-PROP",
-    serviceName: "ENT Business Proposal",
+    serviceName: "ENT Business Proposal / Feasibility Report",
     category: ServiceCategory.ACADEMIC,
     basePrice: 30000,
     intakeFormTemplate: "academic_termpaper",
@@ -466,4 +466,19 @@ export const RETIRED_SERVICE_CODES = [
   "PROFILE",
   "EDIT-FYP-SM",
   "EDIT-FYP-LG",
+
+  // The cart replaced the combos (founder, 8 Dec 2026): ticking a report and its
+  // slides together saves the same amount, per extra service. Existing combo
+  // projects keep their rows; deliverables.ts still reads them.
+  "COMBO-PR",
+  "COMBO-PR-DA",
+  "COMBO-RS",
+  "COMBO-RS-DA",
+  "COMBO-PRDS",
+  "COMBO-PFRS",
+  // Turned off (founder, 8 Dec 2026): defence slides are PPT-FYP / PPT-PG.
+  "PPT-FULL",
+  // Merged into BIZ-PROP, "ENT Business Proposal / Feasibility Report" (founder,
+  // 8 Dec 2026): one ENT service; its form asks which cover wording to use.
+  "ENT-PROJ",
 ] as const;

@@ -157,6 +157,12 @@ export interface SubmitIntakeOptions {
    */
   orderGroupId?: string;
   waitsForParentId?: string | null;
+  /**
+   * The cart's multi-service saving on this line (naira), worked out when the
+   * payment started. Taken off the base price (express is priced on the full
+   * base first), so the project is created at exactly the figure charged.
+   */
+  multiSaving?: number;
 }
 
 export async function submitIntake(
@@ -234,8 +240,9 @@ export async function submitIntake(
   const express = topic || proBono
     ? { pick: null, expressSurcharge: 0, isExpressDelivery: false }
     : expressPriceFields(service, basePrice, input, (m) => new IntakeError(m));
+  const multiSaving = Math.max(0, Math.min(basePrice, Math.round(options.multiSaving ?? 0)));
   const priceInputs = {
-    basePrice,
+    basePrice: basePrice - multiSaving,
     expressSurcharge: express.expressSurcharge,
     isExpressDelivery: express.isExpressDelivery,
     downpaymentPercentage: service.downpaymentPercentage,

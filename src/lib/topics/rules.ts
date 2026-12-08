@@ -26,16 +26,13 @@ export function isTopicService(serviceCode: string | null | undefined): boolean 
 export const TOPIC_UPGRADE_SERVICE_CODES = [
   "FYP-FULL",
   "FYP-PROP",
-  "COMBO-PR",
-  "COMBO-PR-DA",
-  "COMBO-RS",
-  "COMBO-RS-DA",
-  "COMBO-PRDS",
-  "COMBO-PFRS",
   "SEM",
-  "ENT-PROJ",
+  // The one ENT service since 8 Dec 2026 (ENT-PROJ merged into it).
+  "BIZ-PROP",
   "THESIS",
 ] as const;
+// The combos left this list when the cart replaced them (8 Dec 2026): a topic
+// already paid for with a combo in mind still upgrades from its stored code.
 
 export function isTopicUpgradeService(code: string | null | undefined): boolean {
   return !!code && (TOPIC_UPGRADE_SERVICE_CODES as readonly string[]).includes(code);

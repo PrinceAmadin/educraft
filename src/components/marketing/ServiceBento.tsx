@@ -130,7 +130,7 @@ export function ServiceBento() {
         {/* ── One action, centred beneath the field ── */}
         <Reveal delay={80}>
           <div className="mt-12 flex justify-center md:mt-14">
-            <ActionLink href="/intake" variant="primary" magnetic>
+            <ActionLink href="/services" variant="primary" magnetic>
               Start your project
             </ActionLink>
           </div>

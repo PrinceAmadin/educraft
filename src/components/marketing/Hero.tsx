@@ -68,7 +68,7 @@ export function Hero() {
 
           <Reveal delay={220}>
             <div className="mt-8 flex flex-col items-start gap-5 sm:mt-10 sm:flex-row sm:items-center sm:gap-9">
-              <ActionLink href="/intake" variant="primary" magnetic>
+              <ActionLink href="/services" variant="primary" magnetic>
                 Start your project
               </ActionLink>
               <ActionLink href="/services">Browse services &amp; pricing</ActionLink>

@@ -19,7 +19,8 @@
  */
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { cartProblem, isCartable, type CartLine, type CartService } from "@/lib/cart";
+import { cartProblem, cartSaving, isCartable, spreadSaving, type CartLine, type CartService } from "@/lib/cart";
+import { loadPricingSettings } from "@/lib/services/pricing-engine";
 import { intakeBasePrice, isChapterService, normalizeChapters } from "@/lib/chapter-pricing";
 import { isPublicationService } from "@/lib/publication-pricing";
 import { computePrice } from "@/lib/pricing";
@@ -52,6 +53,8 @@ export interface CartItemInput {
 interface StoredCartItem {
   payload: Partial<IntakeSubmitInput>;
   afterIndex: number | null;
+  /** The multi-service saving taken off this line's price (naira). */
+  saving?: number;
   /** The cart's coupon, priced before payment, on the one line it went to. */
   coupon?: { couponId: string | null; discountAmount: number; broughtByCouponId: string | null };
 }
@@ -62,6 +65,25 @@ export interface CartPricedLine {
   serviceName: string;
   startsNow: boolean;
   priceInputs: Parameters<typeof computePrice>[0];
+}
+
+/**
+ * The multi-service saving on priced lines, in place: ₦perExtra for each
+ * service after the first, spread over the dearest lines that start now
+ * (ranked on the price before express). Returns each line's share. The payment
+ * start and the coupon quote both call this, as the order review does in the
+ * browser through `spreadSaving`.
+ */
+export function applyCartSaving(lines: CartPricedLine[], perExtra: number): number[] {
+  const distinct = new Set(lines.map((l) => l.serviceCode)).size;
+  const shares = spreadSaving(
+    cartSaving(distinct, perExtra),
+    lines.map((l) => ({ startsNow: l.startsNow, price: computePrice({ ...l.priceInputs, isExpressDelivery: false, expressSurcharge: 0 }).total }))
+  );
+  for (const [i, share] of shares.entries()) {
+    if (share > 0) lines[i] = { ...lines[i], priceInputs: { ...lines[i].priceInputs, basePrice: lines[i].priceInputs.basePrice - share } };
+  }
+  return shares;
 }
 
 export interface CartCouponPick {
@@ -213,6 +235,13 @@ export async function initializeCartPayment(
     stored.push({ payload, afterIndex: it.afterIndex });
   }
 
+  // The multi-service saving (₦X per extra service), on the dearest lines that
+  // start now; the same spread the services page showed. It lowers the price
+  // itself, so it is stored per line and the webhook builds the line at it.
+  const { comboDiscount } = await loadPricingSettings();
+  const shares = applyCartSaving(priced, comboDiscount);
+  for (const [i, share] of shares.entries()) if (share > 0) stored[i].saving = share;
+
   // One code for the whole cart, priced now and never resolved again: the
   // webhook builds that line at exactly the figure Paystack charged.
   if (couponCode?.trim()) {
@@ -307,6 +336,7 @@ export async function processCartIntake(
         // The login is made once, by the first line; the rest join it by email.
         passwordHash: i === 0 ? pending.passwordHash ?? null : null,
         lockedCoupon: it.coupon ?? { couponId: null, discountAmount: 0, broughtByCouponId: null },
+        multiSaving: it.saving ?? 0,
         lockedPlan: { offerId: null, shares: null },
         orderGroupId,
         waitsForParentId: parentId,

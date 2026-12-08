@@ -53,7 +53,7 @@ export const TIER_BADGE: Record<AmbassadorTier, string> = {
 /** Public referral link for a code, given the site origin. */
 export function referralLink(origin: string, code: string): string {
   const base = origin.replace(/\/$/, "");
-  return `${base}/intake?ref=${encodeURIComponent(code)}`;
+  return `${base}/services?ref=${encodeURIComponent(code)}`;
 }
 
 /**

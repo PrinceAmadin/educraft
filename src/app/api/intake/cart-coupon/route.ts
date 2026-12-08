@@ -6,7 +6,8 @@ import { intakeBasePrice, normalizeChapters } from "@/lib/chapter-pricing";
 import { computePrice } from "@/lib/pricing";
 import { expressPriceFields } from "@/lib/express";
 import { CouponError } from "@/lib/services/finance/coupons";
-import { MAX_CART_UNITS, pickCartCoupon, type CartPricedLine } from "@/lib/services/cart-payments";
+import { applyCartSaving, MAX_CART_UNITS, pickCartCoupon, type CartPricedLine } from "@/lib/services/cart-payments";
+import { loadPricingSettings } from "@/lib/services/pricing-engine";
 
 const schema = z
   .object({
@@ -95,6 +96,9 @@ export async function POST(req: NextRequest) {
       },
     });
   }
+
+  // The multi-service saving comes off first, exactly as at payment.
+  applyCartSaving(lines, (await loadPricingSettings()).comboDiscount);
 
   try {
     const pick = await pickCartCoupon({ code: input.code, lines, referralCode: input.referralCode ?? null, email: input.email ?? null });

@@ -20,42 +20,71 @@ export interface ServiceGroup {
 }
 
 export const SERVICE_GROUPS: ServiceGroup[] = [
-  // Section A: final year services.
+  // The order the "All" tab lists them in (8 Dec 2026, founder: categorised).
+  { key: "topic", label: "Project topic + approval page", pill: "Topic" },
   { key: "fyp", label: "Final year reports", pill: "Final year" },
-  { key: "combos", label: "Final year combos", pill: "Combos" },
-  // Section B: general academic services.
-  { key: "presentations", label: "PowerPoint slides", pill: "Slides" },
+  { key: "slides", label: "Defence slides", pill: "Slides" },
+  { key: "postgraduate", label: "Postgraduate reports", pill: "Postgraduate" },
+  { key: "pgslides", label: "Postgraduate defence slides", pill: "PG slides" },
+  { key: "publication", label: "Publication", pill: "Publication" },
+  { key: "chapters", label: "Chapter-based reports", pill: "Chapters" },
+  { key: "presentations", label: "Other slides", pill: "Slides" },
   { key: "it", label: "IT report / seminar", pill: "IT" },
   { key: "academic", label: "Academic writing", pill: "Academic" },
   { key: "letters", label: "Letter writing", pill: "Letters" },
   { key: "editing", label: "Proofreading & formatting", pill: "Editing" },
-  // Last on purpose: available, but not promoted next to the full reports.
-  { key: "chapters", label: "Chapter-based final year projects", pill: "Chapters" },
+  // Old projects only: the combos were retired when the cart came (8 Dec 2026).
+  { key: "combos", label: "Final year combos", pill: "Combos" },
 ];
 
 /**
- * The tabs on the price list. Final year is first because it is the core
- * product; "Other services" is everything else; "All" is the whole list.
+ * The tabs on the price list (founder, 8 Dec 2026): Undergraduate, Postgraduate,
+ * Chapter-based, All. A service may sit in two tabs (the topic stage and
+ * publication serve both levels). The combos are on none: the cart replaced them.
  */
+export type ServiceTabKey = "undergraduate" | "postgraduate" | "chapters" | "all";
+
 export interface ServiceTab {
-  key: "fyp" | "chapters" | "other" | "all";
+  key: ServiceTabKey;
   label: string;
-  /** Group keys shown under this tab; null means every group. */
-  groups: string[] | null;
+  /** Group keys shown under this tab. */
+  groups: string[];
 }
 
 export const SERVICE_TABS: ServiceTab[] = [
-  { key: "fyp", label: "Final year", groups: ["fyp", "combos"] },
-  { key: "chapters", label: "Chapter-based FYP", groups: ["chapters"] },
-  { key: "other", label: "Other", groups: ["presentations", "it", "academic", "letters", "editing"] },
-  { key: "all", label: "All", groups: ["fyp", "combos", "presentations", "it", "academic", "letters", "editing"] },
+  { key: "undergraduate", label: "Undergraduate", groups: ["topic", "fyp", "slides", "publication"] },
+  { key: "postgraduate", label: "Postgraduate", groups: ["topic", "postgraduate", "pgslides", "publication"] },
+  { key: "chapters", label: "Chapter-based", groups: ["chapters"] },
+  {
+    key: "all",
+    label: "All",
+    groups: ["topic", "fyp", "slides", "postgraduate", "pgslides", "publication", "chapters", "presentations", "it", "academic", "letters", "editing"],
+  },
 ];
+
+export function isServiceTabKey(value: unknown): value is ServiceTabKey {
+  return SERVICE_TABS.some((t) => t.key === value);
+}
+
+/** The chapter-based services by level: the sub-tabs of "Chapter-based". */
+export const CHAPTER_SUBTABS = [
+  { key: "fyp", label: "Final year", serviceCode: "FYP-CHAPTERS", fullName: "final year project" },
+  { key: "masters", label: "Master's", serviceCode: "THESIS-CHAPTERS", fullName: "master's dissertation" },
+  { key: "phd", label: "PhD", serviceCode: "PHD-CHAPTERS", fullName: "PhD thesis" },
+] as const;
+
+export type ChapterSubtabKey = (typeof CHAPTER_SUBTABS)[number]["key"];
 
 // First match wins, so the specific rules come before the general ones.
 const CODE_RULES: [RegExp, string][] = [
-  [/^COMBO|^FYP-CH4$/, "combos"],
-  [/^FYP-CHAP/, "chapters"],
-  [/^(FYP|SEM$|PUB$|PPT-FYP$|ENT-PROJ$)/, "fyp"],
+  [/^COMBO/, "combos"],
+  [/-CHAPTERS$|^FYP-CHAP/, "chapters"],
+  [/^TOPIC$/, "topic"],
+  [/^PUB$/, "publication"],
+  [/^(THESIS|PHD-THESIS)$/, "postgraduate"],
+  [/^PPT-PG$/, "pgslides"],
+  [/^(PPT-FYP|PPT-DEF)/, "slides"],
+  [/^(FYP|SEM$|ENT-PROJ$|BIZ-PROP$)/, "fyp"],
   [/^PPT/, "presentations"],
   [/^(IT-|EDIT-IT$)/, "it"],
   [/^(EDIT|FORMAT|PROOF)/, "editing"],
@@ -77,14 +106,16 @@ export function groupKeyFor(service: { serviceCode: string; category: string }):
 }
 
 export function groupServices<T extends { serviceCode: string; category: string }>(
-  services: T[]
+  services: T[],
+  /** Only these groups (in SERVICE_GROUPS order); left out = every group. */
+  only?: string[]
 ): { group: ServiceGroup; services: T[] }[] {
   const buckets = new Map<string, T[]>();
   for (const s of services) {
     const key = groupKeyFor(s);
     buckets.set(key, [...(buckets.get(key) ?? []), s]);
   }
-  return SERVICE_GROUPS.filter((g) => buckets.has(g.key)).map((group) => ({
+  return SERVICE_GROUPS.filter((g) => buckets.has(g.key) && (!only || only.includes(g.key))).map((group) => ({
     group,
     services: buckets.get(group.key) ?? [],
   }));
@@ -104,7 +135,8 @@ interface PricedService {
  * read back rather than duplicated into a second column.
  */
 export function priceLabel(service: PricedService): string {
-  if (service.serviceCode?.toUpperCase().startsWith("FYP-CHAP")) return "by chapter";
+  const code = service.serviceCode?.toUpperCase() ?? "";
+  if (code.startsWith("FYP-CHAP") || code.endsWith("-CHAPTERS")) return "by chapter";
   if (service.pricingModel === "QUOTE") return "Custom quote";
   if (service.pricingModel === "VARIABLE" && service.basePrice === 0) {
     const pct = service.description?.match(/(\d+(?:\.\d+)?)\s?%/);

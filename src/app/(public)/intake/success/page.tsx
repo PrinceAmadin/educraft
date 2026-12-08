@@ -217,7 +217,7 @@ export default async function IntakeSuccessPage({
               </Link>
             </Button>
             <Button asChild variant="outline">
-              <Link href="/intake">Start another project</Link>
+              <Link href="/services">Start another project</Link>
             </Button>
           </div>
         </>
@@ -227,7 +227,7 @@ export default async function IntakeSuccessPage({
             We&apos;ve received your request and will be in touch on WhatsApp shortly.
           </p>
           <Button asChild variant="outline" className="mt-6">
-            <Link href="/intake">Start another project</Link>
+            <Link href="/services">Start another project</Link>
           </Button>
         </>
       )}

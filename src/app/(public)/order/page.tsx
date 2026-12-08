@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { LuArrowLeft } from "react-icons/lu";
 import { db } from "@/lib/db";
 import { getActiveServices } from "@/lib/services/intake";
+import { loadPricingSettings } from "@/lib/services/pricing-engine";
 import { resolveTemplate } from "@/lib/intake-templates";
 import { cartProblem, cartTotals, decodeCart, normalizeLine } from "@/lib/cart";
+import { BackToServices } from "@/components/intake/BackToServices";
 import { CartOrderFlow, type CartFlowService } from "@/components/intake/CartOrderFlow";
 import { formatNaira } from "@/lib/utils";
 
@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 /** The cart's form: several services, details typed once, one payment. */
 export default async function OrderPage({ searchParams }: { searchParams: { cart?: string; ref?: string } }) {
-  const services = await getActiveServices();
+  const [services, { comboDiscount }] = await Promise.all([getActiveServices(), loadPricingSettings()]);
   const byCode = new Map(services.map((s) => [s.serviceCode, s]));
   const lines = decodeCart(searchParams.cart).flatMap((l) => {
     const s = byCode.get(l.serviceCode);
@@ -21,15 +21,7 @@ export default async function OrderPage({ searchParams }: { searchParams: { cart
   });
   const problem = cartProblem(lines, services);
 
-  const back = (
-    <Link
-      href="/services"
-      className="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
-    >
-      <LuArrowLeft className="size-4" aria-hidden />
-      Back to the price list
-    </Link>
-  );
+  const back = <BackToServices label="Back to the price list" />;
 
   if (problem) {
     return (
@@ -43,7 +35,7 @@ export default async function OrderPage({ searchParams }: { searchParams: { cart
     );
   }
 
-  const totals = cartTotals(lines, services);
+  const totals = cartTotals(lines, services, comboDiscount);
   const flowServices: Record<string, CartFlowService> = {};
   for (const l of lines) {
     const s = byCode.get(l.serviceCode)!;
@@ -77,9 +69,15 @@ export default async function OrderPage({ searchParams }: { searchParams: { cart
           Your order
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          {totals.units.length} projects · from <span className="font-mono">{formatNaira(totals.total)}</span> · pay{" "}
-          <span className="font-mono">{formatNaira(totals.dueNow)}</span> now
+          {totals.units.length} projects · <span className="font-mono">{formatNaira(totals.dueNow)}</span> now ·{" "}
+          <span className="font-mono">{formatNaira(totals.total - totals.dueNow)}</span> when it&apos;s finished
         </p>
+        {totals.saving > 0 ? (
+          <p className="mt-1 text-sm font-medium text-success">
+            Picking {new Set(lines.map((l) => l.serviceCode)).size} services saves you{" "}
+            <span className="font-mono">{formatNaira(totals.saving)}</span>
+          </p>
+        ) : null}
       </div>
       <CartOrderFlow
         units={totals.units}
@@ -89,6 +87,7 @@ export default async function OrderPage({ searchParams }: { searchParams: { cart
           select: { id: true, name: true, abbreviation: true },
         })}
         initialReferralCode={initialReferralCode}
+        perExtra={comboDiscount}
       />
     </div>
   );

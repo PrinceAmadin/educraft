@@ -13,6 +13,10 @@
  *   - Pay only for what starts now. Papers drawn from a dissertation in the same
  *     order wait for it: created unpaid, they bill their own downpayment once
  *     the dissertation is approved.
+ *   - The multi-service saving (replaces the combos, 8 Dec 2026): every service
+ *     after the first takes ₦X off the order (the old `combo_discount_naira`
+ *     Setting, ₦3,000 today). It lowers the PRICE of the lines that start now,
+ *     dearest first, so commissions run on what the client really pays.
  */
 
 import { intakeBasePrice, isChapterService, normalizeChapters } from "@/lib/chapter-pricing";
@@ -63,12 +67,16 @@ export interface CartUnit {
   of: number;
   /** Index (in the unit list) of the report this unit waits for; null = starts now. */
   afterIndex: number | null;
+  /** The multi-service saving taken off this unit's price (already out of `total`). */
+  saving: number;
   total: number;
   downpayment: number;
 }
 
 export interface CartTotals {
   units: CartUnit[];
+  /** The multi-service saving on the whole order. */
+  saving: number;
   total: number;
   /** The downpayments of the units that start now: the one charge at checkout. */
   dueNow: number;
@@ -155,8 +163,40 @@ export function cartProblem(lines: CartLine[], services: CartService[]): string 
   return null;
 }
 
-/** The projects a cart creates, priced, in order. Assumes `cartProblem` passed. */
-export function cartTotals(lines: CartLine[], services: CartService[]): CartTotals {
+/** The saving for picking `services` different services: ₦perExtra for each after the first. */
+export function cartSaving(services: number, perExtra: number): number {
+  const n = Math.floor(services);
+  const each = Math.max(0, Math.round(perExtra || 0));
+  return n > 1 ? (n - 1) * each : 0;
+}
+
+/**
+ * Spreads a saving over the units that start now, dearest first (ties in order),
+ * never taking a price below zero. Returns each unit's share (0 for the units
+ * that wait). The services page and the payment start both call this, so the
+ * figure shown is the figure charged.
+ */
+export function spreadSaving(saving: number, units: { startsNow: boolean; price: number }[]): number[] {
+  const shares = units.map(() => 0);
+  let left = Math.max(0, Math.round(saving));
+  const order = units
+    .map((u, i) => ({ i, price: u.price, startsNow: u.startsNow }))
+    .filter((u) => u.startsNow)
+    .sort((a, b) => b.price - a.price || a.i - b.i);
+  for (const u of order) {
+    if (left <= 0) break;
+    const take = Math.min(left, Math.max(0, Math.floor(u.price)));
+    shares[u.i] = take;
+    left -= take;
+  }
+  return shares;
+}
+
+/**
+ * The projects a cart creates, priced, in order. Assumes `cartProblem` passed.
+ * `perExtra` = the multi-service saving per extra service (0 = none).
+ */
+export function cartTotals(lines: CartLine[], services: CartService[], perExtra = 0): CartTotals {
   const byCode = new Map(services.map((s) => [s.serviceCode, s]));
   const units: CartUnit[] = [];
   const firstIndex = new Map<string, number>();
@@ -182,6 +222,7 @@ export function cartTotals(lines: CartLine[], services: CartService[]): CartTota
         copy,
         of,
         afterIndex: null,
+        saving: 0,
         total: price.total,
         downpayment: price.downpaymentAmount,
       });
@@ -194,10 +235,23 @@ export function cartTotals(lines: CartLine[], services: CartService[]): CartTota
     const parent = firstIndex.get(line.after);
     if (at != null && parent != null) units[at].afterIndex = parent;
   }
+  // The multi-service saving, on the dearest lines that start now.
+  const distinct = new Set(lines.filter((l) => byCode.has(l.serviceCode)).map((l) => l.serviceCode)).size;
+  const shares = spreadSaving(
+    cartSaving(distinct, perExtra),
+    units.map((u) => ({ startsNow: u.afterIndex == null, price: u.total }))
+  );
+  for (const [i, share] of shares.entries()) {
+    if (share <= 0) continue;
+    const s = byCode.get(units[i].serviceCode)!;
+    const p = computePrice({ basePrice: units[i].total - share, downpaymentPercentage: s.downpaymentPercentage });
+    units[i] = { ...units[i], saving: share, total: p.total, downpayment: p.downpaymentAmount };
+  }
+  const saving = shares.reduce((n, x) => n + x, 0);
   const total = units.reduce((n, u) => n + u.total, 0);
   const dueNow = units.filter((u) => u.afterIndex == null).reduce((n, u) => n + u.downpayment, 0);
   const dueLater = units.filter((u) => u.afterIndex != null).reduce((n, u) => n + u.downpayment, 0);
-  return { units, total, dueNow, dueLater };
+  return { units, saving, total, dueNow, dueLater };
 }
 
 /** How a unit is named to the client: "CV (2 of 2)", "Publication (3 papers)". */

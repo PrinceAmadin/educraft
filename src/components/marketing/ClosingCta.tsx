@@ -69,7 +69,7 @@ export function ClosingCta() {
 
           <Reveal delay={230}>
             <div className="mt-12 flex flex-wrap items-center gap-x-9 gap-y-5">
-              <ActionLink href="/intake" variant="primary" magnetic>
+              <ActionLink href="/services" variant="primary" magnetic>
                 Start your project
               </ActionLink>
               <ActionLink href="/join">Become an ambassador</ActionLink>

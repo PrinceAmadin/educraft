@@ -106,7 +106,7 @@ export function SiteHeader() {
             Sign in
           </Link>
 
-          <PrimaryAction href="/intake" className="hidden sm:inline-flex">
+          <PrimaryAction href="/services" className="hidden sm:inline-flex">
             Start a project
           </PrimaryAction>
 
@@ -158,7 +158,7 @@ export function SiteHeader() {
           </ul>
 
           <div className="mt-auto flex items-center justify-between gap-4 pb-10 pt-8">
-            <PrimaryAction href="/intake">Start a project</PrimaryAction>
+            <PrimaryAction href="/services">Start a project</PrimaryAction>
             <ThemeToggle />
           </div>
         </nav>

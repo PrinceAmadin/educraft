@@ -37,7 +37,7 @@ export interface PlanActor {
 function planLink(token: string, serviceCode: string | null): string {
   return serviceCode
     ? `${siteUrl()}/intake/${encodeURIComponent(serviceCode)}?plan=${token}`
-    : `${siteUrl()}/intake?plan=${token}`;
+    : `${siteUrl()}/services?plan=${token}`;
 }
 
 function sharesOf(value: Prisma.JsonValue): number[] {

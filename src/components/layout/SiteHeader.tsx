@@ -112,7 +112,7 @@ export function SiteHeader() {
             </Link>
 
             <Link
-              href="/intake"
+              href="/services"
               className={cn(
                 CUT_CORNER,
                 "hidden h-10 items-center px-5 text-sm font-medium text-primary-foreground transition-colors duration-fast sm:inline-flex",
@@ -188,7 +188,7 @@ export function SiteHeader() {
 
               <div className="mt-auto flex flex-col gap-3 pt-8">
                 <Link
-                  href="/intake"
+                  href="/services"
                   onClick={() => setOpen(false)}
                   className={cn(
                     CUT_CORNER,
