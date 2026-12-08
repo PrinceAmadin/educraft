@@ -97,15 +97,15 @@ const config: Config = {
       },
 
       fontFamily: {
-        sans: ["var(--font-inter)", "system-ui", "sans-serif"],
+        sans: ["var(--font-inter-ext)", "var(--font-inter)", "system-ui", "sans-serif"],
         /* Tight grotesk — holds negative tracking at 8rem where a geometric
            face would fall apart. Falls back to the body face. */
-        display: ["var(--font-display)", "var(--font-inter)", "sans-serif"],
+        display: ["var(--font-display)", "var(--font-inter-ext)", "var(--font-inter)", "sans-serif"],
         /* Editorial accent — used only on emphasised words */
         serif: ["var(--font-instrument-serif)", "Georgia", "serif"],
         /* Inter sits second so it supplies the naira sign, which JetBrains
            Mono lacks (see layout.tsx). */
-        mono: ["var(--font-jetbrains-mono)", "var(--font-inter)", "ui-monospace", "monospace"],
+        mono: ["var(--font-jetbrains-mono)", "var(--font-inter-ext)", "var(--font-inter)", "ui-monospace", "monospace"],
       },
 
       /* Fluid editorial type scale — the page architecture */
