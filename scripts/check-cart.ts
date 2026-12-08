@@ -7,6 +7,8 @@
  * two CVs. One checkout charges the dissertation's and the CVs' downpayments;
  * the papers wait for the dissertation and bill their own later.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   cartProblem,
   cartTotals,
@@ -115,6 +117,22 @@ check("held message names the report", (hold("IN_PROGRESS") ?? "").includes("EC-
 check("free once the report is approved", ["APPROVED", "BALANCE_VERIFIED", "DELIVERED", "SUPERVISOR_CORRECTIONS", "COMPLETED"].every((s) => hold(s) === null));
 check("a line that does not wait is never held", hold("NEW", false) === null);
 check("a removed report holds nothing", hold("NEW", true, false) === null);
+
+// ── Staff recording a bank transfer by hand (founder, 8 Dec 2026: blocked too) ──
+const staffHold = (status: string) =>
+  waitingLineHold({ waitsForParent: true, parent: { projectId: "EC-00001", status } }, "staff");
+const statuses = ["NEW", "IN_PROGRESS", "IN_QA_REVIEW", "REVISION_NEEDED", "APPROVED", "BALANCE_VERIFIED", "DELIVERED", "SUPERVISOR_CORRECTIONS", "COMPLETED"];
+check("staff are held exactly when the client is", statuses.every((s) => (staffHold(s) === null) === (hold(s) === null)));
+check("the staff message names the report and says when", (staffHold("IN_PROGRESS") ?? "").includes("EC-00001") && /recorded once/.test(staffHold("IN_PROGRESS") ?? ""));
+{
+  // Every hand-recorded payment (project page, revenue tracker) goes through these two.
+  const src = readFileSync(join(__dirname, "../src/lib/services/projects.ts"), "utf8");
+  const body = (name: string) => src.slice(src.indexOf(`export async function ${name}(`), src.indexOf("\nexport ", src.indexOf(`export async function ${name}(`) + 10));
+  for (const name of ["markPaymentPaid", "verifyPayment"]) {
+    const b = body(name);
+    check(`${name} refuses a waiting line's downpayment`, b.includes('waitingLineHold(') && b.includes('"staff"') && b.includes("parentProject: { select: { projectId: true, status: true } }"));
+  }
+}
 
 if (failures.length) {
   console.error(`check:cart — ${failures.length} failed, ${passed} passed`);

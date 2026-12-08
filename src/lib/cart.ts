@@ -254,14 +254,20 @@ export const PARENT_READY_STATUSES = [
 
 /**
  * Why a waiting line's downpayment cannot be taken yet, in plain words; null =
- * it can. A line that does not wait is never held here.
+ * it can. A line that does not wait is never held here. The same rule holds
+ * for Paystack (the client) and for staff recording a bank transfer by hand.
  */
-export function waitingLineHold(project: {
-  waitsForParent: boolean;
-  parent: { projectId: string; status: string } | null;
-}): string | null {
+export function waitingLineHold(
+  project: {
+    waitsForParent: boolean;
+    parent: { projectId: string; status: string } | null;
+  },
+  audience: "client" | "staff" = "client"
+): string | null {
   if (!project.waitsForParent) return null;
   if (!project.parent) return null; // the report was removed: nothing left to wait for
   if ((PARENT_READY_STATUSES as readonly string[]).includes(project.parent.status)) return null;
-  return `This starts once ${project.parent.projectId} is approved. You can pay for it then.`;
+  return audience === "staff"
+    ? `This order waits for ${project.parent.projectId}. Its downpayment can be recorded once ${project.parent.projectId} is approved.`
+    : `This starts once ${project.parent.projectId} is approved. You can pay for it then.`;
 }

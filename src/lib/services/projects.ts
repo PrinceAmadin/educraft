@@ -5,6 +5,7 @@ import { FINISHED_STATUSES } from "@/lib/project-display";
 import { FINISHED_WORK_WHERE } from "@/lib/deliverables";
 import { waitUntil } from "@vercel/functions";
 import { db } from "@/lib/db";
+import { waitingLineHold } from "@/lib/cart";
 import { sqlTable } from "@/lib/db-schema";
 import { getActiveCashflow } from "@/lib/services/cashflow";
 import { ratePercentForTier, workersPercent } from "@/lib/finance/commission-config";
@@ -872,10 +873,17 @@ export async function verifyPayment(
       balanceStatus: true,
       balanceAmount: true,
       paymentPlan: true,
+      waitsForParent: true,
+      parentProject: { select: { projectId: true, status: true } },
     },
   });
 
   if (!project) throw new TransitionError("Project not found");
+
+  // A cart line that waits for its report (papers from a dissertation) starts only once that report is
+  // approved, so its downpayment is not verified by hand before then either (founder, 8 Dec 2026).
+  const held = leg === "downpayment" ? waitingLineHold({ waitsForParent: project.waitsForParent, parent: project.parentProject }, "staff") : null;
+  if (held) throw new TransitionError(held);
 
   const legStatus = leg === "downpayment" ? project.downpaymentStatus : project.balanceStatus;
   if (legStatus === "Verified") throw new TransitionError("That payment is already verified");
@@ -1230,9 +1238,16 @@ export async function markPaymentPaid(
       paymentPlan: true,
       ambassadorId: true,
       client: { select: { fullName: true } },
+      waitsForParent: true,
+      parentProject: { select: { projectId: true, status: true } },
     },
   });
   if (!project) throw new TransitionError("Project not found");
+
+  // A cart line that waits for its report (papers from a dissertation) starts only once that report is
+  // approved, so its downpayment is not recorded by hand before then either (founder, 8 Dec 2026).
+  const held = leg === "downpayment" ? waitingLineHold({ waitsForParent: project.waitsForParent, parent: project.parentProject }, "staff") : null;
+  if (held) throw new TransitionError(held);
 
   const legStatus = leg === "downpayment" ? project.downpaymentStatus : project.balanceStatus;
   if (legStatus === "Verified") throw new TransitionError("That payment is already verified");
