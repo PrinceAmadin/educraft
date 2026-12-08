@@ -678,6 +678,31 @@ export async function transitionProject(
 
   await notifyClientOfStatus(project.id, project.projectId, project.status, to, skipBalance);
 
+  // The cart: lines waiting for this report (papers drawn from it) can now be paid for.
+  if (to === "APPROVED") {
+    const waiting = await db.project.findMany({
+      where: { parentProjectId: project.id, waitsForParent: true, downpaymentStatus: { not: "Verified" } },
+      select: { id: true, projectId: true, downpaymentAmount: true, service: { select: { serviceName: true } } },
+    });
+    for (const w of waiting) {
+      await notifyClient(w.id, {
+        title: `${w.service.serviceName} can start`,
+        message: `${project.projectId} is approved, so ${w.projectId} can begin. Pay ${formatNaira(w.downpaymentAmount)} to start it.`,
+        type: "success",
+        tab: "payments",
+        email: {
+          kind: "payment",
+          heading: `${w.service.serviceName} can start`,
+          lines: [
+            `Your report ${project.projectId} is approved, so your ${w.service.serviceName.toLowerCase()} order ${w.projectId} can begin.`,
+            `Pay the downpayment of ${formatNaira(w.downpaymentAmount)} from your dashboard to start it.`,
+          ],
+          ctaLabel: "Open your dashboard",
+        },
+      });
+    }
+  }
+
   const detail = await getProjectDetail(project.id);
   if (!detail) throw new TransitionError("Project vanished mid-update");
   return detail;

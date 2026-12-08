@@ -5,7 +5,19 @@ import Link from "next/link";
 import { ChapterCalculator } from "@/components/services/ChapterCalculator";
 import { CHAPTER_SERVICE_CODE } from "@/lib/chapter-pricing";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { LuArrowRight, LuChevronDown, LuSearch, LuSearchX, LuX } from "react-icons/lu";
+import { LuArrowRight, LuCheck, LuChevronDown, LuSearch, LuSearchX, LuX } from "react-icons/lu";
+import { QuantityStepper } from "@/components/services/QuantityStepper";
+import {
+  cartProblem,
+  cartTotals,
+  encodeCart,
+  isCartable,
+  isReportService,
+  maxCopies,
+  MAX_CART_LINES,
+  type CartLine,
+} from "@/lib/cart";
+import { isPublicationService, MAX_PAPERS } from "@/lib/publication-pricing";
 import { Input } from "@/components/ui/input";
 import {
   baseOptionLabel,
@@ -31,6 +43,34 @@ export function ServicesCatalogue({ services }: { services: PublicService[] }) {
   const [query, setQuery] = React.useState("");
   const [tab, setTab] = React.useState<(typeof SERVICE_TABS)[number]["key"]>("fyp");
   const [expanded, setExpanded] = React.useState<string | null>(null);
+  // The cart: kept in state, handed to /order in the URL (never browser storage).
+  const [cart, setCart] = React.useState<CartLine[]>([]);
+  const lineFor = (code: string) => cart.find((l) => l.serviceCode === code);
+  const reportsInCart = cart
+    .map((l) => services.find((s) => s.serviceCode === l.serviceCode))
+    .filter((s): s is PublicService => Boolean(s && isReportService(s)));
+  function toggleLine(s: PublicService) {
+    setCart((cur) => {
+      if (cur.some((l) => l.serviceCode === s.serviceCode)) {
+        // Papers waiting on a report that leaves the cart stop waiting.
+        return cur
+          .filter((l) => l.serviceCode !== s.serviceCode)
+          .map((l) => (l.after === s.serviceCode ? { ...l, after: undefined } : l));
+      }
+      if (cur.length >= MAX_CART_LINES) return cur;
+      return [...cur, { serviceCode: s.serviceCode, quantity: 1, ...(isPublicationService(s.serviceCode) ? { papers: 1 } : {}) }];
+    });
+  }
+  function updateLine(code: string, patch: Partial<CartLine>) {
+    setCart((cur) => cur.map((l) => (l.serviceCode === code ? { ...l, ...patch } : l)));
+  }
+  function setChapterLine(s: PublicService, line: CartLine | null) {
+    setCart((cur) => {
+      const rest = cur.filter((l) => l.serviceCode !== s.serviceCode);
+      if (!line) return rest;
+      return rest.length >= MAX_CART_LINES ? cur : [...rest, line];
+    });
+  }
 
   const q = query.trim().toLowerCase();
   const activeTab = SERVICE_TABS.find((t) => t.key === tab) ?? SERVICE_TABS[0];
@@ -141,19 +181,132 @@ export function ServicesCatalogue({ services }: { services: PublicService[] }) {
                         service={s}
                         open={expanded === s.id}
                         onToggle={() => setExpanded((cur) => (cur === s.id ? null : s.id))}
+                        line={lineFor(s.serviceCode)}
+                        onPick={() => toggleLine(s)}
+                        onLine={(patch) => updateLine(s.serviceCode, patch)}
+                        reports={reportsInCart}
+                        cartFull={cart.length >= MAX_CART_LINES}
                       />
                     ))}
               </ul>
               {group.key === "chapters"
                 ? rows
                     .filter((s) => s.serviceCode === CHAPTER_SERVICE_CODE)
-                    .map((s) => <ChapterSection key={s.id} service={s} />)
+                    .map((s) => (
+                      <ChapterSection
+                        key={s.id}
+                        service={s}
+                        inCart={lineFor(s.serviceCode)}
+                        onCart={(line) => setChapterLine(s, line)}
+                      />
+                    ))
                 : null}
             </section>
           ))
         )}
       </div>
+
+      <CartBar cart={cart} services={services} onClear={() => setCart([])} />
     </div>
+  );
+}
+
+/** Where Continue goes: one plain line keeps today's single-service form; more goes to /order. */
+function cartHref(cart: CartLine[]): string {
+  const only = cart.length === 1 ? cart[0] : null;
+  if (only && only.quantity === 1 && !only.after) {
+    const q = new URLSearchParams();
+    if (only.chapters?.length) q.set("chapters", only.chapters.join(","));
+    if (only.papers && only.papers > 1) q.set("papers", String(only.papers));
+    if (only.variantId) q.set("option", only.variantId);
+    const qs = q.toString();
+    return `/intake/${only.serviceCode}${qs ? `?${qs}` : ""}`;
+  }
+  return `/order?cart=${encodeURIComponent(encodeCart(cart))}`;
+}
+
+/** The running order: sticky at the bottom on every screen once something is ticked. */
+function CartBar({ cart, services, onClear }: { cart: CartLine[]; services: PublicService[]; onClear: () => void }) {
+  const reduced = useReducedMotion();
+  const problem = cart.length ? cartProblem(cart, services) : null;
+  const totals = cart.length && !problem ? cartTotals(cart, services) : null;
+  const projects = totals?.units.length ?? 0;
+  return (
+    <AnimatePresence>
+      {cart.length > 0 ? (
+        <motion.div
+          key="cart"
+          initial={reduced ? false : { y: 24, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          exit={reduced ? undefined : { y: 24, opacity: 0 }}
+          transition={{ type: "spring", stiffness: 420, damping: 34 }}
+          className="sticky bottom-0 z-20 -mx-4 mt-8 bg-background/95 px-4 py-3 pb-safe shadow-[0_-12px_24px_-18px_rgb(15_23_42/0.25)] backdrop-blur sm:mx-0 sm:rounded-2xl sm:bg-card sm:px-5 sm:shadow-soft"
+          role="region"
+          aria-label="Your order"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-foreground">
+                {cart.length} service{cart.length === 1 ? "" : "s"}
+                {projects > cart.length ? <span className="text-muted-foreground"> · {projects} projects</span> : null}
+              </p>
+              {totals ? (
+                <p className="text-[13px] text-muted-foreground">
+                  From <span className="font-mono font-medium tabular-nums text-foreground">{formatNaira(totals.total)}</span>
+                  {" · pay "}
+                  <span className="font-mono font-medium tabular-nums text-foreground">{formatNaira(totals.dueNow)}</span>
+                  {" now"}
+                </p>
+              ) : problem ? (
+                <p className="text-[13px] text-danger">{problem}</p>
+              ) : null}
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={onClear}
+                className="min-h-11 rounded-lg px-3 text-sm font-medium text-muted-foreground hover:text-foreground"
+              >
+                Clear
+              </button>
+              {totals ? (
+                <Link
+                  href={cartHref(cart)}
+                  className="inline-flex h-12 items-center gap-2 rounded-xl bg-primary px-5 text-[0.9375rem] font-medium text-primary-foreground hover:bg-primary-hover"
+                >
+                  Continue
+                  <LuArrowRight className="size-[18px]" aria-hidden />
+                </Link>
+              ) : null}
+            </div>
+          </div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
+  );
+}
+
+/** The tick box that adds a service to the order (44px target, 20px box). */
+function PickBox({ checked, disabled, label, onClick }: { checked: boolean; disabled?: boolean; label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className="-ml-2 flex size-11 shrink-0 items-center justify-center rounded-lg disabled:opacity-40"
+    >
+      <span
+        className={cn(
+          "flex size-5 items-center justify-center rounded-md transition-colors duration-fast",
+          checked ? "bg-primary text-primary-foreground" : "bg-input shadow-[inset_0_0_0_1.5px_rgb(100_116_139/0.55)]"
+        )}
+      >
+        {checked ? <LuCheck className="size-3.5" aria-hidden /> : null}
+      </span>
+    </button>
   );
 }
 
@@ -161,11 +314,24 @@ function ServiceRow({
   service,
   open,
   onToggle,
+  line,
+  onPick,
+  onLine,
+  reports,
+  cartFull,
 }: {
   service: PublicService;
   open: boolean;
   onToggle: () => void;
+  line?: CartLine;
+  onPick: () => void;
+  onLine: (patch: Partial<CartLine>) => void;
+  reports: PublicService[];
+  cartFull: boolean;
 }) {
+  const cartable = isCartable(service);
+  const copies = maxCopies(service);
+  const publication = isPublicationService(service.serviceCode);
   const reduced = useReducedMotion();
   const hasOptions = service.variants.length > 0;
   const showRange = service.pricingModel === "VARIABLE" && service.basePrice > 0 && service.description;
@@ -196,7 +362,18 @@ function ServiceRow({
 
   return (
     <li className="py-3 sm:py-2">
-      <div className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 sm:grid-cols-[1fr_6.5rem_9.5rem_auto]">
+      <div className="flex items-start gap-1">
+      {cartable ? (
+        <PickBox
+          checked={Boolean(line)}
+          disabled={!line && cartFull}
+          label={`Add ${service.serviceName} to your order`}
+          onClick={onPick}
+        />
+      ) : (
+        <span className="-ml-2 size-11 shrink-0" aria-hidden />
+      )}
+      <div className="grid min-w-0 flex-1 grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 sm:grid-cols-[1fr_6.5rem_9.5rem_auto]">
         <div className="min-w-0">
           {name}
           {showRange ? (
@@ -225,6 +402,36 @@ function ServiceRow({
           <LuArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden />
         </Link>
       </div>
+      </div>
+
+      {line && (copies > 1 || publication) ? (
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pb-2 pl-10 pt-1">
+          {publication ? (
+            <QuantityStepper
+              value={line.papers ?? 1}
+              max={MAX_PAPERS}
+              noun="paper"
+              onChange={(n) => onLine({ papers: n })}
+            />
+          ) : (
+            <QuantityStepper value={line.quantity} max={copies} noun="copy" onChange={(n) => onLine({ quantity: n })} />
+          )}
+          {publication && reports.length > 0 ? (
+            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-[13.5px] text-foreground">
+              <input
+                type="checkbox"
+                className="size-4 accent-[hsl(var(--primary))]"
+                checked={Boolean(line.after)}
+                onChange={(e) => onLine({ after: e.target.checked ? reports[0].serviceCode : undefined, variantId: undefined })}
+              />
+              <span>
+                Write them from my {reports[0].serviceName.toLowerCase()} in this order
+                <span className="block text-xs text-muted-foreground">You pay for the papers once it is approved.</span>
+              </span>
+            </label>
+          ) : null}
+        </div>
+      ) : null}
 
       <AnimatePresence initial={false}>
         {hasOptions && open ? (
@@ -257,11 +464,30 @@ function ServiceRow({
 }
 
 /** The chapter-based report: pick chapters, see the sum, continue. Plain on purpose. */
-function ChapterSection({ service }: { service: PublicService }) {
-  const [chapters, setChapters] = React.useState<number[]>([]);
-  const [withAnalysis, setWithAnalysis] = React.useState(false);
+function ChapterSection({
+  service,
+  inCart,
+  onCart,
+}: {
+  service: PublicService;
+  inCart?: CartLine;
+  onCart: (line: CartLine | null) => void;
+}) {
+  const [chapters, setChapters] = React.useState<number[]>(inCart?.chapters ?? []);
+  const [withAnalysis, setWithAnalysis] = React.useState(Boolean(inCart?.variantId));
   const variant = service.variants[0];
   const addon = variant?.priceAddon ?? 0;
+  // Once in the order, changing the chapters changes the order too.
+  const inCartNow = Boolean(inCart);
+  React.useEffect(() => {
+    if (!inCartNow) return;
+    onCart(
+      chapters.length
+        ? { serviceCode: service.serviceCode, quantity: 1, chapters, ...(withAnalysis && variant ? { variantId: variant.id } : {}) }
+        : null
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chapters, withAnalysis]);
 
   const query = new URLSearchParams();
   if (chapters.length > 0) query.set("chapters", chapters.join(","));
@@ -283,7 +509,21 @@ function ChapterSection({ service }: { service: PublicService }) {
         />
       </div>
       {chapters.length > 0 ? (
-        <div className="mt-5">
+        <div className="mt-5 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() =>
+              onCart(
+                inCart
+                  ? null
+                  : { serviceCode: service.serviceCode, quantity: 1, chapters, ...(withAnalysis && variant ? { variantId: variant.id } : {}) }
+              )
+            }
+            className="inline-flex h-12 items-center gap-2 rounded-xl bg-zone px-5 text-[0.9375rem] font-medium text-foreground hover:bg-zone/70"
+          >
+            {inCart ? <LuCheck className="size-4 text-primary" aria-hidden /> : null}
+            {inCart ? "In your order (remove)" : "Add to order"}
+          </button>
           <Link
             href={`/intake/${service.serviceCode}?${query.toString()}`}
             className="inline-flex h-12 items-center justify-between gap-6 bg-primary px-6 text-[0.9375rem] font-medium text-primary-foreground [clip-path:polygon(0_0,100%_0,100%_calc(100%-11px),calc(100%-11px)_100%,0_100%)] hover:bg-primary-hover"

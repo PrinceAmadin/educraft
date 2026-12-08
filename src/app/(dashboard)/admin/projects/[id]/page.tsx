@@ -38,6 +38,7 @@ import { getResearchSummary } from "@/lib/services/research-summary";
 import { getProjectOps } from "@/lib/services/operations/project-ops";
 import { getExpectedHours } from "@/lib/services/operations/pipeline";
 import { firstName } from "@/lib/utils";
+import Link from "next/link";
 import { db } from "@/lib/db";
 import { ModeCard } from "@/components/projects/mode/ModeCard";
 import { DataPauseReviewCard } from "@/components/worker/DataPauseReviewCard";
@@ -257,8 +258,48 @@ export default async function ProjectDetailPage({
     },
   ];
 
+  // The cart: the other projects bought in the same checkout, and what this one waits for.
+  const orderSiblings = project.orderGroupId
+    ? await db.project.findMany({
+        where: { orderGroupId: project.orderGroupId, NOT: { id: project.id } },
+        orderBy: { createdAt: "asc" },
+        select: { projectId: true, status: true, service: { select: { serviceName: true } } },
+      })
+    : [];
+  const waitsOn = project.waitsForParent && project.parentProjectId
+    ? await db.project.findUnique({ where: { id: project.parentProjectId }, select: { projectId: true, status: true } })
+    : null;
+
   return (
     <div className="space-y-8">
+      {orderSiblings.length > 0 || waitsOn ? (
+        <div className="space-y-1 rounded-2xl bg-zone px-4 py-3 text-sm">
+          {waitsOn ? (
+            <p className="text-foreground">
+              Waits for{" "}
+              <Link href={`/admin/projects/${waitsOn.projectId}`} className="font-mono text-primary hover:underline">
+                {waitsOn.projectId}
+              </Link>{" "}
+              ({waitsOn.status.toLowerCase().replaceAll("_", " ")}). The client pays for this one once that report is approved.
+            </p>
+          ) : null}
+          {orderSiblings.length > 0 ? (
+            <p className="text-muted-foreground">
+              Same order:{" "}
+              {orderSiblings.map((s, i) => (
+                <span key={s.projectId}>
+                  {i > 0 ? ", " : null}
+                  <Link href={`/admin/projects/${s.projectId}`} className="font-mono text-primary hover:underline">
+                    {s.projectId}
+                  </Link>{" "}
+                  {s.service.serviceName}
+                </span>
+              ))}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
       <ProjectDetailHeader
         project={project}
         testControls={

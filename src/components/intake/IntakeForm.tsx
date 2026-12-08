@@ -39,7 +39,7 @@ import { INTAKE_ACCOUNT_TEXT, INTAKE_PASSWORD_MIN } from "@/lib/intake-account";
 import { TOPIC_TEXT } from "@/lib/topics/rules";
 import { INSTALMENT_TEXT, dueOf, legsForPlan, planAmounts } from "@/lib/finance/instalment-rules";
 
-interface ServiceProp {
+export interface ServiceProp {
   variants?: ServiceVariantProp[];
   serviceCode: string;
   serviceName: string;
@@ -70,6 +70,45 @@ export interface IntakePlan {
 const PlanContext = React.createContext<IntakePlan | null>(null);
 
 /** A project a topic-package student may say they plan to order, with its options. */
+/**
+ * The cart (8 Dec 2026): the form runs once per project in a multi-service
+ * order. The details shared by every line are typed once (the first line) and
+ * carried into the rest, whose matching step is skipped when it is complete.
+ * There is no review step per line: the order is reviewed, agreed and paid once.
+ */
+export interface CartMode {
+  /** The details from the first line (name, contact, school, login, referral). */
+  shared?: Partial<IntakeSubmitInput>;
+  /** This line's own answers when the client comes back to change them. */
+  initial?: Partial<IntakeSubmitInput>;
+  /** Papers that wait for a report in this order: the report's name. */
+  waitsFor?: string;
+  isLast: boolean;
+  onDone: (data: IntakeSubmitInput) => void;
+  /** Back from this line's first step (to the previous line). */
+  onBack?: () => void;
+}
+
+/** The fields every line of a cart shares, copied from the first line. */
+export const CART_SHARED_FIELDS = [
+  "fullName",
+  "preferredName",
+  "phone",
+  "email",
+  "password",
+  "passwordConfirm",
+  "universityId",
+  "faculty",
+  "department",
+  "level",
+  "matricNumber",
+  "referralCode",
+  "linkedin",
+  "address",
+] as const satisfies readonly (keyof IntakeSubmitInput)[];
+
+const CartWaitContext = React.createContext<string | null>(null);
+
 export interface TopicUpgradeOption {
   serviceCode: string;
   serviceName: string;
@@ -157,6 +196,7 @@ export function IntakeForm({
   proBono,
   topicUpgradeOptions = [],
   plan = null,
+  cart = null,
 }: {
   template: IntakeTemplate;
   service: ServiceProp;
@@ -169,19 +209,16 @@ export function IntakeForm({
   /** Topic package only: the projects the student may name as the one they plan to order. */
   topicUpgradeOptions?: TopicUpgradeOption[];
   plan?: IntakePlan | null;
+  cart?: CartMode | null;
 }) {
   const router = useRouter();
-  const steps = TEMPLATE_STEPS[template];
   const [step, setStep] = React.useState(0);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
   // What the email is to us (new / has a login / ordered before): decides the login part of the details step.
   const [account, setAccount] = React.useState<AccountState>({ kind: "unknown" });
   const accountCtx = React.useMemo(() => ({ state: account, setState: setAccount }), [account]);
 
-  const form = useForm<IntakeSubmitInput>({
-    resolver: zodResolver(intakeSubmitSchema),
-    mode: "onBlur",
-    defaultValues: {
+  const defaults = {
       template,
       serviceCode: service.serviceCode,
       serviceVariantId: initialVariantId,
@@ -238,12 +275,41 @@ export function IntakeForm({
       dedicationType: "",
       dedicationDetails: "",
       acknowledgmentDetails: "",
-    } as Partial<IntakeSubmitInput> as IntakeSubmitInput,
+      // In a cart: the details typed on the first line, this line's own answers
+      // if the client came back, and the terms, agreed once on the order review.
+      ...(cart?.shared ?? {}),
+      ...(cart?.initial ?? {}),
+      ...(cart ? { template, serviceCode: service.serviceCode, agreeTerms: true } : {}),
+    } as Partial<IntakeSubmitInput> as IntakeSubmitInput;
+
+  // A cart line has no review step, and skips a step whose every field the
+  // shared details already answer correctly (worked out once, on mount).
+  const [steps] = React.useState(() => {
+    const all = TEMPLATE_STEPS[template];
+    if (!cart) return all;
+    const parsed = intakeSubmitSchema.safeParse({ ...defaults, agreeTerms: true });
+    const bad = new Set(parsed.success ? [] : parsed.error.issues.map((i) => String(i.path[0])));
+    const shared = new Set<string>(CART_SHARED_FIELDS);
+    const kept = all.filter((s) => {
+      if (s.id === "review") return false;
+      if (!cart.shared) return true;
+      const fields = STEP_FIELDS[template][s.id] ?? [];
+      const sharedStep = fields.length > 0 && fields.every((f) => shared.has(f));
+      return !(sharedStep && fields.every((f) => !bad.has(f)));
+    });
+    return kept.length ? kept : all.filter((s) => s.id !== "review");
+  });
+
+  const form = useForm<IntakeSubmitInput>({
+    resolver: zodResolver(intakeSubmitSchema),
+    mode: "onBlur",
+    defaultValues: defaults,
   });
 
   const { trigger, handleSubmit, watch, getValues, setError, setFocus } = form;
   const stepId = steps[step].id;
-  const isReview = stepId === "review";
+  // A cart line ends on its last step, which hands the answers to the order.
+  const isReview = stepId === "review" || (Boolean(cart) && step === steps.length - 1);
   const isExpress = watch("isExpressDelivery");
   const variantId = watch("serviceVariantId");
   const chosenChapters = watch("chapters");
@@ -370,6 +436,10 @@ export function IntakeForm({
 
   function back() {
     setSubmitError(null);
+    if (step === 0 && cart?.onBack) {
+      cart.onBack();
+      return;
+    }
     setStep((s) => Math.max(s - 1, 0));
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -383,6 +453,12 @@ export function IntakeForm({
     }
     if (uploading) {
       setSubmitError("Please wait for your files to finish uploading.");
+      return;
+    }
+
+    // A cart line: nothing is sent yet. The order is reviewed and paid once.
+    if (cart) {
+      cart.onDone(data);
       return;
     }
 
@@ -454,6 +530,7 @@ export function IntakeForm({
   const isSubmitting = form.formState.isSubmitting;
 
   return (
+    <CartWaitContext.Provider value={cart?.waitsFor ?? null}>
     <AccountStateContext.Provider value={accountCtx}>
     <TopicOptionsContext.Provider value={topicUpgradeOptions}>
     <ProBonoContext.Provider value={Boolean(proBono)}>
@@ -465,9 +542,9 @@ export function IntakeForm({
 
         {step === 0 && chapterService ? (
           <ChapterPicker service={service} />
-        ) : step === 0 && publicationService ? (
+        ) : step === 0 && publicationService && !cart?.waitsFor ? (
           <PublicationPicker service={service} />
-        ) : step === 0 && service.variants && service.variants.length > 0 ? (
+        ) : publicationService ? null : step === 0 && service.variants && service.variants.length > 0 ? (
           <VariantField basePrice={service.basePrice} variants={service.variants} />
         ) : null}
 
@@ -490,13 +567,19 @@ export function IntakeForm({
         ) : null}
 
         <div className="sticky bottom-0 -mx-4 flex items-center justify-between gap-3 bg-background/95 px-4 py-3 pb-safe shadow-[0_-12px_24px_-18px_rgb(15_23_42/0.25)] backdrop-blur sm:static sm:mx-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:backdrop-blur-none">
-          <Button type="button" variant="ghost" onClick={back} disabled={step === 0 || isSubmitting}>
+          <Button type="button" variant="ghost" onClick={back} disabled={(step === 0 && !cart?.onBack) || isSubmitting}>
             Back
           </Button>
           {isReview ? (
-            <Button type="submit" disabled={isSubmitting}>
+            // Keyed apart from Continue: reusing one DOM button would let the click
+            // that reaches the last step land as a submit and skip that step.
+            <Button key="submit" type="submit" disabled={isSubmitting}>
               {isSubmitting ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-              {proBono
+              {cart
+                ? cart.isLast
+                  ? "Review your order"
+                  : "Next service"
+                : proBono
                 ? isSubmitting
                   ? "Submitting…"
                   : "Submit project"
@@ -509,7 +592,7 @@ export function IntakeForm({
                   : `Pay ${formatNaira(price.downpaymentAmount)} to submit`}
             </Button>
           ) : (
-            <Button type="button" onClick={next}>
+            <Button key="next" type="button" onClick={next}>
               Continue
             </Button>
           )}
@@ -521,6 +604,7 @@ export function IntakeForm({
     </ProBonoContext.Provider>
     </TopicOptionsContext.Provider>
     </AccountStateContext.Provider>
+    </CartWaitContext.Provider>
   );
 }
 
@@ -767,9 +851,16 @@ function PublicationSourceStep({ service }: { service: ServiceProp }) {
   } = useFormContext<IntakeSubmitInput>();
   const variant = service.variants?.[0];
   const outsideReport = Boolean(variant && watch("serviceVariantId") === variant.id);
+  const waitsFor = React.useContext(CartWaitContext);
   return (
     <div className="space-y-6">
       <h2 className="text-lg font-semibold tracking-tight text-foreground">Your report</h2>
+      {waitsFor ? (
+        <p className="rounded-xl bg-zone p-3.5 text-[13.5px] text-muted-foreground">
+          We write your papers from your {waitsFor.toLowerCase()} in this order, once your supervisor approves it.
+          Nothing to upload, and you pay for the papers then.
+        </p>
+      ) : null}
 
       <Field
         label="What is the paper about?"
@@ -789,7 +880,7 @@ function PublicationSourceStep({ service }: { service: ServiceProp }) {
       >
         <AttachmentsField bare id="att-source" category="from_client" />
       </Field>
-      {!outsideReport ? (
+      {!outsideReport && !waitsFor ? (
         <p className="-mt-3 text-xs text-muted-foreground">
           If EduCraft wrote this report, you don&apos;t need to upload it — we work from the copy on your account.
         </p>

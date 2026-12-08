@@ -33,10 +33,11 @@ export default async function IntakeSuccessPage({
           where: { projectId },
           select: {
             projectId: true,
+            orderGroupId: true,
             price: true,
             downpaymentAmount: true,
             downpaymentStatus: true,
-            service: { select: { serviceName: true, pricingModel: true } },
+            service: { select: { serviceName: true, pricingModel: true, downpaymentPercentage: true } },
             client: { select: { clientId: true, email: true, userId: true } },
           },
         })
@@ -46,7 +47,24 @@ export default async function IntakeSuccessPage({
 
   const priceKnown = project ? project.price > 0 : false;
   const downpaymentPct =
-    project && priceKnown ? Math.round((project.downpaymentAmount / project.price) * 100) : 45;
+    project && priceKnown
+      ? Math.round((project.downpaymentAmount / project.price) * 100)
+      : project?.service.downpaymentPercentage ?? 45;
+  // A multi-service order: every project it made, in the order they were made.
+  const siblings = project?.orderGroupId
+    ? await db.project.findMany({
+        where: { orderGroupId: project.orderGroupId },
+        orderBy: { createdAt: "asc" },
+        select: {
+          projectId: true,
+          downpaymentAmount: true,
+          downpaymentStatus: true,
+          waitsForParent: true,
+          service: { select: { serviceName: true } },
+          parentProject: { select: { projectId: true } },
+        },
+      })
+    : [];
   // Pay-first intakes arrive here with the downpayment already verified —
   // nothing left to collect, so skip straight to "you're all set".
   const downpaymentAlreadyPaid = project?.downpaymentStatus === "Verified";
@@ -88,6 +106,31 @@ export default async function IntakeSuccessPage({
               </>
             )}
           </p>
+
+          {siblings.length > 1 ? (
+            <div className="mt-6 w-full text-left">
+              <p className="meta-label">Your order</p>
+              <ul className="mt-2 divide-y divide-border/80">
+                {siblings.map((s) => (
+                  <li key={s.projectId} className="flex items-baseline justify-between gap-3 py-2.5 text-sm">
+                    <span className="min-w-0">
+                      <span className="text-foreground">{s.service.serviceName}</span>
+                      <span className="ml-2 font-mono text-xs text-muted-foreground">{s.projectId}</span>
+                      {s.waitsForParent ? (
+                        <span className="block text-xs text-muted-foreground">
+                          Starts after {s.parentProject?.projectId ?? "your report"} is approved. You pay{" "}
+                          {formatNaira(s.downpaymentAmount)} then.
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
+                      {s.downpaymentStatus === "Verified" ? `${formatNaira(s.downpaymentAmount)} paid` : "Not paid yet"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
 
           <div className="mt-6 w-full surface p-4 text-left text-sm">
             <p className="font-semibold text-foreground">

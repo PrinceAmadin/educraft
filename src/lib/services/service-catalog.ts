@@ -31,6 +31,8 @@ export interface ServiceRow {
   sortOrder: number;
   pricingRule: PricingRule | null;
   expressGroup: ExpressGroup | null;
+  /** The cart: copies a client may order at once (1 = one only). */
+  maxQuantity: number;
   variants: { name: string; priceAddon: number; isActive: boolean }[];
   variantCount: number;
   projectCount: number;
@@ -62,6 +64,7 @@ export async function listServices(): Promise<ServiceRow[]> {
     sortOrder: r.sortOrder,
     pricingRule: parseRule(r.pricingRule),
     expressGroup: parseExpressGroup(r.expressGroup),
+    maxQuantity: r.allowsQuantity ? Math.max(1, r.maxQuantity) : 1,
     variants: r.variants,
     variantCount: r._count.variants,
     projectCount: r._count.projects,
@@ -104,6 +107,8 @@ export async function createService(
           sortOrder: input.sortOrder ?? 0,
           pricingRule: ruleJson(input.pricingRule),
           expressGroup: input.expressGroup ?? null,
+          allowsQuantity: (input.maxQuantity ?? 1) > 1,
+          maxQuantity: input.maxQuantity ?? 1,
         },
         select: { id: true },
       });
@@ -146,6 +151,10 @@ export async function updateService(
   if (input.isActive !== undefined) data.isActive = input.isActive;
   if (input.pricingRule !== undefined) data.pricingRule = ruleJson(input.pricingRule);
   if (input.expressGroup !== undefined) data.expressGroup = input.expressGroup;
+  if (input.maxQuantity !== undefined) {
+    data.allowsQuantity = input.maxQuantity > 1;
+    data.maxQuantity = input.maxQuantity;
+  }
 
   if (Object.keys(data).length === 0) return { repriced: [] };
 

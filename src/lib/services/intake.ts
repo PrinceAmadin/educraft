@@ -42,6 +42,9 @@ export interface PublicService {
   expressDeliverySurcharge: number | null;
   downpaymentPercentage: number;
   sortOrder: number;
+  /** The cart: copies allowed (each its own project). */
+  allowsQuantity: boolean;
+  maxQuantity: number;
   variants: { id: string; name: string; priceAddon: number }[];
 }
 
@@ -62,6 +65,8 @@ export async function getActiveServices(): Promise<PublicService[]> {
       expressDeliverySurcharge: true,
       downpaymentPercentage: true,
       sortOrder: true,
+      allowsQuantity: true,
+      maxQuantity: true,
       variants: {
         where: { isActive: true },
         orderBy: { sortOrder: "asc" },
@@ -88,6 +93,8 @@ export async function getServiceByCode(serviceCode: string): Promise<PublicServi
       expressDeliverySurcharge: true,
       downpaymentPercentage: true,
       sortOrder: true,
+      allowsQuantity: true,
+      maxQuantity: true,
       variants: {
         where: { isActive: true },
         orderBy: { sortOrder: "asc" },
@@ -134,6 +141,13 @@ export interface SubmitIntakeOptions {
    * Always passed by the webhook (null included) so a replay never re-reads the link.
    */
   lockedPlan?: { offerId: string | null; shares: number[] | null };
+  /**
+   * The cart (8 Dec 2026): the id every project of one checkout shares, and for
+   * a line that waits for a report in the same order, that report's database
+   * id (the new project is linked to it and may not be paid until it is approved).
+   */
+  orderGroupId?: string;
+  waitsForParentId?: string | null;
 }
 
 export async function submitIntake(
@@ -437,6 +451,8 @@ export async function submitIntake(
           projectId: newProjectId,
           clientId: client.id,
           serviceId: service.id,
+          ...(options.orderGroupId ? { orderGroupId: options.orderGroupId } : {}),
+          ...(options.waitsForParentId ? { parentProjectId: options.waitsForParentId, waitsForParent: true } : {}),
           serviceVariantId,
           status: proBono ? "DOWNPAYMENT_VERIFIED" : "NEW",
           isExpressDelivery: proBono ? false : input.isExpressDelivery,

@@ -393,6 +393,10 @@ model Service {
   pricingRule              Json?
   /// FINAL_YEAR | GENERAL = the express fee follows that group's shared fee; null = its own fee
   expressGroup             String?
+  /// The cart (8 Dec 2026): a client may order more than one of this service;
+  /// each copy is its own project. PUB ignores this (its papers live in one project).
+  allowsQuantity           Boolean         @default(false)
+  maxQuantity              Int             @default(1)
   createdAt                DateTime        @default(now())
   updatedAt                DateTime        @updatedAt
 
@@ -627,6 +631,11 @@ model Project {
   parentProjectId         String?
   parentProject           Project?  @relation("ProjectLineage", fields: [parentProjectId], references: [id])
   childProjects           Project[] @relation("ProjectLineage")
+  /// The cart (8 Dec 2026): the projects bought in one checkout share this id.
+  orderGroupId            String?
+  /// A cart line that starts after its parent (papers from a dissertation still
+  /// being written): created unpaid, payable only once the parent is APPROVED.
+  waitsForParent          Boolean   @default(false)
 
   // ── Topic package (7 Dec 2026) ──
   /// A paid topic package (₦2,500, fully credited): 3 topics + the approval page.
@@ -751,6 +760,7 @@ model Project {
   @@index([createdAt])
   @@index([atRisk])
   @@index([parentProjectId])
+  @@index([orderGroupId])
   @@index([cashflowVersionId])
   @@index([couponId])
   @@index([broughtByCouponId])
@@ -1760,31 +1770,37 @@ model AmbassadorGroupInvite {
 // project nobody ever follows up on.
 
 model PendingIntake {
-  id                String    @id @default(cuid())
-  serviceCode       String
-  template          String
+  id                 String    @id @default(cuid())
+  serviceCode        String
+  template           String
   /// The full validated IntakeSubmitInput, replayed into submitIntake() once payment clears.
-  payload           Json
+  payload            Json
   /// The Paystack transaction reference for this attempt.
-  reference         String    @unique
-  status            String    @default("PENDING") // PENDING, CONSUMED, FAILED
+  reference          String    @unique
+  status             String    @default("PENDING") // PENDING, CONSUMED, FAILED
   /// The coupon resolved and PRICED at initialize time, so the webhook creates
   /// the project at exactly the figure Paystack charged. Never re-resolved.
-  couponId          String?
-  discountAmount    Float     @default(0)
-  broughtByCouponId String?
+  couponId           String?
+  discountAmount     Float     @default(0)
+  broughtByCouponId  String?
   /// bcrypt hash of the password a NEW client chose on the form, kept off the
   /// JSON payload and applied when the webhook creates their login. Never the
   /// plain password.
-  passwordHash      String?
+  passwordHash       String?
   /// The instalment plan link used at checkout, and the shares frozen at the
   /// moment the first part was charged (never re-read from the offer).
-  planOfferId       String?
-  planShares        Json?
+  planOfferId        String?
+  planShares         Json?
   /// Set once the webhook has created the real Client + Project.
-  resultProjectCode String?
-  createdAt         DateTime  @default(now())
-  consumedAt        DateTime?
+  resultProjectCode  String?
+  /// The cart (8 Dec 2026): one entry per project to create, each
+  /// { payload, coupon, startsNow, afterIndex }. Null = a single order (payload).
+  items              Json?
+  /// The cart: the project code created for each entry of items, in order, so a
+  /// replay skips lines already created.
+  resultProjectCodes String[]  @default([])
+  createdAt          DateTime  @default(now())
+  consumedAt         DateTime?
 
   @@index([status])
 }

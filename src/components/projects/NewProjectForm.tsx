@@ -669,7 +669,7 @@ function ServiceStep({
           ) : null}
           <div className="my-2 h-px bg-border" />
           <PriceRow label="Total" value={price.total} strong />
-          <PriceRow label="Downpayment (45%)" value={price.downpaymentAmount} muted />
+          <PriceRow label="Downpayment" value={price.downpaymentAmount} muted />
           <PriceRow label="Balance (55%)" value={price.balanceAmount} muted />
           {price.overridden ? (
             <p className="mt-2 text-xs text-gold">Manual price override in effect.</p>
@@ -1042,7 +1042,7 @@ function ReviewStep({
       {price && !proBono ? (
         <div className="rounded-2xl bg-zone p-4 text-sm">
           <PriceRow label="Total price" value={price.total} strong />
-          <PriceRow label="Downpayment (45%)" value={price.downpaymentAmount} muted />
+          <PriceRow label="Downpayment" value={price.downpaymentAmount} muted />
           <PriceRow label="Balance (55%)" value={price.balanceAmount} muted />
           {ambassadorRate != null ? (
             <>

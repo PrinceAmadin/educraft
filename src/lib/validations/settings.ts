@@ -201,6 +201,8 @@ export const createServiceSchema = z.object({
   pricingRule: pricingRuleSchema.nullable().optional(),
   /** null = its own express fee. */
   expressGroup: expressGroupSchema.nullable().optional(),
+  /** The cart: copies a client may order in one checkout (1 = one only; each copy is its own project). */
+  maxQuantity: z.coerce.number().int().min(1).max(10).optional(),
 });
 export type CreateServiceInput = z.infer<typeof createServiceSchema>;
 

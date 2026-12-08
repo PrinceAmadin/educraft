@@ -15,6 +15,8 @@ import { balanceLegComplete, nextBalanceCharge } from "@/lib/services/finance/in
 import { INSTALMENT_TEXT, legsForPlan } from "@/lib/finance/instalment-rules";
 import { resolvePlanOffer } from "@/lib/services/finance/payment-plans";
 import { formatNaira } from "@/lib/utils";
+import { processCartIntake } from "@/lib/services/cart-payments";
+import { waitingLineHold } from "@/lib/cart";
 import { resolveTemplate } from "@/lib/intake-templates";
 import { CouponError, prospectiveLegs, resolveCouponForOrder } from "@/lib/services/finance/coupons";
 import { computePrice } from "@/lib/pricing";
@@ -90,10 +92,16 @@ export async function initializePaystackPayment(
       balanceAmount: true,
       paymentPlan: true,
       ambassadorId: true,
+      waitsForParent: true,
+      parentProject: { select: { projectId: true, status: true } },
       client: { select: { fullName: true, email: true } },
     },
   });
   if (!project) throw new PaystackPaymentError("Project not found");
+
+  // A cart line that waits for its report (papers from a dissertation) is paid for only once that report is approved.
+  const held = leg === "downpayment" ? waitingLineHold({ waitsForParent: project.waitsForParent, parent: project.parentProject }) : null;
+  if (held) throw new PaystackPaymentError(held);
 
   const legStatus = leg === "downpayment" ? project.downpaymentStatus : project.balanceStatus;
   if (legStatus === "Verified") {
@@ -680,6 +688,9 @@ async function processPendingIntake(
     return { status: "not_successful", paystackStatus: verified.status };
   }
 
+  // A cart: several projects from one payment.
+  if (pending.items != null) return processCartIntake(reference, pending, verified);
+
   // A previous delivery may have created the project and then crashed or
   // timed out before the money was recorded. The project code is remembered
   // the moment it exists, so a retry picks that project up and never creates
@@ -732,6 +743,23 @@ async function processPendingIntake(
     await db.pendingIntake.update({ where: { id: pendingIntakeId }, data: { resultProjectCode: projectCode } });
   }
 
+  return settleIntakeProject(reference, pendingIntakeId, verified, projectCode, { consume: true, checkAmount: true });
+}
+
+/**
+ * Marks one intake project's downpayment verified from a confirmed Paystack
+ * payment, and tells everyone. Idempotent: a project already verified is left
+ * alone. `consume` closes the staging row (a cart closes it once, after its
+ * last line); `checkAmount` compares the charge with this project's
+ * downpayment (a cart's one charge covers several).
+ */
+export async function settleIntakeProject(
+  reference: string,
+  pendingIntakeId: string,
+  verified: PaystackTransactionData,
+  projectCode: string,
+  opts: { consume: boolean; checkAmount: boolean }
+): Promise<CreditReferenceResult> {
   const project = await db.project.findUnique({
     where: { projectId: projectCode },
     select: {
@@ -750,7 +778,7 @@ async function processPendingIntake(
   const topic = project.topicDeposit;
 
   const amountNaira = verified.amount / 100;
-  if (amountNaira < project.downpaymentAmount - 1) {
+  if (opts.checkAmount && amountNaira < project.downpaymentAmount - 1) {
     console.error(
       `[paystack] short payment on ${reference}: expected ${project.downpaymentAmount}, Paystack confirmed ${amountNaira}`
     );
@@ -772,10 +800,12 @@ async function processPendingIntake(
         },
       });
       if (claimed.count !== 1) {
-        await tx.pendingIntake.update({
-          where: { id: pendingIntakeId },
-          data: { status: "CONSUMED", consumedAt: paidOn, resultProjectCode: project.projectId },
-        });
+        if (opts.consume) {
+          await tx.pendingIntake.update({
+            where: { id: pendingIntakeId },
+            data: { status: "CONSUMED", consumedAt: paidOn, resultProjectCode: project.projectId },
+          });
+        }
         return null;
       }
       const payment = await tx.payment.create({
@@ -805,10 +835,12 @@ async function processPendingIntake(
           notes: `Downpayment verified via Paystack (${reference}) — project created on payment success`,
         },
       });
-      await tx.pendingIntake.update({
-        where: { id: pendingIntakeId },
-        data: { status: "CONSUMED", consumedAt: paidOn, resultProjectCode: project.projectId },
-      });
+      if (opts.consume) {
+        await tx.pendingIntake.update({
+          where: { id: pendingIntakeId },
+          data: { status: "CONSUMED", consumedAt: paidOn, resultProjectCode: project.projectId },
+        });
+      }
       await recordUpdate(tx, {
         projectId: project.id,
         kind: "PAYMENT",

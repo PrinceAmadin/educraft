@@ -1,3 +1,4 @@
+import { waitingLineHold } from "@/lib/cart";
 import type { Prisma, ProjectStatus, TopicStage } from "@prisma/client";
 import { clientFacingStatus, hiddenUpdatesFrom } from "@/lib/trust";
 import { INSTALMENT_TEXT, isDue, planOf } from "@/lib/finance/instalment-rules";
@@ -81,6 +82,9 @@ const viewSelect = {
   pauses: CLIENT_PAUSE_SELECT,
   topicStage: true,
   startedOnTrustAt: true,
+  // The cart: a line waiting for its report (papers from a dissertation in the same order).
+  waitsForParent: true,
+  parentProject: { select: { projectId: true, status: true } },
 } as const;
 
 type ViewRow = {
@@ -104,6 +108,8 @@ type ViewRow = {
   pauses: { status: string }[];
   topicStage: TopicStage | null;
   startedOnTrustAt: Date | null;
+  waitsForParent: boolean;
+  parentProject: { projectId: string; status: string } | null;
 };
 
 /** Statuses where a data pause can hold the work (never on a closed or unpaid project). */
@@ -125,6 +131,8 @@ export interface ClientProjectView {
   progress: ClientProgress;
   countdown: { date: string | null; label: string; tone: DeliveryCountdown["tone"] };
   canPayDownpayment: boolean;
+  /** The cart: why this line cannot start yet (it waits for its report); null = it is not waiting. */
+  waitingFor: string | null;
   canPayBalance: boolean;
   /** Messages from EduCraft the client has not opened yet. */
   unreadMessages: number;
@@ -191,7 +199,8 @@ function toView(raw: ViewRow, heldFrom: ProjectStatus | null, unreadMessages: nu
     createdAt: row.createdAt.toISOString(),
     progress,
     countdown: { date: countdown.date ? countdown.date.toISOString() : null, label: countdown.label, tone: countdown.tone },
-    canPayDownpayment: downpaymentDue(row),
+    canPayDownpayment: downpaymentDue(row) && !waitingLineHold({ waitsForParent: row.waitsForParent, parent: row.parentProject }),
+    waitingFor: downpaymentDue(row) ? waitingLineHold({ waitsForParent: row.waitsForParent, parent: row.parentProject }) : null,
     canPayBalance: balancePayable(row),
     unreadMessages,
     balanceUnlocks: null,
@@ -332,7 +341,8 @@ export async function listClientProjectCards(scope: ClientScope): Promise<Client
       const view = toView(row, await heldFromFor(row.id, row.status), unread.get(row.id) ?? 0);
       view.plan = await planViewFor(row);
       let nextAction: string | null = null;
-      if (view.canPayDownpayment) nextAction = "Pay your downpayment";
+      if (view.waitingFor) nextAction = `Starts after ${view.waitingFor.match(/EC-\d+/)?.[0] ?? "your report"} is approved`;
+      else if (view.canPayDownpayment) nextAction = "Pay your downpayment";
       else if (view.dataPause === "waiting") nextAction = "Upload your data files";
       else if (view.status === "AWAITING_CLIENT_INPUT") nextAction = "We need something from you";
       else if (view.unreadMessages > 0) nextAction = view.unreadMessages === 1 ? "1 new message" : `${view.unreadMessages} new messages`;

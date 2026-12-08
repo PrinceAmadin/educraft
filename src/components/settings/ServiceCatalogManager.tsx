@@ -485,6 +485,7 @@ function ServiceForm({
           expressDeliverySurcharge: initial.expressDeliverySurcharge ?? undefined,
           sortOrder: initial.sortOrder,
           isActive: initial.isActive,
+          maxQuantity: initial.maxQuantity,
         }
       : {
           serviceCode: "",
@@ -656,6 +657,14 @@ function ServiceForm({
           </Field>
           <Field label="Estimated days" required htmlFor="estimatedDays" error={errors.estimatedDays?.message}>
             <Input id="estimatedDays" type="number" inputMode="numeric" min={1} max={180} {...register("estimatedDays")} />
+          </Field>
+          <Field
+            label="Copies per order"
+            htmlFor="maxQuantity"
+            error={errors.maxQuantity?.message}
+            hint="How many a client may order at once on the price list. 1 = one only. Each copy is its own project."
+          >
+            <Input id="maxQuantity" type="number" inputMode="numeric" min={1} max={10} {...register("maxQuantity")} />
           </Field>
           <Field
             label="Downpayment %"
