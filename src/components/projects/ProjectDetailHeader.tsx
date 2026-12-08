@@ -64,7 +64,7 @@ export function ProjectDetailHeader({ project, testControls }: { project: Projec
                 title={project.trustReason ?? undefined}
               >
                 <LuHandshake className="size-3.5" aria-hidden />
-                {awaitingTrustPayment(project) ? TRUST_TEXT.chip : TRUST_TEXT.chipPaid}
+                {awaitingTrustPayment(project) ? (project.trustOpen ? TRUST_TEXT.chipOpen : TRUST_TEXT.chip) : TRUST_TEXT.chipPaid}
               </span>
             ) : null}
           </div>

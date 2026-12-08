@@ -5,6 +5,7 @@ import { ClientPayButton } from "@/components/client/ClientPayButton";
 import type { ClientPaymentRow, ClientProjectView } from "@/lib/services/client-portal";
 import { educraftWaLink } from "@/lib/whatsapp";
 import { formatDate, formatNaira } from "@/lib/utils";
+import { INSTALMENT_TEXT } from "@/lib/finance/instalment-rules";
 
 /**
  * Payments: what is paid, what is left, a Pay button when something can be
@@ -61,7 +62,9 @@ export function ClientPaymentsPanel({
       {plan ? (
         <section aria-label="Your payment plan">
           <h2 className="text-base font-semibold text-foreground">Your payment plan</h2>
-          <p className="mt-1 text-sm text-muted-foreground">You pay in {plan.rows.length} parts.</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            You pay in {plan.rows.length} parts.{project.trustedOwed ? " Your work started before any payment." : ""}
+          </p>
           <ul className="mt-3">
             {plan.rows.map((r) => (
               <li key={r.number} className="flex items-center justify-between gap-4 border-b border-border/40 py-3 last:border-0">
@@ -99,12 +102,14 @@ export function ClientPaymentsPanel({
         <section className="zone space-y-3 p-5">
           <h2 className="text-base font-semibold text-foreground">
             {project.canPayDownpayment
-              ? plan ? "Pay your first instalment" : "Pay your downpayment"
+              ? plan || project.trustedOwed ? "Pay part 1" : "Pay your downpayment"
               : plan?.next ? `Pay ${plan.next.label.toLowerCase()}` : "Pay your balance"}
           </h2>
           <p className="text-sm leading-relaxed text-muted-foreground">
             {project.canPayDownpayment
-              ? "Your first payment starts the work."
+              ? project.trustedOwed
+                ? INSTALMENT_TEXT.trustedLine(formatNaira(project.downpaymentAmount))
+                : "Your first payment starts the work."
               : plan?.next && plan.next.number < plan.next.count
                 ? plan.next.isDue
                   ? "This instalment is now due. Your work carries on while you pay it."

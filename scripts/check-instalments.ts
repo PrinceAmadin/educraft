@@ -106,7 +106,28 @@ const allText = [
   INSTALMENT_TEXT.dueNotice(2, 3, "N24,500"),
   ...INSTALMENT_TEXT.reminderLines(2, 3, "N24,500", "EC-00001"),
   INSTALMENT_TEXT.paidPart(2, 3, "N24,500"),
+  INSTALMENT_TEXT.trustedSummary([35, 35, 30]),
+  INSTALMENT_TEXT.trustedStandardSummary(45),
+  INSTALMENT_TEXT.trustedHeading,
+  INSTALMENT_TEXT.trustedBody,
+  INSTALMENT_TEXT.trustedLine("N24,500"),
+  INSTALMENT_TEXT.trustedDueNotice("N24,500"),
+  ...INSTALMENT_TEXT.trustedReminderLines("N24,500", "EC-00001"),
+  INSTALMENT_TEXT.trustedEmailMismatch,
+  INSTALMENT_TEXT.trustedLinkNeedsNoPayment,
 ].join(" ");
+// Trusted links (8 Dec 2026): part 1 waits for Chapters 1 and 2, not for the start.
+check(
+  "trusted summary: part 1 before Chapters 1 and 2 open",
+  INSTALMENT_TEXT.trustedSummary([35, 35, 30]) ===
+    "35% before Chapters 1 and 2 are opened to you, 35% when Chapters 1 and 2 are ready, 30% before your complete project is released",
+  INSTALMENT_TEXT.trustedSummary([35, 35, 30])
+);
+check(
+  "trusted standard terms",
+  INSTALMENT_TEXT.trustedStandardSummary(45) ===
+    "45% before Chapters 1 and 2 are opened to you, 55% before your complete project is released"
+);
 check("client wording has no internal words", !banned.test(allText), allText.match(banned));
 
 if (failures.length) {

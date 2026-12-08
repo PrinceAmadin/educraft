@@ -18,6 +18,7 @@ import {
   PlanRuleError,
 } from "@/lib/finance/instalment-rules";
 import { siteUrl } from "@/lib/site-url";
+import { TRUST_TEXT, trustedLinkProblems } from "@/lib/trust";
 
 export class PaymentPlanError extends Error {
   constructor(message: string, public status = 400) {
@@ -29,6 +30,8 @@ export const PLAN_LINK_DAYS = 14;
 
 export interface PlanActor {
   userId: string;
+  /** Needed to make a trusted link (CEO only). */
+  role?: string;
 }
 
 function planLink(token: string, serviceCode: string | null): string {
@@ -44,15 +47,36 @@ function sharesOf(value: Prisma.JsonValue): number[] {
 // ── Making a link ────────────────────────────────────────────────────────
 
 export async function createPlanOffer(
-  input: { shares: number[]; serviceCode: string; clientEmail?: string | null; note?: string | null; days?: number },
+  input: {
+    /** [] = the standard terms (a trusted link only). */
+    shares: number[];
+    serviceCode: string;
+    clientEmail?: string | null;
+    note?: string | null;
+    days?: number;
+    trusted?: boolean;
+  },
   actor: PlanActor
 ) {
-  const { structure } = await getActiveCashflow();
-  try {
-    validatePlan(input.shares, structure);
-  } catch (error) {
-    if (error instanceof PlanRuleError) throw new PaymentPlanError(error.message);
-    throw error;
+  const trusted = input.trusted === true;
+  const trustProblems = trustedLinkProblems({
+    trusted,
+    shares: input.shares,
+    clientEmail: input.clientEmail,
+    note: input.note,
+    role: actor.role ?? "",
+  });
+  if (trustProblems.length) {
+    throw new PaymentPlanError(trustProblems[0], trustProblems[0] === TRUST_TEXT.linkCeoOnly ? 403 : 400);
+  }
+  if (input.shares.length > 0) {
+    const { structure } = await getActiveCashflow();
+    try {
+      validatePlan(input.shares, structure);
+    } catch (error) {
+      if (error instanceof PlanRuleError) throw new PaymentPlanError(error.message);
+      throw error;
+    }
   }
   const service = await db.service.findFirst({
     where: { serviceCode: input.serviceCode, isActive: true },
@@ -69,6 +93,7 @@ export async function createPlanOffer(
       serviceCode: service.serviceCode,
       clientEmail: input.clientEmail?.trim().toLowerCase() || null,
       note: input.note?.trim() || null,
+      trusted,
       createdById: actor.userId,
       expiresAt,
     },
@@ -80,7 +105,7 @@ export async function createPlanOffer(
       action: "created_payment_plan",
       entityType: "PaymentPlanOffer",
       entityId: offer.id,
-      afterJson: { shares: input.shares, serviceCode: service.serviceCode } as Prisma.InputJsonValue,
+      afterJson: { shares: input.shares, serviceCode: service.serviceCode, trusted } as Prisma.InputJsonValue,
       reason: input.note?.trim() || null,
     },
   });
@@ -117,7 +142,8 @@ export async function listPlanOffers() {
     offers: offers.map((o) => ({
       id: o.id,
       shares: sharesOf(o.shares),
-      summary: INSTALMENT_TEXT.summary(sharesOf(o.shares)),
+      summary: sharesOf(o.shares).length ? INSTALMENT_TEXT.summary(sharesOf(o.shares)) : "Standard terms",
+      trusted: o.trusted,
       serviceCode: o.serviceCode,
       clientEmail: o.clientEmail,
       note: o.note,
@@ -137,7 +163,18 @@ export async function listPlanOffers() {
 // ── Using a link ─────────────────────────────────────────────────────────
 
 export type PlanLinkState =
-  | { ok: true; offerId: string; shares: number[]; summary: string }
+  | {
+      ok: true;
+      offerId: string;
+      /** [] = the standard terms (only on a trusted link). */
+      shares: number[];
+      summary: string;
+      /** The CEO trusts this client: the order starts with no payment. */
+      trusted: boolean;
+      clientEmail: string | null;
+      createdById: string;
+      note: string | null;
+    }
   | { ok: false; reason: "invalid" | "wrong_service" };
 
 /**
@@ -160,8 +197,18 @@ export async function resolvePlanOffer(
   const email = ctx.email?.trim().toLowerCase();
   if (offer.clientEmail && email && offer.clientEmail !== email) return { ok: false, reason: "invalid" };
   const shares = sharesOf(offer.shares);
-  if (!planOf({ shares })) return { ok: false, reason: "invalid" };
-  return { ok: true, offerId: offer.id, shares, summary: INSTALMENT_TEXT.summary(shares) };
+  // An empty plan is the standard terms, which only a trusted link carries.
+  if (shares.length === 0 ? !offer.trusted : !planOf({ shares })) return { ok: false, reason: "invalid" };
+  return {
+    ok: true,
+    offerId: offer.id,
+    shares,
+    summary: shares.length ? INSTALMENT_TEXT.summary(shares) : "",
+    trusted: offer.trusted,
+    clientEmail: offer.clientEmail,
+    createdById: offer.createdById,
+    note: offer.note,
+  };
 }
 
 /** Inside the transaction that creates the project: the link is spent. A link used twice in a race is honoured (the client already paid). */

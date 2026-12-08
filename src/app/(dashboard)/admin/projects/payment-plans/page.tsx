@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
+import { auth } from "@/lib/auth";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { PaymentPlanLinks } from "@/components/projects/PaymentPlanLinks";
 import { resolveTemplate } from "@/lib/intake-templates";
@@ -10,6 +11,7 @@ export const dynamic = "force-dynamic";
 
 /** Founder + COO (the /admin/projects row of rbac.ts). */
 export default async function PaymentPlanLinksPage() {
+  const session = await auth();
   const [services, plans] = await Promise.all([
     db.service.findMany({
       where: { isActive: true, NOT: { pricingModel: "VARIABLE", basePrice: 0 } },
@@ -33,6 +35,7 @@ export default async function PaymentPlanLinksPage() {
         services={withForms}
         minFirstShare={plans.minFirstShare}
         defaultShares={plans.defaultShares}
+        canTrust={session?.user?.role === "SUPER_ADMIN"}
         offers={plans.offers.map((o) => ({ ...o, createdAt: o.createdAt.toISOString(), expiresAt: o.expiresAt.toISOString() }))}
       />
     </div>

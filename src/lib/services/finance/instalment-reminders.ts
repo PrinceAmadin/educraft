@@ -30,6 +30,15 @@ async function chapters12Released(projectDbId: string): Promise<boolean> {
   return new Set(released.map((d) => d.title)).size === 2;
 }
 
+/** True (and stamped) when part n was not mentioned within the last few days. */
+async function claimReminder(projectDbId: string, n: number, now: Date): Promise<boolean> {
+  const key = remindedKey(projectDbId, n);
+  const last = await db.setting.findUnique({ where: { key }, select: { value: true } });
+  if (last && now.getTime() - new Date(last.value).getTime() < INSTALMENT_REMIND_EVERY_DAYS * DAY) return false;
+  await db.setting.upsert({ where: { key }, update: { value: now.toISOString() }, create: { key, value: now.toISOString() } });
+  return true;
+}
+
 /**
  * If this project's next instalment has fallen due, tell the client — unless
  * they were told within the last few days. Returns whether a reminder went out.
@@ -48,10 +57,35 @@ export async function remindInstalmentIfDue(projectDbId: string, now: Date = new
         downpaymentStatus: true,
         balanceAmount: true,
         balanceStatus: true,
+        trustOpen: true,
+        startedOnTrustAt: true,
       },
     });
-    if (!project || project.isProBono || !planOf(project.paymentPlan)) return false;
-    if (CLOSED.includes(project.status) || project.balanceStatus === "Verified" || project.balanceStatus === "Paid") return false;
+    if (!project || project.isProBono) return false;
+    if (CLOSED.includes(project.status)) return false;
+    // A trusted-link order (8 Dec 2026): part 1 is owed before Chapters 1 and 2
+    // open. They are released (and locked by the payment gate); remind the client.
+    if (project.trustOpen && project.startedOnTrustAt && project.downpaymentStatus === "Unpaid") {
+      if (!(project.downpaymentAmount > 0) || !(await chapters12Released(project.id))) return false;
+      if (!(await claimReminder(project.id, 1, now))) return false;
+      const amount = formatNaira(project.downpaymentAmount);
+      const { notifyClient } = await import("@/lib/services/client-notify");
+      await notifyClient(project.id, {
+        title: INSTALMENT_TEXT.trustedReminderTitle,
+        message: INSTALMENT_TEXT.trustedDueNotice(amount),
+        type: "info",
+        tab: "payments",
+        email: {
+          kind: "instalment-due",
+          heading: INSTALMENT_TEXT.trustedReminderTitle,
+          lines: INSTALMENT_TEXT.trustedReminderLines(amount, project.projectId),
+          ctaLabel: "Pay from your dashboard",
+        },
+      });
+      return true;
+    }
+    if (!planOf(project.paymentPlan)) return false;
+    if (project.balanceStatus === "Verified" || project.balanceStatus === "Paid") return false;
     const progress = await progressFor(db, project);
     const next = progress?.next;
     if (!progress || !next || next.number === 1) return false;
@@ -60,10 +94,7 @@ export async function remindInstalmentIfDue(projectDbId: string, now: Date = new
     const due = isDue(row, { chapters12Released: await chapters12Released(project.id), approved: project.status === "APPROVED" });
     if (!due) return false;
 
-    const key = remindedKey(project.id, next.number);
-    const last = await db.setting.findUnique({ where: { key }, select: { value: true } });
-    if (last && now.getTime() - new Date(last.value).getTime() < INSTALMENT_REMIND_EVERY_DAYS * DAY) return false;
-    await db.setting.upsert({ where: { key }, update: { value: now.toISOString() }, create: { key, value: now.toISOString() } });
+    if (!(await claimReminder(project.id, next.number, now))) return false;
 
     const { notifyClient } = await import("@/lib/services/client-notify");
     await notifyClient(project.id, {
@@ -95,11 +126,13 @@ export async function sendInstalmentReminders(now: Date = new Date()): Promise<{
 
   const projects = await db.project.findMany({
     where: {
-      paymentPlan: { not: Prisma.DbNull },
       isProBono: false,
-      downpaymentStatus: "Verified",
-      balanceStatus: "Unpaid",
       status: { notIn: ["CANCELLED", "REFUNDED", "DELIVERED", "COMPLETED"] },
+      OR: [
+        { paymentPlan: { not: Prisma.DbNull }, downpaymentStatus: "Verified", balanceStatus: "Unpaid" },
+        // Trusted-link orders still owing part 1.
+        { trustOpen: true, startedOnTrustAt: { not: null }, downpaymentStatus: "Unpaid" },
+      ],
     },
     select: { id: true },
   });

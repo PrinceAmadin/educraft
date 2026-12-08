@@ -1,6 +1,6 @@
 import { waitingLineHold } from "@/lib/cart";
 import type { Prisma, ProjectStatus, TopicStage } from "@prisma/client";
-import { clientFacingStatus, hiddenUpdatesFrom } from "@/lib/trust";
+import { awaitingTrustPayment, clientFacingStatus, hiddenUpdatesFrom } from "@/lib/trust";
 import { INSTALMENT_TEXT, isDue, planOf } from "@/lib/finance/instalment-rules";
 import { instalmentNumbersFor, progressFor, receiptPartLabel } from "@/lib/services/finance/instalments";
 import { isFinishedWork } from "@/lib/deliverables";
@@ -82,6 +82,7 @@ const viewSelect = {
   pauses: CLIENT_PAUSE_SELECT,
   topicStage: true,
   startedOnTrustAt: true,
+  trustOpen: true,
   // The cart: a line waiting for its report (papers from a dissertation in the same order).
   waitsForParent: true,
   parentProject: { select: { projectId: true, status: true } },
@@ -108,6 +109,7 @@ type ViewRow = {
   pauses: { status: string }[];
   topicStage: TopicStage | null;
   startedOnTrustAt: Date | null;
+  trustOpen: boolean;
   waitsForParent: boolean;
   parentProject: { projectId: string; status: string } | null;
 };
@@ -148,6 +150,8 @@ export interface ClientProjectView {
   hideUpdatesFrom: string | null;
   /** An instalment plan, when the order is on one. */
   plan: ClientPlanView | null;
+  /** Ordered through a trusted link and part 1 not in yet: the work runs, the chapters wait for it. */
+  trustedOwed: boolean;
 }
 
 async function heldFromFor(projectDbId: string, status: ProjectStatus): Promise<ProjectStatus | null> {
@@ -164,6 +168,8 @@ function toView(raw: ViewRow, heldFrom: ProjectStatus | null, unreadMessages: nu
   // Started on trust and still unpaid: the client sees an unpaid order, however far the work has gone.
   const hideFrom = hiddenUpdatesFrom(raw);
   const row: ViewRow = { ...raw, status: clientFacingStatus(raw) };
+  // A trusted-link order: the real status shows, and part 1 can be paid at any point of the work.
+  const trustedOwed = raw.trustOpen && awaitingTrustPayment(raw) && raw.downpaymentAmount > 0;
   const dataPause = PAUSABLE.includes(row.status) ? clientPauseState(row.pauses) : null;
   const progress = clientProgress({
     dataPause,
@@ -199,7 +205,7 @@ function toView(raw: ViewRow, heldFrom: ProjectStatus | null, unreadMessages: nu
     createdAt: row.createdAt.toISOString(),
     progress,
     countdown: { date: countdown.date ? countdown.date.toISOString() : null, label: countdown.label, tone: countdown.tone },
-    canPayDownpayment: downpaymentDue(row) && !waitingLineHold({ waitsForParent: row.waitsForParent, parent: row.parentProject }),
+    canPayDownpayment: (downpaymentDue(row) || trustedOwed) && !waitingLineHold({ waitsForParent: row.waitsForParent, parent: row.parentProject }),
     waitingFor: downpaymentDue(row) ? waitingLineHold({ waitsForParent: row.waitsForParent, parent: row.parentProject }) : null,
     canPayBalance: balancePayable(row),
     unreadMessages,
@@ -209,6 +215,7 @@ function toView(raw: ViewRow, heldFrom: ProjectStatus | null, unreadMessages: nu
     topicStage: row.topicStage && row.topicStage !== "UPGRADED" ? row.topicStage : null,
     hideUpdatesFrom: hideFrom ? hideFrom.toISOString() : null,
     plan: null,
+    trustedOwed,
   };
 }
 
@@ -233,15 +240,19 @@ async function planViewFor(row: ViewRow): Promise<ClientPlanView | null> {
   const ctx = { chapters12Released: chapters12Released(row), approved: row.status === "APPROVED" };
   const next = progress.next;
   const nextRow = next ? progress.rows.find((r) => r.number === next.number) : undefined;
+  // A trusted-link order: part 1 is owed before Chapters 1 and 2 open, not "to start".
+  const trusted = row.trustOpen && row.startedOnTrustAt != null;
+  const dueLabelOf = (n: number, due: keyof typeof INSTALMENT_TEXT.dueLabel) =>
+    trusted && n === 1 ? "before Chapters 1 and 2 are opened to you" : INSTALMENT_TEXT.dueLabel[due];
   return {
-    summary: INSTALMENT_TEXT.summary(plan.shares),
-    rows: progress.rows.map((r) => ({ number: r.number, percent: r.percent, amount: r.amount, dueLabel: INSTALMENT_TEXT.dueLabel[r.due], paid: r.paid })),
+    summary: trusted ? INSTALMENT_TEXT.trustedSummary(plan.shares) : INSTALMENT_TEXT.summary(plan.shares),
+    rows: progress.rows.map((r) => ({ number: r.number, percent: r.percent, amount: r.amount, dueLabel: dueLabelOf(r.number, r.due), paid: r.paid })),
     next: next && nextRow
       ? {
           number: next.number,
           count: next.count,
           amount: next.amount,
-          dueLabel: INSTALMENT_TEXT.dueLabel[next.due],
+          dueLabel: dueLabelOf(next.number, next.due),
           isDue: isDue(nextRow, ctx),
           label: INSTALMENT_TEXT.partLabel(next.number, next.count),
         }
@@ -342,7 +353,7 @@ export async function listClientProjectCards(scope: ClientScope): Promise<Client
       view.plan = await planViewFor(row);
       let nextAction: string | null = null;
       if (view.waitingFor) nextAction = `Starts after ${view.waitingFor.match(/EC-\d+/)?.[0] ?? "your report"} is approved`;
-      else if (view.canPayDownpayment) nextAction = "Pay your downpayment";
+      else if (view.canPayDownpayment) nextAction = view.trustedOwed ? INSTALMENT_TEXT.trustedNextAction : "Pay your downpayment";
       else if (view.dataPause === "waiting") nextAction = "Upload your data files";
       else if (view.status === "AWAITING_CLIENT_INPUT") nextAction = "We need something from you";
       else if (view.unreadMessages > 0) nextAction = view.unreadMessages === 1 ? "1 new message" : `${view.unreadMessages} new messages`;

@@ -64,7 +64,9 @@ export default async function IntakeServicePage({
 
   // An instalment plan link. A bad one falls back to the standard terms, said plainly.
   const planLink = await resolvePlanOffer(searchParams.plan, { serviceCode: service.serviceCode });
-  const plan = planLink?.ok ? { token: (searchParams.plan ?? "").trim(), shares: planLink.shares } : null;
+  const plan = planLink?.ok
+    ? { token: (searchParams.plan ?? "").trim(), shares: planLink.shares, trusted: planLink.trusted, clientEmail: planLink.clientEmail }
+    : null;
 
   return (
     <div className="mx-auto w-full max-w-2xl px-4 py-8 sm:py-12">
@@ -92,7 +94,18 @@ export default async function IntakeServicePage({
         </p>
       </div>
 
-      {planLink?.ok ? (
+      {planLink?.ok && planLink.trusted ? (
+        <div className="mb-8 rounded-2xl bg-primary/10 p-4 text-sm">
+          <p className="font-semibold text-foreground">{INSTALMENT_TEXT.trustedHeading}</p>
+          <p className="mt-1 text-muted-foreground">
+            {INSTALMENT_TEXT.trustedBody} You pay{" "}
+            {planLink.shares.length
+              ? INSTALMENT_TEXT.trustedSummary(planLink.shares)
+              : INSTALMENT_TEXT.trustedStandardSummary(service.downpaymentPercentage)}
+            .
+          </p>
+        </div>
+      ) : planLink?.ok ? (
         <div className="mb-8 rounded-2xl bg-zone p-4 text-sm">
           <p className="font-semibold text-foreground">{INSTALMENT_TEXT.intakeHeading}</p>
           <p className="mt-1 text-muted-foreground">

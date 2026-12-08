@@ -10,6 +10,7 @@
  * keeps seeing an unpaid order), no money row, no bucket movement.
  */
 
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { startExpressClock } from "@/lib/services/express";
 import { TRUST_TEXT, trustRefusals } from "@/lib/trust";
@@ -41,13 +42,7 @@ export async function startOnTrust(idOrCode: string, reason: string, actor: Acto
       data: { status: "DOWNPAYMENT_VERIFIED", startedOnTrustAt: now, startedOnTrustById: actor.userId, trustReason: text },
     });
     if (moved.count !== 1) throw new TrustError("This order has just changed. Refresh and try again.");
-    await startExpressClock(tx, project.id, now);
-    await tx.projectStatusLog.create({
-      data: { projectId: project.id, fromStatus: "NEW", toStatus: "DOWNPAYMENT_VERIFIED", changedById: actor.userId, notes: TRUST_TEXT.note(actor.name, text) },
-    });
-    await tx.projectNote.create({
-      data: { projectId: project.id, content: TRUST_TEXT.note(actor.name, text), authorType: "EXEC", authorId: actor.userId, authorName: actor.name, kind: "STATUS" },
-    });
+    await recordTrustStart(tx, project.id, { userId: actor.userId, name: actor.name, note: TRUST_TEXT.note(actor.name, text) }, now);
   });
   await notifyOperations({
     title: TRUST_TEXT.opsTitle,
@@ -56,4 +51,25 @@ export async function startOnTrust(idOrCode: string, reason: string, actor: Acto
     link: `/admin/projects/${project.projectId}`,
   });
   return { projectCode: project.projectId };
+}
+
+/**
+ * What every trust start writes, once the project is at DOWNPAYMENT_VERIFIED
+ * with startedOnTrustAt set: the express clock starts, the status log and the
+ * staff note say who trusted the client and why. Shared by Start on trust and
+ * by an order placed through a trusted payment link.
+ */
+export async function recordTrustStart(
+  tx: Prisma.TransactionClient,
+  projectDbId: string,
+  by: { userId: string; name: string; note: string },
+  now: Date
+): Promise<void> {
+  await startExpressClock(tx, projectDbId, now);
+  await tx.projectStatusLog.create({
+    data: { projectId: projectDbId, fromStatus: "NEW", toStatus: "DOWNPAYMENT_VERIFIED", changedById: by.userId, notes: by.note },
+  });
+  await tx.projectNote.create({
+    data: { projectId: projectDbId, content: by.note, authorType: "EXEC", authorId: by.userId, authorName: by.name, kind: "STATUS" },
+  });
 }

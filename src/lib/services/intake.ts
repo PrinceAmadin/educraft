@@ -23,7 +23,10 @@ import { resolveTemplate } from "@/lib/intake-templates";
 import { proBonoFinancials } from "@/lib/pro-bono";
 import { CouponError, redeemCouponTx, resolveCouponForOrder } from "@/lib/services/finance/coupons";
 import { consumePlanOffer, resolvePlanOffer } from "@/lib/services/finance/payment-plans";
-import { legsForPlan } from "@/lib/finance/instalment-rules";
+import { INSTALMENT_TEXT, legsForPlan } from "@/lib/finance/instalment-rules";
+import { TRUST_TEXT } from "@/lib/trust";
+import { formatNaira } from "@/lib/utils";
+import { recordTrustStart } from "@/lib/services/trust";
 import type { IntakeSubmitInput } from "@/lib/validations/intake";
 import { isTopicService } from "@/lib/topics/rules";
 import { resolveTopicIntent, getTopicSettings, TopicError } from "@/lib/services/topic-view";
@@ -427,11 +430,32 @@ export async function submitIntake(
   // An instalment plan link: the first part becomes the downpayment leg, the
   // rest the balance leg (paid in pieces). Frozen by the pay-first path.
   let plan: { offerId: string | null; shares: number[] } | null = null;
+  // The link spent by this order (a plan link, or a trusted link on the standard terms).
+  let offerId: string | null = null;
+  // A trusted link (8 Dec 2026, CEO only): the order starts with no payment.
+  let trust: { byUserId: string; byName: string; reason: string } | null = null;
   if (options.lockedPlan) {
+    // The pay-first path: a trusted link never reaches it (initializeIntakePayment refuses it).
     plan = options.lockedPlan.shares ? { offerId: options.lockedPlan.offerId, shares: options.lockedPlan.shares } : null;
+    offerId = options.lockedPlan.offerId;
   } else if (!proBono && input.planToken?.trim()) {
     const resolved = await resolvePlanOffer(input.planToken, { serviceCode: input.serviceCode, email: typedEmail });
-    if (resolved?.ok) plan = { offerId: resolved.offerId, shares: resolved.shares };
+    if (resolved?.ok) {
+      if (resolved.trusted && (!typedEmail || typedEmail.toLowerCase() !== resolved.clientEmail)) {
+        throw new IntakeError(INSTALMENT_TEXT.trustedEmailMismatch);
+      }
+      if (resolved.trusted && topic) throw new IntakeError(INSTALMENT_TEXT.trustedNotForTopic);
+      plan = resolved.shares.length ? { offerId: resolved.offerId, shares: resolved.shares } : null;
+      offerId = resolved.offerId;
+      if (resolved.trusted) {
+        const by = await db.user.findUnique({ where: { id: resolved.createdById }, select: { displayName: true, email: true } });
+        trust = { byUserId: resolved.createdById, byName: by?.displayName || by?.email || "the CEO", reason: resolved.note ?? "" };
+      }
+    } else {
+      // A trusted link typed with the wrong email must say so, not quietly create an unpaid order.
+      const bare = await resolvePlanOffer(input.planToken, { serviceCode: input.serviceCode });
+      if (bare?.ok && bare.trusted) throw new IntakeError(INSTALMENT_TEXT.trustedEmailMismatch);
+    }
   }
   const billed = plan ? { ...billedStandard, ...legsForPlan(billedStandard.payable, { shares: plan.shares }) } : billedStandard;
   let couponOverLimit = false;
@@ -472,7 +496,10 @@ export async function submitIntake(
           ...(options.orderGroupId ? { orderGroupId: options.orderGroupId } : {}),
           ...(options.waitsForParentId ? { parentProjectId: options.waitsForParentId, waitsForParent: true } : {}),
           serviceVariantId,
-          status: proBono ? "DOWNPAYMENT_VERIFIED" : "NEW",
+          status: proBono || trust ? "DOWNPAYMENT_VERIFIED" : "NEW",
+          ...(trust
+            ? { startedOnTrustAt: now, startedOnTrustById: trust.byUserId, trustReason: trust.reason.slice(0, 300) || null, trustOpen: true }
+            : {}),
           ...expressCols,
           projectTitle,
           matricNumber: input.matricNumber || null,
@@ -529,7 +556,8 @@ export async function submitIntake(
                 broughtByCouponId,
                 downpaymentAmount: billed.downpaymentAmount,
                 balanceAmount: billed.balanceAmount,
-                ...(plan ? { paymentPlan: { shares: plan.shares }, paymentPlanOfferId: plan.offerId } : {}),
+                ...(plan ? { paymentPlan: { shares: plan.shares } } : {}),
+                ...(offerId ? { paymentPlanOfferId: offerId } : {}),
                 downpaymentStatus: "Unpaid",
                 balanceStatus: "Unpaid",
                 ambassadorId,
@@ -564,7 +592,7 @@ export async function submitIntake(
         select: { id: true, projectId: true },
       });
 
-      if (plan?.offerId) await consumePlanOffer(tx, plan.offerId, project.id);
+      if (offerId) await consumePlanOffer(tx, offerId, project.id);
 
       if (couponId || broughtByCouponId) {
         const used = await redeemCouponTx(tx, {
@@ -617,7 +645,14 @@ export async function submitIntake(
         });
       }
 
-      await tx.projectStatusLog.create({
+      if (trust) {
+        await recordTrustStart(
+          tx,
+          project.id,
+          { userId: trust.byUserId, name: trust.byName, note: TRUST_TEXT.linkNote(trust.byName, trust.reason) },
+          now
+        );
+      } else await tx.projectStatusLog.create({
         data: {
           projectId: project.id,
           fromStatus: "NEW",
@@ -631,7 +666,11 @@ export async function submitIntake(
         projectId: project.id,
         kind: "STATUS",
         title: "Order received",
-        body: proBono ? "Your project is confirmed. No payment needed." : "We have your order.",
+        body: proBono
+          ? "Your project is confirmed. No payment needed."
+          : trust
+            ? INSTALMENT_TEXT.trustedLine(formatNaira(billed.downpaymentAmount))
+            : "We have your order.",
         dedupeKey: `created:${project.id}`,
       });
 
@@ -651,8 +690,10 @@ export async function submitIntake(
   }
 
   await notifyOperations({
-    title: proBono ? "New pro bono project submitted" : "New project submitted",
-    message: `${created.projectId}: ${input.fullName.trim()} submitted ${input.projectTitle?.trim() || "a project"} through ${proBono ? "a pro bono link" : "the intake form"}.`,
+    title: proBono ? "New pro bono project submitted" : trust ? TRUST_TEXT.opsTitle : "New project submitted",
+    message: trust
+      ? TRUST_TEXT.linkOpsMessage(created.projectId, input.fullName.trim())
+      : `${created.projectId}: ${input.fullName.trim()} submitted ${input.projectTitle?.trim() || "a project"} through ${proBono ? "a pro bono link" : "the intake form"}.`,
     type: "info",
     link: `/admin/projects/${created.projectId}`,
   });

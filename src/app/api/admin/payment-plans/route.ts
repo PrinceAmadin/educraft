@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
   const parsed = createPlanOfferSchema.safeParse(body);
   if (!parsed.success) return badRequest("Invalid request", parsed.error.flatten());
   try {
-    const created = await createPlanOffer(parsed.data, { userId: guard.session.userId });
+    const created = await createPlanOffer(parsed.data, { userId: guard.session.userId, role: guard.session.role });
     return NextResponse.json(created, { status: 201 });
   } catch (error) {
     if (error instanceof PaymentPlanError) return NextResponse.json({ error: error.message }, { status: error.status });

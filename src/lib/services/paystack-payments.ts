@@ -280,7 +280,9 @@ export async function initializeIntakePayment(
   // An instalment plan link charges only its first part today. The shares are
   // frozen on the PendingIntake row so the project is created on exactly them.
   const planLink = await resolvePlanOffer(input.planToken, { serviceCode: input.serviceCode, email: input.email });
-  const plan = planLink?.ok ? planLink : null;
+  // A trusted link starts the order with no payment, through the direct submit.
+  if (planLink?.ok && planLink.trusted) throw new PaystackPaymentError(INSTALMENT_TEXT.trustedLinkNeedsNoPayment);
+  const plan = planLink?.ok && planLink.shares.length ? planLink : null;
   const billed = plan ? { ...billedStandard, ...legsForPlan(billedStandard.payable, { shares: plan.shares }) } : billedStandard;
   if (!(billed.downpaymentAmount > 0)) {
     throw new PaystackPaymentError("That code leaves nothing to pay — message us and we'll set the order up for you");

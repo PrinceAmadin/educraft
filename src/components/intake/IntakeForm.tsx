@@ -6,6 +6,7 @@ import { Controller, FormProvider, useFieldArray, useForm, useFormContext } from
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   LuCircleAlert as CircleAlert,
+  LuClock,
   LuLoaderCircle as Loader2,
   LuPlus as Plus,
   LuTrash2 as Trash2,
@@ -23,7 +24,7 @@ import { PAGE_REQUIREMENT_RANGE } from "@/lib/degree-level";
 import { TEMPLATE_STEPS, type IntakeTemplate } from "@/lib/intake-templates";
 import { ACADEMIC_LEVELS, PROJECT_TYPES, REFERENCING_STYLES, COMMON_SKILLS } from "@/lib/constants";
 import { computePrice } from "@/lib/pricing";
-import { expressQuote, parseSchedule } from "@/lib/express";
+import { expressQuote, expressRange, parseSchedule } from "@/lib/express";
 import { ExpressPicker } from "@/components/intake/ExpressPicker";
 import { CouponField, type AppliedCoupon } from "@/components/intake/CouponField";
 import { baseOptionLabel } from "@/lib/service-groups";
@@ -73,7 +74,12 @@ const ExpressBaseContext = React.createContext(0);
 /** An instalment plan link (?plan=), resolved on the server; the server prices it again on submit. */
 export interface IntakePlan {
   token: string;
+  /** [] = the standard terms (only on a trusted link). */
   shares: number[];
+  /** A trusted link (CEO only): nothing is charged; the order starts on submit. */
+  trusted?: boolean;
+  /** The email the link was made for (a trusted link always has one). */
+  clientEmail?: string | null;
 }
 const PlanContext = React.createContext<IntakePlan | null>(null);
 
@@ -139,26 +145,26 @@ const STEP_FIELDS: Record<IntakeTemplate, Record<string, (keyof IntakeSubmitInpu
   academic_fyp: {
     personal: ["surname", "firstName", "middleName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
     project: ["projectTitle", "intakeModeAnswer", "supervisorName", "hodName", "projectType", "chapterCount", "referencingStyle", "dataRequirements", "minimumPages"],
-    requirements: ["departmentOutline", "proposalNotes", "specialInstructions", "clientDeadline", "isExpressDelivery", "expressDays"],
+    requirements: ["departmentOutline", "proposalNotes", "specialInstructions", "isExpressDelivery", "expressDays"],
     prelims: ["dedicationType", "dedicationDetails", "acknowledgmentDetails"],
     review: ["agreeTerms"],
   },
   academic_termpaper: {
     personal: ["surname", "firstName", "middleName", "phone", "email", "password", "passwordConfirm", "universityId", "department", "level", "referralCode"],
-    details: ["courseTitle", "courseCode", "projectTitle", "wordCount", "referencingStyle", "clientDeadline"],
-    files: ["lecturerInstructions"],
+    details: ["courseTitle", "courseCode", "projectTitle", "wordCount", "referencingStyle"],
+    files: ["lecturerInstructions", "isExpressDelivery", "expressDays"],
     review: ["agreeTerms"],
   },
   academic_seminar: {
     personal: ["surname", "firstName", "middleName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
     seminar: ["projectTitle", "supervisorName", "referencingStyle"],
-    requirements: ["departmentOutline", "specialInstructions", "clientDeadline", "isExpressDelivery", "expressDays"],
+    requirements: ["departmentOutline", "specialInstructions", "isExpressDelivery", "expressDays"],
     review: ["agreeTerms"],
   },
   academic_it: {
     personal: ["surname", "firstName", "middleName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
     it: ["companyName", "companyAddress", "itDuration", "companyDepartment", "companySupervisor", "projectTitle"],
-    files: ["specialInstructions", "clientDeadline"],
+    files: ["specialInstructions", "isExpressDelivery", "expressDays"],
     review: ["agreeTerms"],
   },
   academic_topic: {
@@ -168,7 +174,7 @@ const STEP_FIELDS: Record<IntakeTemplate, Record<string, (keyof IntakeSubmitInpu
   },
   academic_publication: {
     personal: ["surname", "firstName", "middleName", "phone", "email", "password", "passwordConfirm", "universityId", "department", "level", "referralCode"],
-    source: ["projectTitle", "attachments", "specialInstructions", "clientDeadline", "isExpressDelivery", "expressDays"],
+    source: ["projectTitle", "attachments", "specialInstructions", "isExpressDelivery", "expressDays"],
     review: ["agreeTerms"],
   },
   career_cv: {
@@ -176,19 +182,19 @@ const STEP_FIELDS: Record<IntakeTemplate, Record<string, (keyof IntakeSubmitInpu
     education: ["education"],
     experience: ["experience"],
     skills: ["skills", "certifications"],
-    style: ["stylePreference", "clientDeadline"],
+    style: ["stylePreference", "isExpressDelivery", "expressDays"],
     review: ["agreeTerms"],
   },
   design_presentation: {
     personal: ["surname", "firstName", "middleName", "phone", "email", "password", "passwordConfirm", "universityId", "referralCode"],
     presentation: ["projectTitle", "purpose", "audience", "slideCount", "contentSource"],
     design: ["colorScheme", "designStyle"],
-    files: ["specialInstructions", "clientDeadline", "isExpressDelivery", "expressDays"],
+    files: ["specialInstructions", "isExpressDelivery", "expressDays"],
     review: ["agreeTerms"],
   },
   editing: {
     personal: ["surname", "firstName", "middleName", "phone", "email", "password", "passwordConfirm", "universityId", "referralCode"],
-    editing: ["editingType", "pageCount", "referencingStyle", "clientDeadline"],
+    editing: ["editingType", "pageCount", "referencingStyle", "isExpressDelivery", "expressDays"],
     files: ["specialInstructions"],
     review: ["agreeTerms"],
   },
@@ -242,7 +248,7 @@ export function IntakeForm({
       password: "",
       passwordConfirm: "",
       phone: "",
-      email: "",
+      email: plan?.clientEmail ?? "",
       linkedin: "",
       address: "",
       universityId: "",
@@ -355,7 +361,7 @@ export function IntakeForm({
     discountAmount: coupon?.discountAmount ?? 0,
   });
   // On an instalment plan the first part is what is charged today.
-  const price = plan && !proBono ? { ...standardPrice, ...legsForPlan(standardPrice.payable, plan) } : standardPrice;
+  const price = plan && plan.shares.length && !proBono ? { ...standardPrice, ...legsForPlan(standardPrice.payable, plan) } : standardPrice;
 
   // Variable-priced services (amount confirmed on WhatsApp, not upfront) have
   // no fixed downpayment to charge before submission — they keep the old
@@ -504,8 +510,9 @@ export function IntakeForm({
     }
 
     // Variable-priced services: no fixed amount to charge upfront, so this
-    // still submits straight away and arranges payment on WhatsApp.
-    if (variablePrice) {
+    // still submits straight away and arranges payment on WhatsApp. A trusted
+    // link (the CEO's) also submits straight away: the order starts unpaid.
+    if (variablePrice || plan?.trusted) {
       try {
         const res = await fetch("/api/intake", {
           method: "POST",
@@ -690,13 +697,13 @@ function StepContent({
     case "skills":
       return <CvSkillsStep />;
     case "style":
-      return <CvStyleStep />;
+      return <CvStyleStep service={service} />;
     case "presentation":
       return <PresentationStep />;
     case "design":
       return <PresentationDesignStep />;
     case "editing":
-      return <EditingStep />;
+      return <EditingStep service={service} />;
     case "files":
       return <FilesStep template={template} service={service} />;
     case "review":
@@ -916,8 +923,7 @@ function PublicationSourceStep({ service }: { service: ServiceProp }) {
         <p className="mt-1">{PUBLICATION_PRICING_TEXT.manuscriptOnly}</p>
       </div>
 
-      <DeadlineField />
-      <ExpressField service={service} />
+      <DeliveryField service={service} />
     </div>
   );
 }
@@ -949,15 +955,24 @@ function ReferencingField() {
   );
 }
 
-function DeadlineField() {
-  const {
-    register,
-    formState: { errors },
-  } = useFormContext<IntakeSubmitInput>();
+/**
+ * When it will be ready (founder, 8 Dec 2026): no "When do you need it?" date
+ * on any form. The client is told the system's own delivery time, and where
+ * the service has express, picks fewer days for a fee instead.
+ */
+function DeliveryField({ service }: { service: ServiceProp }) {
+  const proBono = React.useContext(ProBonoContext);
+  const base = React.useContext(ExpressBaseContext);
+  const hasExpress = !proBono && base > 0 && expressRange(parseSchedule(service.expressSchedule), service.estimatedDays) !== null;
+  if (hasExpress) return <ExpressField service={service} />;
   return (
-    <Field label="When do you need it?" htmlFor="clientDeadline" error={errors.clientDeadline?.message as string | undefined}>
-      <Input id="clientDeadline" type="date" {...register("clientDeadline")} />
-    </Field>
+    <div className="flex items-start gap-2.5 rounded-xl bg-zone p-3.5 text-sm">
+      <LuClock className="mt-0.5 size-4 shrink-0 text-subtle" aria-hidden />
+      <p className="text-foreground">
+        Ready in about {service.estimatedDays} day{service.estimatedDays === 1 ? "" : "s"}
+        <span className="text-muted-foreground"> after your downpayment.</span>
+      </p>
+    </div>
   );
 }
 
@@ -1169,8 +1184,7 @@ function FypRequirementsStep({ service }: { service: ServiceProp }) {
       <Field label="Special instructions" htmlFor="specialInstructions">
         <Textarea id="specialInstructions" rows={3} {...register("specialInstructions")} />
       </Field>
-      <DeadlineField />
-      <ExpressField service={service} />
+      <DeliveryField service={service} />
     </div>
   );
 }
@@ -1252,8 +1266,7 @@ function SeminarRequirementsStep({ service }: { service: ServiceProp }) {
           <AttachmentsField bare id="att-docs" category="from_client" />
         </div>
       </Field>
-      <DeadlineField />
-      <ExpressField service={service} />
+      <DeliveryField service={service} />
     </div>
   );
 }
@@ -1283,7 +1296,6 @@ function TermDetailsStep() {
         </Field>
         <ReferencingField />
       </div>
-      <DeadlineField />
     </div>
   );
 }
@@ -1466,7 +1478,7 @@ const CV_STYLES = [
   { value: "Creative", label: "Creative", blurb: "Bold layout, for design / media roles" },
 ];
 
-function CvStyleStep() {
+function CvStyleStep({ service }: { service: ServiceProp }) {
   const { register } = useFormContext<IntakeSubmitInput>();
   return (
     <div className="space-y-5">
@@ -1485,7 +1497,7 @@ function CvStyleStep() {
           </label>
         ))}
       </div>
-      <DeadlineField />
+      <DeliveryField service={service} />
     </div>
   );
 }
@@ -1540,7 +1552,7 @@ function PresentationDesignStep() {
 
 // ── Editing step ─────────────────────────────────────────────
 
-function EditingStep() {
+function EditingStep({ service }: { service: ServiceProp }) {
   const {
     register,
     formState: { errors },
@@ -1562,7 +1574,7 @@ function EditingStep() {
         </Field>
         <ReferencingField />
       </div>
-      <DeadlineField />
+      <DeliveryField service={service} />
       <p className="text-xs text-muted-foreground">
         Editing is priced per document — we&apos;ll confirm the amount once we see it.
       </p>
@@ -1602,8 +1614,7 @@ function FilesStep({ template, service }: { template: IntakeTemplate; service: S
           <AttachmentsField bare id="att-docs" category="from_client" />
         </div>
       </Field>
-      {template !== "editing" ? <DeadlineField /> : null}
-      {template === "design_presentation" ? <ExpressField service={service} /> : null}
+      {template !== "editing" ? <DeliveryField service={service} /> : null}
     </div>
   );
 }
@@ -1633,7 +1644,8 @@ function ReviewStep({
   const topicOptions = React.useContext(TopicOptionsContext);
   const variablePrice = !proBono && service.pricingModel === "VARIABLE" && service.basePrice === 0;
   const plan = React.useContext(PlanContext);
-  const planParts = plan && !variablePrice ? planAmounts(price.payable, plan.shares) : null;
+  const planParts = plan && plan.shares.length && !variablePrice ? planAmounts(price.payable, plan.shares) : null;
+  const trusted = Boolean(plan?.trusted) && !variablePrice;
 
   return (
     <div className="space-y-5">
@@ -1716,7 +1728,12 @@ function ReviewStep({
                 className={`mt-1 flex items-center justify-between ${i === 0 ? "font-medium text-foreground" : "text-muted-foreground"}`}
               >
                 <span>
-                  {i === 0 ? "Pay now" : `Instalment ${i + 1}`} ({plan.shares[i]}%{i === 0 ? "" : `, ${INSTALMENT_TEXT.dueLabel[dueOf(i + 1, plan.shares.length)]}`})
+                  {i === 0 ? (trusted ? "Part 1" : "Pay now") : `Instalment ${i + 1}`} ({plan.shares[i]}%
+                  {i === 0
+                    ? trusted
+                      ? ", before Chapters 1 and 2 are opened to you"
+                      : ""
+                    : `, ${INSTALMENT_TEXT.dueLabel[dueOf(i + 1, plan.shares.length)]}`})
                 </span>
                 <span className="font-mono tabular-nums">{formatNaira(amount)}</span>
               </div>
@@ -1725,7 +1742,11 @@ function ReviewStep({
         ) : !variablePrice ? (
           <>
             <div className="mt-1 flex items-center justify-between text-muted-foreground">
-              <span>Pay now ({service.downpaymentPercentage}% downpayment)</span>
+              <span>
+                {trusted
+                  ? `Part 1 (${service.downpaymentPercentage}%, before Chapters 1 and 2 are opened to you)`
+                  : `Pay now (${service.downpaymentPercentage}% downpayment)`}
+              </span>
               <span className="font-mono tabular-nums">{formatNaira(price.downpaymentAmount)}</span>
             </div>
             <div className="flex items-center justify-between text-muted-foreground">
@@ -1742,6 +1763,8 @@ function ReviewStep({
         <p className="mt-1">
           {proBono
             ? "There is nothing to pay. Once you submit, your project goes straight to our team. This link works once, so check your details before you send. Track progress any time with your project ID."
+            : trusted
+            ? `${INSTALMENT_TEXT.trustedReviewNote} Track progress any time with your project ID.`
             : variablePrice
             ? "We confirm your details on WhatsApp and send payment instructions. Work begins once your downpayment is verified. Track progress any time with your project ID."
             : "You'll be taken to Paystack to pay the downpayment. Your project is only created once payment succeeds — you won't need to submit again. Track progress any time with your project ID."}
@@ -1753,7 +1776,9 @@ function ReviewStep({
         <span>
           {proBono
             ? "I agree to EduCraft's terms: up to 3 rounds of revisions within scope."
-            : plan && !variablePrice
+            : trusted
+              ? `I agree to EduCraft's terms: I pay ${plan && plan.shares.length ? INSTALMENT_TEXT.trustedSummary(plan.shares) : INSTALMENT_TEXT.trustedStandardSummary(service.downpaymentPercentage)}, my complete project is released once everything is paid, and up to 3 rounds of revisions within scope.`
+              : plan && !variablePrice
               ? `I agree to EduCraft's terms: I pay in parts (${INSTALMENT_TEXT.summary(plan.shares)}), my complete project is released once every part is paid, and up to 3 rounds of revisions within scope.`
               : `I agree to EduCraft's terms: ${variablePrice ? "a" : `${service.downpaymentPercentage}%`} downpayment to begin, balance on approval, and up to 3 rounds of revisions within scope.`}
         </span>

@@ -1,3 +1,4 @@
+import { INSTALMENT_TEXT } from "@/lib/finance/instalment-rules";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LuCircleCheck } from "react-icons/lu";
@@ -37,6 +38,8 @@ export default async function IntakeSuccessPage({
             price: true,
             downpaymentAmount: true,
             downpaymentStatus: true,
+            trustOpen: true,
+            startedOnTrustAt: true,
             service: { select: { serviceName: true, pricingModel: true, downpaymentPercentage: true } },
             client: { select: { clientId: true, email: true, userId: true } },
           },
@@ -68,6 +71,8 @@ export default async function IntakeSuccessPage({
   // Pay-first intakes arrive here with the downpayment already verified —
   // nothing left to collect, so skip straight to "you're all set".
   const downpaymentAlreadyPaid = project?.downpaymentStatus === "Verified";
+  // Ordered through a trusted link: work has started and nothing is charged now.
+  const trustedOwed = Boolean(project?.trustOpen && project.startedOnTrustAt) && !downpaymentAlreadyPaid;
 
   return (
     <div className="mx-auto flex max-w-lg flex-col items-center px-4 py-16 text-center sm:py-20">
@@ -134,9 +139,13 @@ export default async function IntakeSuccessPage({
 
           <div className="mt-6 w-full surface p-4 text-left text-sm">
             <p className="font-semibold text-foreground">
-              {downpaymentAlreadyPaid ? "Downpayment received" : "Payment instructions"}
+              {downpaymentAlreadyPaid ? "Downpayment received" : trustedOwed ? INSTALMENT_TEXT.trustedHeading : "Payment instructions"}
             </p>
-            {downpaymentAlreadyPaid ? (
+            {trustedOwed ? (
+              <p className="mt-1 text-muted-foreground">
+                {INSTALMENT_TEXT.trustedLine(formatNaira(project.downpaymentAmount))} You can pay from your dashboard.
+              </p>
+            ) : downpaymentAlreadyPaid ? (
               <p className="mt-1 text-muted-foreground">
                 Your {formatNaira(project.downpaymentAmount)} downpayment is confirmed. Balance of{" "}
                 {formatNaira(project.price - project.downpaymentAmount)} is due after approval.
@@ -158,7 +167,7 @@ export default async function IntakeSuccessPage({
               </p>
             )}
 
-            {priceKnown && !downpaymentAlreadyPaid ? (
+            {priceKnown && !downpaymentAlreadyPaid && !trustedOwed ? (
               <>
                 <div className="mt-3">
                   <PayWithPaystackButton

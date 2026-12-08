@@ -689,6 +689,9 @@ model Project {
   startedOnTrustAt   DateTime?
   startedOnTrustById String?
   trustReason        String?
+  /// Started through a trusted payment link (8 Dec 2026): the client was told,
+  /// so they see the real progress and a "part 1 owed" line, not an unpaid order.
+  trustOpen          Boolean   @default(false)
 
   // ── Test data ──
   /// Flagged as a test project by the COO or someone the founder appointed.
@@ -3586,8 +3589,11 @@ model PaymentPlanOffer {
   id          String    @id @default(cuid())
   /// 32 hex characters: the unguessable token in the link.
   token       String    @unique
-  /// Whole percentages, in order, e.g. [35,35,30].
+  /// Whole percentages, in order, e.g. [35,35,30]. [] = the standard terms
+  /// (only on a trusted link).
   shares      Json
+  /// The CEO trusts this client (8 Dec 2026): the order starts with no payment.
+  trusted     Boolean   @default(false)
   /// The service the link orders (null = any).
   serviceCode String?
   /// When set, only an order placed with this email may use it (lower case).

@@ -4,7 +4,17 @@
  *
  *   npm run check:trust-start
  */
-import { TRUST_REASON_MIN, awaitingTrustPayment, clientFacingStatus, hiddenUpdatesFrom, trustRefusals, type TrustFacts } from "../src/lib/trust";
+import {
+  TRUST_REASON_MIN,
+  TRUST_TEXT,
+  awaitingTrustPayment,
+  clientFacingStatus,
+  hiddenUpdatesFrom,
+  quietTrust,
+  trustRefusals,
+  trustedLinkProblems,
+  type TrustFacts,
+} from "../src/lib/trust";
 import { allowedTransitions, type TransitionCandidate } from "../src/lib/pipeline";
 import { downpaymentDue } from "../src/lib/payment-rules";
 
@@ -61,6 +71,23 @@ const guardOf = (c: TransitionCandidate) => allowedTransitions(c).find((r) => r.
 check("an unpaid order is still blocked at the first step", guardOf(candidate) !== null);
 check("a trusted one passes it", guardOf({ ...candidate, startedOnTrust: true }) === null);
 check("a paid one passes it as before", guardOf({ ...candidate, downpaymentStatus: "Verified" }) === null);
+
+// ── Trusted payment links (8 Dec 2026) ──
+const open = { ...trusted, trustOpen: true };
+check("a trusted-link order still awaits payment", awaitingTrustPayment(open));
+check("…but the client sees the real status", clientFacingStatus(open) === "IN_PROGRESS");
+check("…and every update", hiddenUpdatesFrom(open) === null);
+check("…and is not a quiet trust (bells and emails go out)", !quietTrust(open));
+check("the CEO's Start on trust stays quiet", quietTrust(trusted));
+const link = { trusted: true, shares: [35, 35, 30], clientEmail: "client@example.com", note: "my church member", role: "SUPER_ADMIN" };
+check("the CEO makes a trusted link", trustedLinkProblems(link).length === 0);
+check("the COO cannot", trustedLinkProblems({ ...link, role: "COO" }).includes(TRUST_TEXT.linkCeoOnly));
+check("a trusted link needs the client's email", trustedLinkProblems({ ...link, clientEmail: "" }).includes(TRUST_TEXT.linkEmailNeeded));
+check("…a real one", trustedLinkProblems({ ...link, clientEmail: "not-an-email" }).includes(TRUST_TEXT.linkEmailNeeded));
+check("a trusted link needs a reason", trustedLinkProblems({ ...link, note: "ok" }).includes(TRUST_TEXT.reasonNeeded));
+check("standard terms on a trusted link", trustedLinkProblems({ ...link, shares: [] }).length === 0);
+check("standard terms without trust are refused", trustedLinkProblems({ ...link, trusted: false, shares: [] }).includes(TRUST_TEXT.linkStandardNeedsTrust));
+check("an ordinary plan link needs none of it", trustedLinkProblems({ trusted: false, shares: [35, 35, 30], role: "COO" }).length === 0);
 
 if (failures.length) {
   console.log(`${failures.length} check(s) failed:\n  ${failures.join("\n  ")}`);

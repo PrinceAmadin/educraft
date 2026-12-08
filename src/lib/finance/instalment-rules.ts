@@ -215,6 +215,32 @@ export const INSTALMENT_TEXT = {
   ],
   paidPart: (n: number, count: number, amount: string) =>
     `Instalment ${n} of ${count} (${amount}) is confirmed. Thank you.`,
+  // ── Trusted links (8 Dec 2026): nothing to pay before work starts ──
+  /** Part 1 of a trusted order is due before Chapters 1 and 2 are opened, not "to start". */
+  trustedSummary(shares: readonly number[]): string {
+    return shares
+      .map((sh, i) => `${pct(sh)} ${i === 0 ? "before Chapters 1 and 2 are opened to you" : INSTALMENT_TEXT.dueLabel[dueOf(i + 1, shares.length)]}`)
+      .join(", ");
+  },
+  /** A trusted link on the standard terms: the usual two parts, the first no longer up front. */
+  trustedStandardSummary: (firstPct: number) =>
+    `${pct(firstPct)} before Chapters 1 and 2 are opened to you, ${pct(100 - firstPct)} before your complete project is released`,
+  trustedHeading: "Start now, pay as the work arrives",
+  trustedBody: "Nothing is charged today: your project starts as soon as you send this form.",
+  trustedLine: (amount: string) =>
+    `Work on your project has started. Pay part 1 (${amount}) when you can: Chapters 1 and 2 open once it is in.`,
+  trustedReviewNote: "Nothing is charged today. Your project starts as soon as you send this form.",
+  trustedReminderTitle: "Your first chapters are ready",
+  trustedDueNotice: (amount: string) => `Chapters 1 and 2 are ready. Pay part 1 (${amount}) to open them.`,
+  trustedReminderLines: (amount: string, project: string) => [
+    `Chapters 1 and 2 of ${project} are ready in your dashboard.`,
+    `They open as soon as part 1 (${amount}) is in. Your work carries on meanwhile.`,
+    "You can pay from the Payments tab of your dashboard.",
+  ],
+  trustedNextAction: "Pay part 1 to open Chapters 1 and 2",
+  trustedLinkNeedsNoPayment: "This link needs no payment: send the form and your project starts.",
+  trustedEmailMismatch: "This link was made for a different email address. Use the email EduCraft has for you, or ask us for a new link.",
+  trustedNotForTopic: "A trusted link cannot be used for a topic package.",
   staffDueLine: (n: number, days: number) =>
     days <= 0 ? `INSTALMENT ${n} DUE TODAY` : `INSTALMENT ${n} DUE ${days} DAY${days === 1 ? "" : "S"}`,
 };
