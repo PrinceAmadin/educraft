@@ -11,6 +11,8 @@
  */
 
 import type { TopicStage } from "@prisma/client";
+import type { DegreeLevel } from "@/lib/degree-level";
+import { ENT_SERVICE_CODE } from "@/lib/ent-intake";
 
 export const TOPIC_SERVICE_CODE = "TOPIC";
 
@@ -30,12 +32,25 @@ export const TOPIC_UPGRADE_SERVICE_CODES = [
   // The one ENT service since 8 Dec 2026 (ENT-PROJ merged into it).
   "BIZ-PROP",
   "THESIS",
+  // PhD has a list price since 8 Dec 2026 (₦200,000), so it can be held.
+  "PHD-THESIS",
 ] as const;
 // The combos left this list when the cart replaced them (8 Dec 2026): a topic
 // already paid for with a combo in mind still upgrades from its stored code.
 
 export function isTopicUpgradeService(code: string | null | undefined): boolean {
   return !!code && (TOPIC_UPGRADE_SERVICE_CODES as readonly string[]).includes(code);
+}
+
+/**
+ * What the stage drafts (8 Dec 2026, founder). An ENT report is written on a
+ * business, not a research topic: its stage drafts three business ideas and
+ * the page is the idea for the lecturer, with no aim or objectives.
+ */
+export type TopicMode = "RESEARCH" | "BUSINESS";
+
+export function topicModeForService(code: string | null | undefined): TopicMode {
+  return code === ENT_SERVICE_CODE ? "BUSINESS" : "RESEARCH";
 }
 
 // ── Settings ─────────────────────────────────────────────────────────────
@@ -70,6 +85,16 @@ export const TOPICS_PER_ROUND = 3;
 export const TOPIC_CANDIDATES = 6;
 /** Below this many published works, a topic is too thin to write five chapters on. */
 export const MIN_WORKS_FOR_TOPIC = 15;
+/**
+ * The same floor by level: a dissertation or thesis reviews far more work than
+ * an undergraduate project (the levels' own reference floors are 40/60/100),
+ * so a topic needs more published work behind it before it is offered.
+ */
+export const MIN_WORKS_BY_LEVEL: Record<DegreeLevel, number> = { UNDERGRADUATE: MIN_WORKS_FOR_TOPIC, MASTERS: 30, PHD: 50 };
+
+export function minWorksFor(level: DegreeLevel | null | undefined): number {
+  return MIN_WORKS_BY_LEVEL[level ?? "UNDERGRADUATE"] ?? MIN_WORKS_FOR_TOPIC;
+}
 
 function parseDays(raw: string | null | undefined): number[] | null {
   if (!raw) return null;
@@ -304,6 +329,49 @@ export const TOPIC_TEXT = {
     return { title: "Has your supervisor seen your topic?", message: "Tell us what they said, and we'll take it from there." };
   },
 } as const;
+
+/**
+ * The same sentences for an ENT business-idea stage: ideas instead of topics,
+ * the lecturer instead of the supervisor. Everything not named here is the
+ * research wording, which already fits.
+ */
+export const IDEA_TEXT = {
+  ...TOPIC_TEXT,
+  serviceLine: (fee: number) =>
+    `Three business ideas that fit your course and your city, then the page your lecturer approves. The ${naira(fee)} comes off your report when you start it.`,
+  haveOwnQuestion: "Do you already have a business idea?",
+  haveOwnNo: "No, suggest three business ideas for me",
+  haveOwnYes: "Yes, I only need the page for my lecturer",
+  haveOwnHint: "Name the business and say what it sells. We write the page for your lecturer from it.",
+  stageHeadline: {
+    ...TOPIC_TEXT.stageHeadline,
+    TOPICS_DRAFTING: "We're preparing your three business ideas.",
+    TOPICS_READY: "Your three business ideas are ready. Pick the one you want to take to your lecturer.",
+    TOPIC_CHOSEN: "We're writing the page for your lecturer.",
+    PAGE_READY: "We're writing the page for your lecturer.",
+    AWAITING_SUPERVISOR: "Your page is ready. Take it to your lecturer, then tell us what they said.",
+    CHANGES_ASKED: "We're making the changes your lecturer asked for.",
+    REJECTED: "We're preparing new business ideas for you.",
+    APPROVED: "Your business idea is approved. Start your report whenever you are ready.",
+    UPGRADED: "Your report has started.",
+  } satisfies Record<TopicStage, string>,
+  chooseButton: "Choose this idea",
+  chooseConfirm: (title: string) => `Take "${title}" to your lecturer? We will write your page for it.`,
+  downloadPage: "Download the page for your lecturer",
+  askedWhat: "What did your lecturer say?",
+  changesPlaceholder: "Tell us what your lecturer asked you to change.",
+  rejectedPlaceholder: "What did your lecturer say? (optional)",
+  rejectedFree: "We'll send you three new business ideas at no extra cost.",
+  rejectedPaid: (fee: number) =>
+    `Your included rounds are used up. A new set of three ideas is ${naira(fee)}, and it also comes off your report.`,
+  startButton: "Start my report",
+  startedLine: "Your report has started. Pay the rest of your downpayment to begin.",
+} as const;
+
+/** The client wording for a stage's mode. */
+export function topicTextFor(mode: TopicMode): typeof TOPIC_TEXT {
+  return mode === "BUSINESS" ? (IDEA_TEXT as unknown as typeof TOPIC_TEXT) : TOPIC_TEXT;
+}
 
 /** What staff read about a package's stage (admin screens only). */
 export const TOPIC_STAFF_TEXT = {

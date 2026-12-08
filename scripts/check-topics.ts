@@ -24,10 +24,35 @@ import {
   topicSettingsFrom,
   upgradeLegs,
   waMeLink,
+  IDEA_TEXT,
+  MIN_WORKS_BY_LEVEL,
+  minWorksFor,
+  topicModeForService,
+  topicTextFor,
   type TopicAction,
 } from "../src/lib/topics/rules";
-import { pickTopics, readCandidates, readQuestions, sameTopic, tidyTitle } from "../src/lib/topics/drafting";
-import { approvalPageAsBrief, buildApprovalPageDocx } from "../src/lib/topics/approval-page-docx";
+import {
+  IDEA_DRAFT_TEXT,
+  TOPIC_DRAFT_TEXT,
+  ideaNote,
+  pickTopics,
+  questionsSystemFor,
+  readCandidates,
+  readIdeas,
+  readQuestions,
+  sameTopic,
+  tidyTitle,
+  topicSystemFor,
+} from "../src/lib/topics/drafting";
+import {
+  BUSINESS_PAGE_TEXT,
+  approvalPageAsBrief,
+  buildApprovalPageDocument,
+  buildApprovalPageDocx,
+  businessFieldsFrom,
+} from "../src/lib/topics/approval-page-docx";
+import { Packer } from "docx";
+import { ENT_SERVICE_CODE } from "../src/lib/ent-intake";
 import { extractClientStatedAim, extractClientStatedObjectives } from "../src/lib/generation/objectives-drafter";
 import { validateObjectives } from "../src/lib/generation/objectives-rules";
 import {
@@ -40,6 +65,18 @@ import {
 } from "../src/lib/finance/commission-config";
 import { DEFAULT_CASHFLOW } from "../src/lib/finance/cashflow-default";
 import type { TopicStage } from "@prisma/client";
+
+/** Every stage, for the wording checks of the business-idea stage. */
+function allStagesForIdeas(): TopicStage[] {
+  return Object.keys(IDEA_TEXT.stageHeadline) as TopicStage[];
+}
+
+/** The document.xml of a built Word file. */
+async function docXml(buf: Buffer): Promise<string> {
+  const JSZip = (await import("jszip")).default;
+  const zip = await JSZip.loadAsync(buf);
+  return (await zip.file("word/document.xml")?.async("string")) ?? "";
+}
 
 let passed = 0;
 const failures: string[] = [];
@@ -197,6 +234,68 @@ check("the objectives are read back word for word (as the drafter stores them)",
 check("the aim is read back word for word", extractClientStatedAim({ specialInstructions: null, departmentOutline: brief }) === page.aim);
 check("the brief names the approved topic", brief.startsWith(`Topic approved by the supervisor: ${page.title}`));
 
+// ── By level (8 Dec 2026) ──
+check("PhD can be the intended project now it has a price", isTopicUpgradeService("PHD-THESIS"));
+check("Master's still can", isTopicUpgradeService("THESIS"));
+check("the undergraduate topics prompt is unchanged, byte for byte", topicSystemFor("UNDERGRADUATE") === TOPIC_DRAFT_TEXT.system);
+check("the undergraduate questions prompt is unchanged", questionsSystemFor("UNDERGRADUATE") === TOPIC_DRAFT_TEXT.questionsSystem);
+for (const level of ["MASTERS", "PHD"] as const) {
+  const sys = topicSystemFor(level);
+  check(`${level}: the topics prompt starts with the undergraduate text`, sys.startsWith(TOPIC_DRAFT_TEXT.system));
+  check(`${level}: and corrects who it must be achievable by`, sys.includes(level === "PHD" ? "doctoral candidate" : "master's candidate"), sys.slice(-400));
+  check(`${level}: says an undergraduate topic is too slight`, sys.includes("too slight"));
+  check(`${level}: the questions prompt is corrected too`, questionsSystemFor(level).startsWith(TOPIC_DRAFT_TEXT.questionsSystem) && questionsSystemFor(level).length > TOPIC_DRAFT_TEXT.questionsSystem.length);
+  check(`${level}: the note is lines, not one run-on string`, sys.split("\n").filter((l) => l.startsWith("- a topic")).length === 2);
+}
+check("the literature floor rises with the level", MIN_WORKS_BY_LEVEL.UNDERGRADUATE < MIN_WORKS_BY_LEVEL.MASTERS && MIN_WORKS_BY_LEVEL.MASTERS < MIN_WORKS_BY_LEVEL.PHD);
+check("undergraduate keeps 15", minWorksFor("UNDERGRADUATE") === 15 && minWorksFor(null) === 15);
+const levelPool = [
+  { title: "A", reason: "r", searchPhrase: "a", works: 20 },
+  { title: "B", reason: "r", searchPhrase: "b", works: 35 },
+  { title: "C", reason: "r", searchPhrase: "c", works: 60 },
+  { title: "D", reason: "r", searchPhrase: "d", works: 200 },
+];
+check("undergraduate: 20 works is enough", pickTopics(levelPool, "UNDERGRADUATE").map((p) => p.title).join("") === "ABC");
+check("master's: 20 works is too thin, 35 is enough", pickTopics(levelPool, "MASTERS").map((p) => p.title).join("") === "BCD");
+check("PhD: only 60+ works", pickTopics(levelPool, "PHD").map((p) => p.title).join("") === "CD");
+check("pickTopics with no level behaves as before", pickTopics(levelPool).map((p) => p.title).join("") === "ABC");
+
+// ── The ENT business-idea stage (8 Dec 2026) ──
+check("BIZ-PROP drafts business ideas", topicModeForService(ENT_SERVICE_CODE) === "BUSINESS");
+check("every other service drafts research topics", ["FYP-FULL", "SEM", "THESIS", "PHD-THESIS", null].every((c) => topicModeForService(c) === "RESEARCH"));
+check("BIZ-PROP is still an intended project", isTopicUpgradeService(ENT_SERVICE_CODE));
+check("the business wording names the lecturer, not the supervisor", allStagesForIdeas().every((s) => !IDEA_TEXT.stageHeadline[s].includes("supervisor")));
+check("the business wording offers ideas", IDEA_TEXT.stageHeadline.TOPICS_READY.includes("business ideas") && IDEA_TEXT.chooseButton === "Choose this idea");
+check("research wording is the plain topic text", topicTextFor("RESEARCH") === TOPIC_TEXT);
+check("business wording keeps the shared lines (held credit)", topicTextFor("BUSINESS").heldLine === TOPIC_TEXT.heldLine);
+check("the ideas prompt asks for no literature search", !IDEA_DRAFT_TEXT.system.includes("literature") && !IDEA_DRAFT_TEXT.user({ department: "Accounting", faculty: null, university: null, place: null, interest: "food", lecturerNotes: null, avoid: [] }).includes("search phrase"));
+check("the ideas prompt says where the business runs", IDEA_DRAFT_TEXT.user({ department: "Accounting", faculty: null, university: "University of Benin", place: "Edo, Nigeria", interest: "food", lecturerNotes: null, avoid: [] }).includes("Edo, Nigeria"));
+const ideaReply = {
+  ideas: [
+    { name: "CampusCrate Foods", sells: "Packed lunch boxes of local meals delivered to hostels.", customers: "Students living in the University of Benin hostels.", why: "Hostel students eat out daily and you study food science, so you can speak to hygiene and costing." },
+    { name: "campuscrate foods", sells: "The same thing under another case.", customers: "Students in the hostels nearby.", why: "A duplicate name in another case should be dropped by the reader." },
+    { name: "X", sells: "Too short a name to be a business.", customers: "Anyone in the city at all.", why: "A one-letter name is refused by the reader every time." },
+    { name: "Okada Parcel Express", sells: "Same-day parcel delivery by motorcycle within Benin City.", customers: "Small online sellers and market traders in Benin City.", why: "Online sellers in Benin need cheap same-day delivery, and logistics costing fits your course." },
+    { name: "Already Offered Ltd", sells: "Something offered in an earlier round.", customers: "Customers named before in round one.", why: "This idea was offered before and must not come back." },
+    { name: "Fresh Fade Barbers", sells: "Haircuts and grooming at a small shop by the school gate.", customers: "Male students and staff passing the main gate daily.", why: "Steady daily traffic at the gate and low start-up capital make this realistic." },
+    { name: "Fourth Good Idea", sells: "A fourth valid idea that should be cut by the limit.", customers: "Customers who are never reached by the limit.", why: "Only three ideas are offered in one round, whatever comes back." },
+  ],
+};
+const ideas = readIdeas(ideaReply, ["Already Offered Ltd"]);
+check("the idea reader keeps three good, distinct, new ideas", ideas.map((i) => i.name).join("|") === "CampusCrate Foods|Okada Parcel Express|Fresh Fade Barbers", ideas.map((i) => i.name));
+check("a broken reply gives no ideas", readIdeas({ ideas: "nope" }, []).length === 0 && readIdeas(null, []).length === 0);
+check("the line under an idea says what it sells and to whom", ideaNote(ideas[0]) === "Packed lunch boxes of local meals delivered to hostels. Students living in the University of Benin hostels.", ideaNote(ideas[0]));
+check("a missing full stop is added", ideaNote({ sells: "Haircuts", customers: "Students" }) === "Haircuts. Students.");
+const bizPage = { name: "CampusCrate Foods", sells: "Packed lunch boxes of local meals delivered to hostels", customers: "Students living in the University of Benin hostels.", place: "Edo, Nigeria", why: "Hostel students eat out daily." };
+const fields = businessFieldsFrom(bizPage);
+check("Start my report fills the ENT form's business name", fields.businessName === "CampusCrate Foods");
+check("…what it sells and to whom", fields.businessOffer === "Packed lunch boxes of local meals delivered to hostels. Students living in the University of Benin hostels.", fields.businessOffer);
+check("…the idea", fields.businessIdea.startsWith("Packed lunch boxes") && fields.businessIdea.endsWith("eat out daily."), fields.businessIdea);
+check("…and the city", fields.businessCity === "Edo, Nigeria");
+const bizBrief = approvalPageAsBrief({ title: bizPage.name, aim: "", objectives: [], questions: [], business: bizPage });
+check("a business page's brief has no aim or objectives", !bizBrief.includes("Aim:") && !bizBrief.includes("Objectives:"), bizBrief);
+check("…and names the approved business", bizBrief.startsWith("Business idea approved by the lecturer: CampusCrate Foods") && bizBrief.split("\n").length === 5, bizBrief);
+
 // ── Wording ──
 check("the held line names the credit and the price", TOPIC_TEXT.heldLine(2_500, 70_000, until).includes("₦2,500") && TOPIC_TEXT.heldLine(2_500, 70_000, until).includes("₦70,000"));
 check("the start line shows what is left to pay", TOPIC_TEXT.startLine("Final Year Project (Full)", 70_000, 2_500, 29_000).includes("₦29,000"));
@@ -210,6 +309,13 @@ check("WhatsApp: a broken number gives no link", waMeLink("123", "hi") === null)
 void (async () => {
   const buf = await buildApprovalPageDocx({ studentName: "Ada Obi", matricNumber: "BUS/19/001", department: "Business Administration", university: "University of Benin", ...page });
   check("the approval page builds as a Word file", buf.length > 4_000 && buf.subarray(0, 2).toString() === "PK", buf.length);
+  const bizDoc = buildApprovalPageDocument({ studentName: "Ada Obi", matricNumber: null, department: "Accounting", university: "University of Benin", title: bizPage.name, aim: "", objectives: [], questions: [], business: bizPage });
+  const bizBuf = await Packer.toBuffer(bizDoc);
+  const xml = await docXml(bizBuf);
+  check("the business page builds as a Word file", bizBuf.subarray(0, 2).toString() === "PK");
+  check("…headed as a business idea, not a project topic", xml.includes(BUSINESS_PAGE_TEXT.heading) && !xml.includes("PROJECT TOPIC FOR APPROVAL"));
+  check("…with no aim or objectives", !xml.includes("AIM OF THE STUDY") && !xml.includes("OBJECTIVES OF THE STUDY"));
+  check("…and the business on it", xml.includes("CAMPUSCRATE FOODS") && xml.includes(BUSINESS_PAGE_TEXT.customers) && xml.includes("Edo, Nigeria"));
 
   if (failures.length) {
     console.log(`${failures.length} check(s) failed:\n  ${failures.join("\n  ")}`);

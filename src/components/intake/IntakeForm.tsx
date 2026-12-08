@@ -43,7 +43,7 @@ import { AccountFields, AccountStateContext, type AccountState } from "@/compone
 import { NamePartsFields } from "@/components/forms/NamePartsFields";
 import { composeFullName } from "@/lib/call-name";
 import { INTAKE_ACCOUNT_TEXT, INTAKE_PASSWORD_MIN } from "@/lib/intake-account";
-import { TOPIC_TEXT } from "@/lib/topics/rules";
+import { TOPIC_TEXT, topicModeForService, topicTextFor } from "@/lib/topics/rules";
 import { INSTALMENT_TEXT, dueOf, legsForPlan, planAmounts } from "@/lib/finance/instalment-rules";
 import { clearDraft, draftValues, readDraft, useDraftAutosave } from "@/hooks/useFormDraft";
 
@@ -859,12 +859,15 @@ function TopicStep() {
     ? chosen.basePrice + (chosen.variants.find((v) => v.id === variantId)?.priceAddon ?? 0)
     : null;
   const haveOwn = watch("topicHaveOwn") === "yes";
+  // An ENT report starts from a business idea, not a research topic (8 Dec 2026).
+  const business = topicModeForService(watch("topicIntendedService")) === "BUSINESS";
+  const text = topicTextFor(business ? "BUSINESS" : "RESEARCH");
   return (
     <div className="space-y-6">
-      <h2 className="text-lg font-semibold tracking-tight text-foreground">Your topic</h2>
+      <h2 className="text-lg font-semibold tracking-tight text-foreground">{business ? "Your business idea" : "Your topic"}</h2>
 
       <fieldset className="space-y-2">
-        <legend className="mb-2 text-sm font-medium text-foreground">{TOPIC_TEXT.haveOwnQuestion}</legend>
+        <legend className="mb-2 text-sm font-medium text-foreground">{text.haveOwnQuestion}</legend>
         <div className="grid gap-2 sm:grid-cols-2">
           {(["no", "yes"] as const).map((value) => (
             <label
@@ -875,7 +878,7 @@ function TopicStep() {
               )}
             >
               <input type="radio" value={value} {...register("topicHaveOwn")} defaultChecked={value === "no"} className="size-4 accent-primary" />
-              {value === "yes" ? TOPIC_TEXT.haveOwnYes : TOPIC_TEXT.haveOwnNo}
+              {value === "yes" ? text.haveOwnYes : text.haveOwnNo}
             </label>
           ))}
         </div>
@@ -883,32 +886,40 @@ function TopicStep() {
 
       {haveOwn ? (
         <Field
-          label="Your topic"
+          label={business ? "Your business idea" : "Your topic"}
           required
           htmlFor="projectTitle"
-          hint={TOPIC_TEXT.haveOwnHint}
+          hint={text.haveOwnHint}
           error={errors.projectTitle?.message as string | undefined}
         >
           <Textarea id="projectTitle" rows={2} {...register("projectTitle")} />
         </Field>
       ) : (
         <Field
-          label="What would you like to research?"
+          label={business ? "What kind of business interests you?" : "What would you like to research?"}
           required
           htmlFor="topicInterest"
-          hint="An area, a problem you have noticed, a course you enjoyed. A few sentences is enough."
+          hint={
+            business
+              ? "A product, a trade, or a problem around you that people would pay to have solved. A few sentences is enough."
+              : "An area, a problem you have noticed, a course you enjoyed. A few sentences is enough."
+          }
           error={errors.topicInterest?.message as string | undefined}
         >
           <Textarea id="topicInterest" rows={4} {...register("topicInterest")} />
         </Field>
       )}
 
-      <ModeAnswerField />
+      {business ? null : <ModeAnswerField />}
 
       <Field
-        label="Has your supervisor said anything about your topic?"
+        label={business ? "Has your lecturer said anything about the business?" : "Has your supervisor said anything about your topic?"}
         htmlFor="specialInstructions"
-        hint="A rule, an area they prefer, or a topic they turned down. Leave it blank if not."
+        hint={
+          business
+            ? "A rule, a limit on the capital, or an idea they turned down. Leave it blank if not."
+            : "A rule, an area they prefer, or a topic they turned down. Leave it blank if not."
+        }
       >
         <Textarea id="specialInstructions" rows={3} {...register("specialInstructions")} />
       </Field>

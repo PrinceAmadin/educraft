@@ -46,6 +46,7 @@ import { notifyOperations, notifyUsers } from "@/lib/services/notifications";
 import {
   TOPIC_CANDIDATES,
   TOPIC_TEXT,
+  topicTextFor,
   holdExpired,
   newRoundIsFree,
   nextStage,
@@ -59,6 +60,8 @@ import {
   dataOf,
   getTopicSettings,
   pageOf,
+  topicModeOf,
+  type BusinessPage,
   type TopicPage,
   type TopicProject,
   type UpgradeQuote,
@@ -77,17 +80,25 @@ export {
   topicFunnel,
   upgradeQuote,
 } from "@/lib/services/topic-view";
+export type { BusinessPage } from "@/lib/services/topic-view";
 export type { TopicClientRow, TopicOptionView, TopicPage, TopicUpgradeOption, TopicView, UpgradeQuote } from "@/lib/services/topic-view";
 import {
+  IDEAS_TOOL_SCHEMA,
+  IDEA_DRAFT_TEXT,
   QUESTIONS_TOOL_SCHEMA,
   TOPICS_TOOL_SCHEMA,
   TOPIC_DRAFT_TEXT,
+  ideaNote,
   pickTopics,
+  questionsSystemFor,
   readCandidates,
+  readIdeas,
   readQuestions,
+  topicSystemFor,
+  type BusinessIdea,
   type CountedCandidate,
 } from "@/lib/topics/drafting";
-import { approvalPageAsBrief } from "@/lib/topics/approval-page-docx";
+import { approvalPageAsBrief, businessFieldsFrom } from "@/lib/topics/approval-page-docx";
 
 const SUBSYSTEM = "source_stage";
 
@@ -175,6 +186,7 @@ export async function draftTopicRound(projectDbId: string): Promise<void> {
 
   const earlier = await db.topicOption.findMany({ where: { projectId: p.id }, select: { title: true } });
   const avoid = earlier.map((o) => o.title);
+  if ((await topicModeOf(p)) === "BUSINESS") return draftIdeaRound(p, round, avoid);
   const answer = p.intakeModeAnswer as IntakeModeAnswer | null;
   const input = {
     department: p.client.department || "General",
@@ -190,7 +202,7 @@ export async function draftTopicRound(projectDbId: string): Promise<void> {
   let candidates = [] as ReturnType<typeof readCandidates>;
   for (let attempt = 1; attempt <= 2 && candidates.length < 3; attempt++) {
     const reply = await callClaudeForJson<unknown>({
-      system: TOPIC_DRAFT_TEXT.system,
+      system: topicSystemFor(p.degreeLevel),
       user: TOPIC_DRAFT_TEXT.user(input),
       toolName: TOPIC_DRAFT_TEXT.toolName,
       toolDescription: TOPIC_DRAFT_TEXT.toolDescription,
@@ -209,7 +221,7 @@ export async function draftTopicRound(projectDbId: string): Promise<void> {
     const works = await Promise.all(batch.map((c) => countWorks(c.searchPhrase)));
     batch.forEach((c, j) => counted.push({ ...c, works: works[j] }));
   }
-  const picked = pickTopics(counted);
+  const picked = pickTopics(counted, p.degreeLevel);
   if (picked.length === 0) throw new TopicError("None of the drafted topics has enough published work behind it");
 
   await db.topicOption.createMany({
@@ -233,15 +245,87 @@ export async function draftTopicRound(projectDbId: string): Promise<void> {
   });
 }
 
+/** Where an ENT business would run, as far as HQ knows it before the report's own form. */
+function placeOf(p: TopicProject): string | null {
+  const state = p.client.university?.state?.trim();
+  return state ? `${state}, Nigeria` : null;
+}
+
+/** The ideas drafted for each option, keyed "round:position" (TopicOption has no field for them). */
+function storedIdeas(additionalData: Prisma.JsonValue | null): Record<string, BusinessIdea> {
+  const v = dataOf(additionalData).topicIdeas;
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, BusinessIdea>) : {};
+}
+
+/** One round of three ENT business ideas: no literature count, the same stage machine. */
+async function draftIdeaRound(p: TopicProject, round: number, avoid: string[]): Promise<void> {
+  const input = {
+    department: p.client.department || "General",
+    faculty: p.client.faculty || null,
+    university: p.client.university?.name ?? null,
+    place: placeOf(p),
+    interest: interestOf(p) || "Not stated: suggest strong businesses for a student in this course.",
+    lecturerNotes: p.specialInstructions?.trim() || null,
+    avoid,
+  };
+  let ideas: BusinessIdea[] = [];
+  for (let attempt = 1; attempt <= 2 && ideas.length < 3; attempt++) {
+    const reply = await callClaudeForJson<unknown>({
+      system: IDEA_DRAFT_TEXT.system,
+      user: IDEA_DRAFT_TEXT.user(input),
+      toolName: IDEA_DRAFT_TEXT.toolName,
+      toolDescription: IDEA_DRAFT_TEXT.toolDescription,
+      inputSchema: IDEAS_TOOL_SCHEMA as unknown as Record<string, unknown>,
+      maxTokens: 2500,
+      usage: { projectId: p.id, subsystem: SUBSYSTEM, step: attempt === 1 ? "business_ideas" : "business_ideas_retry" },
+    });
+    ideas = readIdeas(reply, avoid);
+  }
+  if (ideas.length === 0) throw new TopicError("The business ideas came back empty twice");
+
+  await db.$transaction(async (tx) => {
+    const fresh = await tx.project.findUnique({ where: { id: p.id }, select: { additionalData: true } });
+    const data = dataOf(fresh?.additionalData ?? null);
+    const kept = storedIdeas(fresh?.additionalData ?? null);
+    ideas.forEach((idea, i) => {
+      kept[`${round}:${i + 1}`] = idea;
+    });
+    data.topicIdeas = kept;
+    await tx.project.update({ where: { id: p.id }, data: { additionalData: data as Prisma.InputJsonValue } });
+    await tx.topicOption.createMany({
+      data: ideas.map((idea, i) => ({
+        projectId: p.id,
+        round,
+        position: i + 1,
+        title: idea.name,
+        rationale: idea.why,
+        literatureNote: ideaNote(idea),
+        worksFound: 0,
+      })),
+      skipDuplicates: true,
+    });
+  });
+
+  await notifyOperations({
+    title: "Business ideas ready to check",
+    message: `${p.projectId}: ${ideas.length} business ideas drafted for ${p.client.fullName}'s ENT report. Check them and send them to the student.`,
+    type: "info",
+    link: `/admin/projects/${p.projectId}?tab=topic`,
+  });
+}
+
 /** Staff: send the latest round to the student (titles may be corrected first). */
 export async function releaseTopics(projectDbId: string, edits: { optionId: string; title: string }[] = []): Promise<void> {
   const p = await loadTopic(projectDbId);
   const latest = await db.topicOption.findMany({ where: { projectId: p.id, round: p.topicRounds }, orderBy: { position: "asc" } });
   if (latest.length === 0) throw new TopicError("There are no drafted topics to send yet", 409);
+  const mode = await topicModeOf(p);
+  const text = topicTextFor(mode);
+  const readyTitle = mode === "BUSINESS" ? "Your business ideas are ready" : "Your topics are ready";
   await db.$transaction(async (tx) => {
     for (const e of edits) {
       const title = e.title.replace(/\s+/g, " ").trim();
-      if (title.length < 10) throw new TopicError("A topic title is too short");
+      if (title.length < (mode === "BUSINESS" ? 3 : 10)) throw new TopicError(mode === "BUSINESS" ? "A business name is too short" : "A topic title is too short");
       if (!latest.some((o) => o.id === e.optionId)) continue;
       await tx.topicOption.update({ where: { id: e.optionId }, data: { title } });
     }
@@ -250,20 +334,20 @@ export async function releaseTopics(projectDbId: string, edits: { optionId: stri
     await recordUpdate(tx, {
       projectId: p.id,
       kind: "STATUS",
-      title: "Your topics are ready",
-      body: TOPIC_TEXT.stageHeadline.TOPICS_READY,
+      title: readyTitle,
+      body: text.stageHeadline.TOPICS_READY,
       dedupeKey: `topics-released:${p.id}:${p.topicRounds}`,
     });
   });
   await notifyClient(p.id, {
-    title: "Your topics are ready",
-    message: TOPIC_TEXT.stageHeadline.TOPICS_READY,
+    title: readyTitle,
+    message: text.stageHeadline.TOPICS_READY,
     type: "success",
     email: {
       kind: "topics-ready",
-      heading: "Your three topics are ready",
-      lines: [TOPIC_TEXT.stageHeadline.TOPICS_READY],
-      ctaLabel: "See your topics",
+      heading: mode === "BUSINESS" ? "Your three business ideas are ready" : "Your three topics are ready",
+      lines: [text.stageHeadline.TOPICS_READY],
+      ctaLabel: mode === "BUSINESS" ? "See your ideas" : "See your topics",
     },
   });
 }
@@ -316,6 +400,7 @@ export async function draftApprovalPage(projectDbId: string): Promise<void> {
   if (p.topicStage !== "TOPIC_CHOSEN" && p.topicStage !== "PAGE_READY") return;
   const title = p.projectTitle?.trim();
   if (!title || title === "Topic package") throw new TopicError("No topic has been chosen yet", 409);
+  if ((await topicModeOf(p)) === "BUSINESS") return draftBusinessPage(p, title);
 
   const modeNumber = modeFor(p, title);
   const department = p.client.department || "General";
@@ -326,7 +411,7 @@ export async function draftApprovalPage(projectDbId: string): Promise<void> {
   let questions: string[] = [];
   try {
     const reply = await callClaudeForJson<unknown>({
-      system: TOPIC_DRAFT_TEXT.questionsSystem,
+      system: questionsSystemFor(p.degreeLevel),
       user: TOPIC_DRAFT_TEXT.questionsUser(title, drafted.objectives),
       toolName: TOPIC_DRAFT_TEXT.questionsToolName,
       toolDescription: TOPIC_DRAFT_TEXT.questionsToolDescription,
@@ -374,6 +459,90 @@ export async function draftApprovalPage(projectDbId: string): Promise<void> {
   });
 }
 
+/**
+ * An ENT package's page: the chosen idea as drafted (no Claude call; the idea
+ * is already written). A student who came with their own idea gets its name
+ * and what they wrote, and staff fill in the rest before sending it.
+ */
+async function draftBusinessPage(p: TopicProject, title: string): Promise<void> {
+  const chosen = await db.topicOption.findFirst({
+    where: { projectId: p.id, chosenAt: { not: null } },
+    orderBy: [{ round: "desc" }, { chosenAt: "desc" }],
+  });
+  const idea = chosen ? storedIdeas(p.additionalData)[`${chosen.round}:${chosen.position}`] : undefined;
+  const business: BusinessPage = {
+    name: title,
+    sells: idea?.sells ?? interestOf(p),
+    customers: idea?.customers ?? "",
+    place: placeOf(p) ?? "",
+    why: idea?.why ?? chosen?.rationale ?? "",
+  };
+  const page: TopicPage = {
+    title,
+    aim: "",
+    objectives: [],
+    questions: [],
+    modeNumber: null,
+    draftedAt: new Date().toISOString(),
+    check: null,
+    changeNote: pageOf(p.additionalData)?.changeNote ?? null,
+    business,
+  };
+  await db.$transaction(async (tx) => {
+    const fresh = await tx.project.findUnique({ where: { id: p.id }, select: { topicStage: true, additionalData: true } });
+    if (!fresh || (fresh.topicStage !== "TOPIC_CHOSEN" && fresh.topicStage !== "PAGE_READY")) return;
+    await writePage(tx, p.id, fresh.additionalData, page);
+    if (fresh.topicStage === "TOPIC_CHOSEN") await move(tx, p.id, "TOPIC_CHOSEN", "page_drafted");
+  });
+  await notifyOperations({
+    title: "Business idea page ready to check",
+    message: `${p.projectId}: the page for "${title}" is ready. Check it and send it to the student.`,
+    type: "info",
+    link: `/admin/projects/${p.projectId}?tab=topic`,
+  });
+}
+
+/** The ENT form's keys filled from an approved idea, keeping whatever the student already gave. */
+function withBusinessFields(additionalData: Prisma.JsonValue | null, b: BusinessPage): Prisma.InputJsonValue {
+  const data = dataOf(additionalData);
+  for (const [key, value] of Object.entries(businessFieldsFrom(b))) {
+    const had = data[key];
+    if (value && !(typeof had === "string" && had.trim())) data[key] = value;
+  }
+  return data as Prisma.InputJsonValue;
+}
+
+/** Staff: correct an ENT page (the business, what it sells, to whom, where, why). */
+export async function saveBusinessPage(projectDbId: string, edit: BusinessPage): Promise<void> {
+  const p = await loadTopic(projectDbId);
+  if (!["PAGE_READY", "CHANGES_ASKED", "AWAITING_SUPERVISOR"].includes(p.topicStage as string)) {
+    throw new TopicError("The page can't be edited at this stage", 409);
+  }
+  const current = pageOf(p.additionalData);
+  if (!current?.business) throw new TopicError("There is no business idea page to edit yet", 409);
+  const tidy = (v: string) => v.replace(/\s+/g, " ").trim();
+  const business: BusinessPage = {
+    name: tidy(edit.name),
+    sells: tidy(edit.sells),
+    customers: tidy(edit.customers),
+    place: tidy(edit.place),
+    why: tidy(edit.why),
+  };
+  if (business.name.length < 3) throw new TopicError("The business name is too short");
+  if (business.sells.length < 10) throw new TopicError("Say what the business sells");
+  if (business.customers.length < 10) throw new TopicError("Say who the customers are");
+  await db.$transaction(async (tx) => {
+    const fresh = await tx.project.findUnique({ where: { id: p.id }, select: { additionalData: true } });
+    await writePage(tx, p.id, fresh?.additionalData ?? null, {
+      ...current,
+      title: business.name,
+      business,
+      editedAt: new Date().toISOString(),
+    });
+    await tx.project.update({ where: { id: p.id }, data: { projectTitle: business.name } });
+  });
+}
+
 /** Staff: correct the page (title, aim, objectives, questions). */
 export async function savePage(
   projectDbId: string,
@@ -385,6 +554,7 @@ export async function savePage(
   }
   const current = pageOf(p.additionalData);
   if (!current) throw new TopicError("There is no page to edit yet", 409);
+  if (current.business) throw new TopicError("This is a business idea page: edit the business instead", 409);
   const title = edit.title.replace(/\s+/g, " ").trim();
   if (title.length < 10) throw new TopicError("The topic title is too short");
   const aim = validateAim(edit.aim.trim());
@@ -412,25 +582,27 @@ export async function savePage(
 /** Staff: send the page to the student (first time, or after their supervisor's changes). */
 export async function releasePage(projectDbId: string): Promise<void> {
   const p = await loadTopic(projectDbId);
-  if (!pageOf(p.additionalData)) throw new TopicError("There is no page to send yet", 409);
+  const current = pageOf(p.additionalData);
+  if (!current) throw new TopicError("There is no page to send yet", 409);
+  const text = topicTextFor(current.business ? "BUSINESS" : "RESEARCH");
   await db.$transaction(async (tx) => {
     await move(tx, p.id, p.topicStage, "release_page");
     await recordUpdate(tx, {
       projectId: p.id,
       kind: "STATUS",
       title: "Your page is ready",
-      body: TOPIC_TEXT.stageHeadline.AWAITING_SUPERVISOR,
+      body: text.stageHeadline.AWAITING_SUPERVISOR,
       dedupeKey: `topic-page:${p.id}:${Date.now()}`,
     });
   });
   await notifyClient(p.id, {
     title: "Your page is ready",
-    message: TOPIC_TEXT.stageHeadline.AWAITING_SUPERVISOR,
+    message: text.stageHeadline.AWAITING_SUPERVISOR,
     type: "success",
     email: {
       kind: "topic-page",
-      heading: "Your page for your supervisor is ready",
-      lines: [TOPIC_TEXT.stageHeadline.AWAITING_SUPERVISOR],
+      heading: current.business ? "Your page for your lecturer is ready" : "Your page for your supervisor is ready",
+      lines: [text.stageHeadline.AWAITING_SUPERVISOR],
       ctaLabel: "Download it",
     },
   });
@@ -599,6 +771,8 @@ export async function upgradeTopicProject(projectDbId: string, opts: { staffOver
           clientDeadline: null,
           ...(page ? { projectTitle: page.title } : {}),
           ...(brief ? { departmentOutline: [brief, p.departmentOutline].filter(Boolean).join("\n\n") } : {}),
+          // An ENT idea fills the report form's own business fields, so the report is built from it.
+          ...(page?.business ? { additionalData: withBusinessFields(p.additionalData, page.business) } : {}),
         },
       });
       await tx.projectStatusLog.create({

@@ -12,7 +12,7 @@ import {
 } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { TOPIC_TEXT } from "@/lib/topics/rules";
+import { topicTextFor } from "@/lib/topics/rules";
 import type { TopicView } from "@/lib/services/topic-view";
 import { cn } from "@/lib/utils";
 
@@ -50,6 +50,7 @@ export function ClientTopicCard({ projectCode, initial, preview = false }: { pro
     }
   }
 
+  const text = topicTextFor(view.mode);
   const stage = view.stage;
   const until = view.holdUntil ? new Date(view.holdUntil) : null;
   const waitingOnSupervisor = stage === "AWAITING_SUPERVISOR" || stage === "CHANGES_ASKED";
@@ -60,12 +61,12 @@ export function ClientTopicCard({ projectCode, initial, preview = false }: { pro
       <div className={cn("rounded-2xl p-5", stage === "APPROVED" ? "bg-success/10" : "bg-zone")}>
         <p className="flex items-start gap-2 text-[15px] font-medium leading-snug text-foreground">
           {stage === "APPROVED" ? <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden /> : null}
-          {TOPIC_TEXT.stageHeadline[stage]}
+          {text.stageHeadline[stage]}
         </p>
         {stage === "LAPSED" || view.expired ? (
-          <p className="mt-2 text-sm text-muted-foreground">{TOPIC_TEXT.expiredLine}</p>
+          <p className="mt-2 text-sm text-muted-foreground">{text.expiredLine}</p>
         ) : until && stage !== "UPGRADED" ? (
-          <p className="mt-2 text-sm text-muted-foreground">{TOPIC_TEXT.heldLine(view.credit, view.lockedPrice, until)}</p>
+          <p className="mt-2 text-sm text-muted-foreground">{text.heldLine(view.credit, view.lockedPrice, until)}</p>
         ) : null}
       </div>
 
@@ -81,7 +82,7 @@ export function ClientTopicCard({ projectCode, initial, preview = false }: { pro
               {o.literatureNote ? <p className="mt-1 text-xs text-muted-foreground">{o.literatureNote}</p> : null}
               {preview ? null : confirmId === o.id ? (
                 <div className="mt-4 space-y-3">
-                  <p className="text-sm text-foreground">{TOPIC_TEXT.chooseConfirm(o.title)}</p>
+                  <p className="text-sm text-foreground">{text.chooseConfirm(o.title)}</p>
                   <div className="flex flex-wrap gap-2">
                     <Button type="button" onClick={() => void post({ action: "choose", optionId: o.id }, o.id)} disabled={busy !== null}>
                       {busy === o.id ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
@@ -94,7 +95,7 @@ export function ClientTopicCard({ projectCode, initial, preview = false }: { pro
                 </div>
               ) : (
                 <Button type="button" variant="outline" className="mt-4" onClick={() => setConfirmId(o.id)} disabled={busy !== null}>
-                  {TOPIC_TEXT.chooseButton}
+                  {text.chooseButton}
                 </Button>
               )}
             </li>
@@ -104,15 +105,16 @@ export function ClientTopicCard({ projectCode, initial, preview = false }: { pro
 
       {view.page && (waitingOnSupervisor || stage === "APPROVED") ? (
         <div className="space-y-3">
-          <p className="meta-label">Your topic</p>
+          <p className="meta-label">{view.page.business ? "Your business idea" : "Your topic"}</p>
           <p className="font-semibold text-foreground">{view.page.title}</p>
+          {view.page.business?.sells ? <p className="text-sm text-muted-foreground">{view.page.business.sells}</p> : null}
           {preview ? null : (
             <a
               href={`${base}/page`}
               className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
             >
               <Download className="size-4" aria-hidden />
-              {TOPIC_TEXT.downloadPage}
+              {text.downloadPage}
             </a>
           )}
         </div>
@@ -120,37 +122,37 @@ export function ClientTopicCard({ projectCode, initial, preview = false }: { pro
 
       {waitingOnSupervisor && !view.expired && !preview ? (
         <div className="space-y-3">
-          <p className="text-base font-semibold text-foreground">{TOPIC_TEXT.askedWhat}</p>
+          <p className="text-base font-semibold text-foreground">{text.askedWhat}</p>
           {stage === "CHANGES_ASKED" ? (
-            <p className="text-sm text-muted-foreground">{TOPIC_TEXT.stageHeadline.CHANGES_ASKED}</p>
+            <p className="text-sm text-muted-foreground">{text.stageHeadline.CHANGES_ASKED}</p>
           ) : null}
           <div className="grid gap-2 sm:grid-cols-3">
             <Button type="button" onClick={() => void post({ action: "answer", answer: "approved" }, "approved")} disabled={busy !== null}>
               {busy === "approved" ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <CircleCheck className="size-4" aria-hidden />}
-              {TOPIC_TEXT.approvedButton}
+              {text.approvedButton}
             </Button>
             {stage === "AWAITING_SUPERVISOR" ? (
               <Button type="button" variant="outline" onClick={() => setAnswering("changes")} disabled={busy !== null}>
                 <Pencil className="size-4" aria-hidden />
-                {TOPIC_TEXT.changesButton}
+                {text.changesButton}
               </Button>
             ) : null}
             <Button type="button" variant="outline" onClick={() => setAnswering("rejected")} disabled={busy !== null}>
               <CircleX className="size-4" aria-hidden />
-              {TOPIC_TEXT.rejectedButton}
+              {text.rejectedButton}
             </Button>
           </div>
           {answering ? (
             <div className="space-y-3 rounded-2xl bg-zone p-4">
               {answering === "rejected" ? (
-                <p className="text-sm text-foreground">{freeRoundLeft ? TOPIC_TEXT.rejectedFree : TOPIC_TEXT.rejectedPaid(view.credit)}</p>
+                <p className="text-sm text-foreground">{freeRoundLeft ? text.rejectedFree : text.rejectedPaid(view.credit)}</p>
               ) : null}
               <Textarea
                 rows={3}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder={answering === "changes" ? TOPIC_TEXT.changesPlaceholder : TOPIC_TEXT.rejectedPlaceholder}
-                aria-label={answering === "changes" ? TOPIC_TEXT.changesPlaceholder : TOPIC_TEXT.rejectedPlaceholder}
+                placeholder={answering === "changes" ? text.changesPlaceholder : text.rejectedPlaceholder}
+                aria-label={answering === "changes" ? text.changesPlaceholder : text.rejectedPlaceholder}
               />
               <div className="flex flex-wrap gap-2">
                 <Button type="button" onClick={() => void post({ action: "answer", answer: answering, note }, answering)} disabled={busy !== null}>
@@ -169,12 +171,12 @@ export function ClientTopicCard({ projectCode, initial, preview = false }: { pro
       {stage === "APPROVED" && view.quote && !view.expired ? (
         <div className="space-y-3">
           <p className="text-sm text-foreground">
-            {TOPIC_TEXT.startLine(view.quote.serviceName, view.quote.price, view.quote.credit, view.quote.toPay)}
+            {text.startLine(view.quote.serviceName, view.quote.price, view.quote.credit, view.quote.toPay)}
           </p>
           {preview ? null : (
             <Button type="button" size="lg" onClick={() => void post({ action: "upgrade" }, "upgrade")} disabled={busy !== null}>
               {busy === "upgrade" ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
-              {TOPIC_TEXT.startButton}
+              {text.startButton}
             </Button>
           )}
         </div>

@@ -55,7 +55,24 @@ export const TOPIC_CARD_TEXT = {
     confirmLabel: "Start it",
   },
   loadError: "The topic package could not be loaded.",
+  // An ENT package (8 Dec 2026): business ideas, and a page for the lecturer.
+  business: {
+    intro: "The student paid a deposit for three business ideas for their ENT report, and the page their lecturer approves. Check what HQ drafted before it reaches them.",
+    drafting: "HQ is drafting the business ideas. This usually takes under a minute.",
+    round: (round: number) => `Round ${round} business ideas`,
+    sendTopics: "Send these ideas to the student",
+    draftAgain: "Draft new ideas",
+    pageDrafting: "HQ is putting the chosen idea on the page for the lecturer.",
+    pageHeading: "The page for the lecturer",
+    name: "Business name",
+    sells: "What it sells",
+    customers: "Who the customers are, and where",
+    place: "Where it will operate",
+    why: "Why this business",
+  },
 };
+
+type BusinessForm = { name: string; sells: string; customers: string; place: string; why: string };
 
 export function TopicReviewCard({ endpoint }: { endpoint: string }) {
   const confirm = useConfirm();
@@ -65,6 +82,7 @@ export function TopicReviewCard({ endpoint }: { endpoint: string }) {
   const [titles, setTitles] = React.useState<Record<string, string>>({});
   const [form, setForm] = React.useState<{ title: string; aim: string; objectives: string; questions: string } | null>(null);
   const [saved, setSaved] = React.useState(false);
+  const [biz, setBiz] = React.useState<BusinessForm | null>(null);
 
   const load = React.useCallback(async () => {
     try {
@@ -91,6 +109,10 @@ export function TopicReviewCard({ endpoint }: { endpoint: string }) {
     const t = window.setInterval(() => void load(), 10_000);
     return () => window.clearInterval(t);
   }, [drafting, load]);
+
+  React.useEffect(() => {
+    setBiz(view?.page?.business ? { ...view.page.business } : null);
+  }, [view?.page]);
 
   React.useEffect(() => {
     if (view?.page) {
@@ -129,6 +151,7 @@ export function TopicReviewCard({ endpoint }: { endpoint: string }) {
   const until = view.holdUntil ? new Date(view.holdUntil) : null;
   const daysLeft = until ? Math.max(0, Math.ceil((until.getTime() - Date.now()) / 86_400_000)) : 0;
   const open = view.stage !== "UPGRADED" && view.stage !== "LAPSED";
+  const isBusiness = view.mode === "BUSINESS";
   const spin = (key: string) => (busy === key ? <LuLoaderCircle className="size-4 animate-spin" aria-hidden /> : null);
 
   return (
@@ -138,7 +161,7 @@ export function TopicReviewCard({ endpoint }: { endpoint: string }) {
           <h2 className="text-base font-semibold text-foreground">{TOPIC_CARD_TEXT.heading}</h2>
           <span className="rounded-full bg-zone px-2.5 py-0.5 text-xs font-medium text-foreground">{TOPIC_STAFF_TEXT.stage[view.stage]}</span>
         </div>
-        <p className="text-sm text-muted-foreground">{TOPIC_CARD_TEXT.intro}</p>
+        <p className="text-sm text-muted-foreground">{isBusiness ? TOPIC_CARD_TEXT.business.intro : TOPIC_CARD_TEXT.intro}</p>
         <p className="text-sm text-foreground">
           {view.expired ? TOPIC_CARD_TEXT.expired : until ? TOPIC_CARD_TEXT.held(formatDate(until), daysLeft) : null}{" "}
           {view.lockedServiceName && view.lockedPrice ? TOPIC_CARD_TEXT.intends(view.lockedServiceName, view.lockedPrice) : null}{" "}
@@ -149,7 +172,7 @@ export function TopicReviewCard({ endpoint }: { endpoint: string }) {
       {drafting && view.stage === "TOPICS_DRAFTING" ? (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <LuLoaderCircle className="size-4 animate-spin" aria-hidden />
-          {TOPIC_CARD_TEXT.drafting}
+          {isBusiness ? TOPIC_CARD_TEXT.business.drafting : TOPIC_CARD_TEXT.drafting}
         </p>
       ) : null}
 
@@ -158,7 +181,7 @@ export function TopicReviewCard({ endpoint }: { endpoint: string }) {
         const editable = round === latestRound && options.some((o) => !o.released);
         return (
           <section key={round} className="space-y-3">
-            <h3 className="meta-label">{TOPIC_CARD_TEXT.topics(round)}</h3>
+            <h3 className="meta-label">{isBusiness ? TOPIC_CARD_TEXT.business.round(round) : TOPIC_CARD_TEXT.topics(round)}</h3>
             <ol className="space-y-4">
               {options.map((o) => (
                 <li key={o.id} className={cn("rounded-2xl p-4", o.chosen ? "bg-success/10" : "bg-zone")}>
@@ -172,7 +195,7 @@ export function TopicReviewCard({ endpoint }: { endpoint: string }) {
                     <p className="font-semibold text-foreground">{o.title}</p>
                   )}
                   <p className="mt-2 text-sm text-muted-foreground">{o.rationale}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{TOPIC_CARD_TEXT.works(o.worksFound)}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{isBusiness ? o.literatureNote : TOPIC_CARD_TEXT.works(o.worksFound)}</p>
                 </li>
               ))}
             </ol>
@@ -197,7 +220,7 @@ export function TopicReviewCard({ endpoint }: { endpoint: string }) {
               }
             >
               {spin("release") ?? <LuSend className="size-4" aria-hidden />}
-              {TOPIC_CARD_TEXT.sendTopics}
+              {isBusiness ? TOPIC_CARD_TEXT.business.sendTopics : TOPIC_CARD_TEXT.sendTopics}
             </Button>
           ) : null}
           {view.stage === "TOPICS_DRAFTING" || view.stage === "REJECTED" ? (
@@ -210,7 +233,7 @@ export function TopicReviewCard({ endpoint }: { endpoint: string }) {
               }}
             >
               {spin("round") ?? <LuRefreshCw className="size-4" aria-hidden />}
-              {view.stage === "REJECTED" ? TOPIC_CARD_TEXT.newRound : TOPIC_CARD_TEXT.draftAgain}
+              {view.stage === "REJECTED" ? TOPIC_CARD_TEXT.newRound : isBusiness ? TOPIC_CARD_TEXT.business.draftAgain : TOPIC_CARD_TEXT.draftAgain}
             </Button>
           ) : null}
         </div>
@@ -220,7 +243,7 @@ export function TopicReviewCard({ endpoint }: { endpoint: string }) {
         <div className="space-y-3">
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
             <LuLoaderCircle className="size-4 animate-spin" aria-hidden />
-            {TOPIC_CARD_TEXT.pageDrafting}
+            {isBusiness ? TOPIC_CARD_TEXT.business.pageDrafting : TOPIC_CARD_TEXT.pageDrafting}
           </p>
           {/* If the draft failed (an alert says so), start it again from here. */}
           <Button
@@ -240,7 +263,7 @@ export function TopicReviewCard({ endpoint }: { endpoint: string }) {
 
       {view.page && form ? (
         <section className="space-y-4">
-          <h3 className="text-base font-semibold text-foreground">{TOPIC_CARD_TEXT.pageHeading}</h3>
+          <h3 className="text-base font-semibold text-foreground">{biz ? TOPIC_CARD_TEXT.business.pageHeading : TOPIC_CARD_TEXT.pageHeading}</h3>
           {view.page.check ? (
             <p className="text-sm text-muted-foreground">
               {TOPIC_CARD_TEXT.check(view.page.check.related, view.page.check.strong, view.page.check.achievable)}. {view.page.check.summary}
@@ -252,6 +275,21 @@ export function TopicReviewCard({ endpoint }: { endpoint: string }) {
               <p className="mt-1 text-foreground">{view.page.changeNote}</p>
             </div>
           ) : null}
+          {biz ? (
+            <>
+              {(["name", "sells", "customers", "place", "why"] as const).map((key) => (
+                <label key={key} className="block space-y-1.5 text-sm">
+                  <span className="meta-label">{TOPIC_CARD_TEXT.business[key]}</span>
+                  {key === "name" || key === "place" ? (
+                    <Input value={biz[key]} onChange={(e) => setBiz({ ...biz, [key]: e.target.value })} disabled={!open} />
+                  ) : (
+                    <Textarea rows={3} value={biz[key]} onChange={(e) => setBiz({ ...biz, [key]: e.target.value })} disabled={!open} />
+                  )}
+                </label>
+              ))}
+            </>
+          ) : (
+            <>
           <label className="block space-y-1.5 text-sm">
             <span className="meta-label">{TOPIC_CARD_TEXT.title}</span>
             <Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} disabled={!open} />
@@ -268,6 +306,8 @@ export function TopicReviewCard({ endpoint }: { endpoint: string }) {
             <span className="meta-label">{TOPIC_CARD_TEXT.questions}</span>
             <Textarea rows={6} value={form.questions} onChange={(e) => setForm({ ...form, questions: e.target.value })} disabled={!open} />
           </label>
+            </>
+          )}
           <div className="flex flex-wrap gap-2">
             {open ? (
               <Button
@@ -276,7 +316,9 @@ export function TopicReviewCard({ endpoint }: { endpoint: string }) {
                 disabled={busy !== null}
                 onClick={() =>
                   void post(
-                    {
+                    biz
+                      ? { action: "save_business", ...biz }
+                      : {
                       action: "save_page",
                       title: form.title,
                       aim: form.aim,

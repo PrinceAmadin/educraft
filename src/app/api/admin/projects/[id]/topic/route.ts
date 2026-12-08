@@ -10,6 +10,7 @@ import {
   kickPageDrafting,
   releasePage,
   releaseTopics,
+  saveBusinessPage,
   savePage,
   startNewRound,
   upgradeTopicProject,
@@ -38,7 +39,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
 const bodySchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("release_topics"),
-    edits: z.array(z.object({ optionId: z.string().min(1).max(60), title: z.string().trim().min(10).max(220) })).max(6).optional(),
+    edits: z.array(z.object({ optionId: z.string().min(1).max(60), title: z.string().trim().min(3).max(220) })).max(6).optional(),
   }),
   // Draft again (before release) or a new round (after a rejection): both spend credits.
   z.object({ action: z.literal("new_round") }),
@@ -49,6 +50,15 @@ const bodySchema = z.discriminatedUnion("action", [
     aim: z.string().trim().min(10).max(400),
     objectives: z.array(z.string().trim().max(500)).min(1).max(8),
     questions: z.array(z.string().trim().max(400)).max(8),
+  }),
+  // An ENT package's page: the business idea, no aim or objectives.
+  z.object({
+    action: z.literal("save_business"),
+    name: z.string().trim().min(3).max(80),
+    sells: z.string().trim().min(10).max(400),
+    customers: z.string().trim().min(10).max(400),
+    place: z.string().trim().max(120),
+    why: z.string().trim().max(400),
   }),
   z.object({ action: z.literal("release_page") }),
   // The founder or COO starts the project for the student (e.g. they paid by transfer).
@@ -78,6 +88,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
         break;
       case "save_page":
         await savePage(project.id, body);
+        break;
+      case "save_business":
+        await saveBusinessPage(project.id, body);
         break;
       case "release_page":
         await releasePage(project.id);

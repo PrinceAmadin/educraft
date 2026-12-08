@@ -311,14 +311,23 @@ export const DEGREE_LEVEL_TEXT = {
  *  - "objectives": the aim and objectives being drafted or judged (depth, scope, who it is for)
  *  - "voice": the chapter being reviewed for voice
  *  - "chapter": the chapter being written (the founder's benchmarking rule)
+ *  - "topics": the topic package's topics and research questions (8 Dec 2026)
  */
-export function postgraduateNote(level: DegreeLevel, purpose: "objectives" | "voice" | "chapter"): string | null {
+export function postgraduateNote(level: DegreeLevel, purpose: "objectives" | "voice" | "chapter" | "topics"): string | null {
   if (!isPostgraduate(level)) return null;
   const work = DEGREE_LEVEL_TEXT.workDescription[level];
   const label = degreeLevelLabel(level);
   const noun = workNoun(level);
   if (purpose === "voice") {
     return `This chapter is from a ${work}, not an undergraduate project. Judge its voice to the standard expected of a ${label} ${noun}: the banned constructions below are banned just the same, but depth, technical vocabulary and sustained argument are expected here and are not faults.`;
+  }
+  if (purpose === "topics") {
+    return [
+      `This is for a ${work}, not an undergraduate final year project. Read every mention above of a final year project, a final year student or an undergraduate as a ${label} ${noun}:`,
+      `- a topic must be achievable by ${DEGREE_LEVEL_TEXT.achievableBy[level]}, and worth a ${noun}: narrower and deeper than an undergraduate topic, with a clear contribution to knowledge;`,
+      "- a topic an undergraduate could finish in one semester is too slight here;",
+      "- the published literature behind it must be deep enough for a full review at this level.",
+    ].join("\n");
   }
   if (purpose === "chapter") {
     return `${DEGREE_LEVEL_TEXT.benchmarking} You are writing a chapter of a ${work}, not an undergraduate project: argue at ${label} depth, and support every claim with a cited source.`;

@@ -16,8 +16,10 @@ import {
   TOPIC_UPGRADE_SERVICE_CODES,
   holdExpired,
   isTopicUpgradeService,
+  topicModeForService,
   topicSettingsFrom,
   upgradeLegs,
+  type TopicMode,
   type TopicSettings,
 } from "@/lib/topics/rules";
 import { buildApprovalPageDocx } from "@/lib/topics/approval-page-docx";
@@ -116,6 +118,31 @@ export interface TopicPage {
   check?: { related: number; strong: number; achievable: number; summary: string } | null;
   /** What the client said their supervisor asked to change. */
   changeNote?: string | null;
+  /**
+   * An ENT business-idea page (8 Dec 2026): the idea for the lecturer, in place
+   * of the aim, objectives and questions (which are then empty).
+   */
+  business?: BusinessPage | null;
+}
+
+export interface BusinessPage {
+  name: string;
+  /** What it sells. */
+  sells: string;
+  /** Who buys it, and where. */
+  customers: string;
+  /** The city or state it runs in. */
+  place: string;
+  /** Why it fits the student's city and course. */
+  why: string;
+}
+
+function businessOf(value: unknown): BusinessPage | null {
+  if (!value || typeof value !== "object") return null;
+  const b = value as Partial<Record<keyof BusinessPage, unknown>>;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  if (typeof b.name !== "string") return null;
+  return { name: b.name, sells: str(b.sells), customers: str(b.customers), place: str(b.place), why: str(b.why) };
 }
 
 export function dataOf(value: Prisma.JsonValue | null): Record<string, unknown> {
@@ -137,7 +164,15 @@ export function pageOf(additionalData: Prisma.JsonValue | null): TopicPage | nul
     editedAt: p.editedAt ?? null,
     check: p.check ?? null,
     changeNote: p.changeNote ?? null,
+    business: businessOf(p.business),
   };
+}
+
+/** Which stage this package runs: research topics, or ENT business ideas. */
+export async function topicModeOf(p: { lockedUpgradeServiceId: string | null }): Promise<TopicMode> {
+  if (!p.lockedUpgradeServiceId) return "RESEARCH";
+  const s = await db.service.findUnique({ where: { id: p.lockedUpgradeServiceId }, select: { serviceCode: true } });
+  return topicModeForService(s?.serviceCode);
 }
 
 export const TOPIC_SELECT = {
@@ -169,7 +204,7 @@ export const TOPIC_SELECT = {
       department: true,
       faculty: true,
       level: true,
-      university: { select: { name: true } },
+      university: { select: { name: true, state: true } },
     },
   },
 } satisfies Prisma.ProjectSelect;
@@ -223,6 +258,8 @@ export interface TopicView {
   quote: UpgradeQuote | null;
   roundsReleased: number;
   freeRounds: number;
+  /** RESEARCH topics, or BUSINESS ideas for an ENT report. */
+  mode: TopicMode;
 }
 
 export async function getTopicView(projectDbId: string, audience: "client" | "staff"): Promise<TopicView | null> {
@@ -230,7 +267,9 @@ export async function getTopicView(projectDbId: string, audience: "client" | "st
   if (!p || !p.topicStage) return null;
   const [options, service, credit, settings] = await Promise.all([
     db.topicOption.findMany({ where: { projectId: p.id }, orderBy: [{ round: "asc" }, { position: "asc" }] }),
-    p.lockedUpgradeServiceId ? db.service.findUnique({ where: { id: p.lockedUpgradeServiceId }, select: { serviceName: true } }) : null,
+    p.lockedUpgradeServiceId
+      ? db.service.findUnique({ where: { id: p.lockedUpgradeServiceId }, select: { serviceName: true, serviceCode: true } })
+      : null,
     projectNetInflow(db, p.id),
     getTopicSettings(),
   ]);
@@ -263,6 +302,7 @@ export async function getTopicView(projectDbId: string, audience: "client" | "st
     quote: p.topicStage === "APPROVED" ? await upgradeQuote(p.id) : null,
     roundsReleased,
     freeRounds: settings.freeRounds,
+    mode: topicModeForService(service?.serviceCode),
   };
 }
 
@@ -281,8 +321,10 @@ export async function approvalPageFile(projectDbId: string): Promise<{ buffer: B
     aim: page.aim,
     objectives: page.objectives,
     questions: page.questions,
+    business: page.business ?? null,
   });
-  return { buffer, fileName: `Project topic - ${p.client.fullName}.docx` };
+  const what = page.business ? "Business idea" : "Project topic";
+  return { buffer, fileName: `${what} - ${p.client.fullName}.docx` };
 }
 
 export interface TopicClientRow {
