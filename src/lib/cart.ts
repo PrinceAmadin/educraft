@@ -109,7 +109,7 @@ export function normalizeLine(line: CartLine, service: CartService): CartLine {
     quantity: Math.max(1, Math.min(maxCopies(service), Math.floor(Number(line.quantity) || 1))),
   };
   if (variantId) out.variantId = variantId;
-  if (isChapterService(service.serviceCode)) out.chapters = normalizeChapters(line.chapters);
+  if (isChapterService(service.serviceCode)) out.chapters = normalizeChapters(line.chapters, service.serviceCode);
   if (isPublicationService(service.serviceCode)) {
     out.papers = normalizePaperCount(line.papers);
     if (line.after) out.after = line.after;
@@ -141,7 +141,7 @@ export function cartProblem(lines: CartLine[], services: CartService[]): string 
     if (line.variantId && !s.variants.some((v) => v.id === line.variantId)) {
       return `An option you chose for ${s.serviceName} is no longer available.`;
     }
-    if (isChapterService(s.serviceCode) && normalizeChapters(line.chapters).length === 0) {
+    if (isChapterService(s.serviceCode) && normalizeChapters(line.chapters, s.serviceCode).length === 0) {
       return `Choose at least one chapter for ${s.serviceName}.`;
     }
     if (isPublicationService(s.serviceCode)) {
@@ -204,7 +204,7 @@ export function cartTotals(lines: CartLine[], services: CartService[], perExtra 
     const s = byCode.get(line.serviceCode);
     if (!s) continue;
     const variantAddon = s.variants.find((v) => v.id === line.variantId)?.priceAddon ?? 0;
-    const chapters = isChapterService(s.serviceCode) ? normalizeChapters(line.chapters) : [];
+    const chapters = isChapterService(s.serviceCode) ? normalizeChapters(line.chapters, s.serviceCode) : [];
     const papers = isPublicationService(s.serviceCode) ? normalizePaperCount(line.papers) : 1;
     const price = computePrice({
       basePrice: intakeBasePrice({ serviceCode: s.serviceCode, basePrice: s.basePrice, variantAddon, chapters, papers }),

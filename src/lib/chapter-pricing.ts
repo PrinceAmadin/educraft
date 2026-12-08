@@ -15,14 +15,48 @@
 import { isPublicationService, publicationBreakdown } from "./publication-pricing";
 
 export const CHAPTER_SERVICE_CODE = "FYP-CHAPTERS";
+export const THESIS_CHAPTER_SERVICE_CODE = "THESIS-CHAPTERS";
+export const PHD_CHAPTER_SERVICE_CODE = "PHD-CHAPTERS";
 
-export const CHAPTER_SHARES = [
+export interface ChapterShare {
+  chapter: number;
+  percent: number;
+}
+
+/** Final year and master's (five chapters), founder's shares. */
+export const CHAPTER_SHARES: readonly ChapterShare[] = [
   { chapter: 1, percent: 12 },
   { chapter: 2, percent: 18 },
   { chapter: 3, percent: 30 },
   { chapter: 4, percent: 35 },
   { chapter: 5, percent: 5 },
-] as const;
+];
+
+/**
+ * A PhD thesis has six chapters (`maxChaptersFor("PHD")`): the five-chapter
+ * shares do not fit it. PROPOSED split, awaiting the founder (8 Dec 2026):
+ * PHD-CHAPTERS stays switched off until he confirms or changes it.
+ */
+export const PHD_CHAPTER_SHARES: readonly ChapterShare[] = [
+  { chapter: 1, percent: 10 },
+  { chapter: 2, percent: 18 },
+  { chapter: 3, percent: 22 },
+  { chapter: 4, percent: 28 },
+  { chapter: 5, percent: 17 },
+  { chapter: 6, percent: 5 },
+];
+
+/** Each chapter-based service, and the full service its price follows (SAME_AS). */
+export const CHAPTER_SERVICES: Readonly<Record<string, { fullService: string }>> = {
+  [CHAPTER_SERVICE_CODE]: { fullService: "FYP-FULL" },
+  [THESIS_CHAPTER_SERVICE_CODE]: { fullService: "THESIS" },
+  [PHD_CHAPTER_SERVICE_CODE]: { fullService: "PHD-THESIS" },
+};
+
+/** The shares for a chapter-based service (final year and master's: five; PhD: six). */
+export function chapterSharesFor(serviceCode?: string | null): readonly ChapterShare[] {
+  return (serviceCode ?? "").trim().toUpperCase() === PHD_CHAPTER_SERVICE_CODE ? PHD_CHAPTER_SHARES : CHAPTER_SHARES;
+}
 
 export interface ChapterLine {
   chapter: number;
@@ -30,20 +64,30 @@ export interface ChapterLine {
   amount: number;
 }
 
-export function isChapterService(serviceCode: string): boolean {
-  return serviceCode === CHAPTER_SERVICE_CODE;
+export function isChapterService(serviceCode: string | null | undefined): boolean {
+  return Object.prototype.hasOwnProperty.call(CHAPTER_SERVICES, (serviceCode ?? "").trim().toUpperCase());
 }
 
-/** Sorted, de-duplicated, valid chapter numbers only. */
-export function normalizeChapters(chapters: readonly number[] | undefined | null): number[] {
-  const valid = new Set<number>(CHAPTER_SHARES.map((c) => c.chapter));
+/**
+ * Sorted, de-duplicated, valid chapter numbers only: valid for that service
+ * when the code is given (chapter 6 is a PhD's only), else any chapter a
+ * report may have.
+ */
+export function normalizeChapters(chapters: readonly number[] | undefined | null, serviceCode?: string | null): number[] {
+  const table = serviceCode ? chapterSharesFor(serviceCode) : PHD_CHAPTER_SHARES;
+  const valid = new Set<number>(table.map((c) => c.chapter));
   return [...new Set(chapters ?? [])].filter((c) => valid.has(c)).sort((a, b) => a - b);
 }
 
 /** One line per chosen chapter, each a whole-naira share of `fullPrice`. */
-export function chapterBreakdown(fullPrice: number, chapters: readonly number[]): { lines: ChapterLine[]; total: number } {
-  const lines = normalizeChapters(chapters).map((chapter) => {
-    const percent = CHAPTER_SHARES.find((c) => c.chapter === chapter)!.percent;
+export function chapterBreakdown(
+  fullPrice: number,
+  chapters: readonly number[],
+  serviceCode: string | null = CHAPTER_SERVICE_CODE
+): { lines: ChapterLine[]; total: number } {
+  const table = chapterSharesFor(serviceCode);
+  const lines = normalizeChapters(chapters, serviceCode ?? CHAPTER_SERVICE_CODE).map((chapter) => {
+    const percent = table.find((c) => c.chapter === chapter)!.percent;
     return { chapter, percent, amount: Math.round((fullPrice * percent) / 100) };
   });
   return { lines, total: lines.reduce((sum, l) => sum + l.amount, 0) };
@@ -68,7 +112,7 @@ export function intakeBasePrice(input: {
   if (isPublicationService(input.serviceCode)) return publicationBreakdown(input.papers, input.basePrice, input.variantAddon).total;
   const full = input.basePrice + input.variantAddon;
   if (!isChapterService(input.serviceCode)) return full;
-  return chapterBreakdown(full, input.chapters ?? []).total;
+  return chapterBreakdown(full, input.chapters ?? [], input.serviceCode).total;
 }
 
 /** "1", "1 and 2", "1, 2 and 3" */

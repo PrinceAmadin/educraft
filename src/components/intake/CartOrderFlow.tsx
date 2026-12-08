@@ -134,7 +134,7 @@ export function CartOrderFlow({
       serviceCode: u.serviceCode,
       basePrice: s.basePrice,
       variantAddon: addon,
-      chapters: normalizeChapters(a?.chapters ?? u.chapters),
+      chapters: normalizeChapters(a?.chapters ?? u.chapters, u.serviceCode),
       papers: a?.papers ?? u.papers,
     });
   }

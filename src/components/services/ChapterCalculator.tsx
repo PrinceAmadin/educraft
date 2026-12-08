@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { LuCheck } from "react-icons/lu";
-import { CHAPTER_SHARES, chapterBreakdown } from "@/lib/chapter-pricing";
+import { CHAPTER_SERVICE_CODE, chapterBreakdown, chapterSharesFor } from "@/lib/chapter-pricing";
 import { cn, formatNaira } from "@/lib/utils";
 
 /**
@@ -20,7 +20,10 @@ export function ChapterCalculator({
   onWithAnalysis,
   basePrice,
   analysisAddon,
+  serviceCode = CHAPTER_SERVICE_CODE,
 }: {
+  /** Which chapter-based service (a PhD has six chapters). */
+  serviceCode?: string;
   chapters: number[];
   onChapters: (next: number[]) => void;
   withAnalysis: boolean;
@@ -31,7 +34,7 @@ export function ChapterCalculator({
   analysisAddon: number;
 }) {
   const fullPrice = basePrice + (withAnalysis ? analysisAddon : 0);
-  const { lines, total } = chapterBreakdown(fullPrice, chapters);
+  const { lines, total } = chapterBreakdown(fullPrice, chapters, serviceCode);
 
   const toggle = (n: number) =>
     onChapters(chapters.includes(n) ? chapters.filter((c) => c !== n) : [...chapters, n].sort((a, b) => a - b));
@@ -71,7 +74,7 @@ export function ChapterCalculator({
       <fieldset>
         <legend className="meta-label mb-2">Chapters you need</legend>
         <ul className="divide-y divide-border/70">
-          {CHAPTER_SHARES.map(({ chapter, percent }) => {
+          {chapterSharesFor(serviceCode).map(({ chapter, percent }) => {
             const on = chapters.includes(chapter);
             return (
               <li key={chapter}>

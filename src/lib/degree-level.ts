@@ -235,6 +235,9 @@ export function abstractBandFor(level: DegreeLevel): { min: number; max: number;
 const SERVICE_LEVEL: Record<string, DegreeLevel> = {
   THESIS: "MASTERS",
   "PHD-THESIS": "PHD",
+  // Chapter-based postgraduate work (founder, 8 Dec 2026): the level of the full service it follows.
+  "THESIS-CHAPTERS": "MASTERS",
+  "PHD-CHAPTERS": "PHD",
 };
 
 export function degreeLevelForService(serviceCode: string | null | undefined): DegreeLevel {

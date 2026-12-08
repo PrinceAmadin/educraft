@@ -24,7 +24,17 @@ import {
   type CartLine,
   type CartService,
 } from "../src/lib/cart";
-import { intakeBasePrice } from "../src/lib/chapter-pricing";
+import {
+  CHAPTER_SHARES,
+  CHAPTER_SERVICES,
+  PHD_CHAPTER_SHARES,
+  chapterBreakdown,
+  intakeBasePrice,
+  isChapterService,
+  normalizeChapters,
+} from "../src/lib/chapter-pricing";
+import { degreeLevelForService } from "../src/lib/degree-level";
+import { SERVICE_CATALOGUE } from "../prisma/catalogue";
 import { computePrice } from "../src/lib/pricing";
 
 let passed = 0;
@@ -177,6 +187,36 @@ check("spread: ties go in order", JSON.stringify(spreadSaving(3000, [
   check("submitIntake takes the saving off the base price", intake.includes("basePrice: basePrice - multiSaving"));
   const coupon = readFileSync(join(__dirname, "../src/app/api/intake/cart-coupon/route.ts"), "utf8");
   check("the coupon quote prices after the saving", coupon.includes("applyCartSaving(lines,"));
+}
+
+// ── Chapter-based by level (8 Dec 2026): master's and PhD follow their full service ──
+{
+  const sum = (t: readonly { percent: number }[]) => t.reduce((n, c) => n + c.percent, 0);
+  check("final year / master's shares add to 100", sum(CHAPTER_SHARES) === 100);
+  check("PhD shares add to 100 over six chapters", sum(PHD_CHAPTER_SHARES) === 100 && PHD_CHAPTER_SHARES.length === 6);
+  check("all three are chapter services", ["FYP-CHAPTERS", "THESIS-CHAPTERS", "PHD-CHAPTERS"].every(isChapterService));
+  check("a full thesis is not", !isChapterService("THESIS") && !isChapterService("PHD-THESIS"));
+  check(
+    "master's chapters 1+2 = 30% of 120,000",
+    intakeBasePrice({ serviceCode: "THESIS-CHAPTERS", basePrice: 120_000, variantAddon: 0, chapters: [1, 2] }) === 36_000
+  );
+  check(
+    "master's chapter 4 with analysis = 35% of 160,000",
+    intakeBasePrice({ serviceCode: "THESIS-CHAPTERS", basePrice: 120_000, variantAddon: 40_000, chapters: [4] }) === 56_000
+  );
+  check("chapter 6 is a PhD's only", normalizeChapters([5, 6], "THESIS-CHAPTERS").join() === "5" && normalizeChapters([5, 6], "PHD-CHAPTERS").join() === "5,6");
+  check("all six PhD chapters = the full thesis", chapterBreakdown(260_000, [1, 2, 3, 4, 5, 6], "PHD-CHAPTERS").total === 260_000);
+  check("the FYP price is unchanged by the default", intakeBasePrice({ serviceCode: "FYP-CHAPTERS", basePrice: 75_000, variantAddon: 0, chapters: [3] }) === 22_500);
+  for (const [code, { fullService }] of Object.entries(CHAPTER_SERVICES)) {
+    const row = SERVICE_CATALOGUE.find((x) => x.serviceCode === code);
+    const full = SERVICE_CATALOGUE.find((x) => x.serviceCode === fullService);
+    check(`${code} is in the catalogue at its full service's price`, Boolean(row && full && row.basePrice === full.basePrice), row?.basePrice);
+    check(
+      `${code}'s data analysis matches ${fullService}`,
+      row?.variants?.[0]?.priceAddon === full?.variants?.[0]?.priceAddon
+    );
+    check(`${code} is the same level as ${fullService}`, degreeLevelForService(code) === degreeLevelForService(fullService));
+  }
 }
 
 if (failures.length) {

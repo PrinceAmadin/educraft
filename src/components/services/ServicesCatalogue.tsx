@@ -630,6 +630,7 @@ function ChapterSection({
           withAnalysis={withAnalysis}
           onWithAnalysis={setWithAnalysis}
           basePrice={service.basePrice}
+          serviceCode={service.serviceCode}
           analysisAddon={addon}
         />
       </div>

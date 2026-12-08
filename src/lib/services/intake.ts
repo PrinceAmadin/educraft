@@ -215,7 +215,7 @@ export async function submitIntake(
     throw new IntakeError("This form does not match the selected service");
   }
 
-  const chapters = normalizeChapters(input.chapters);
+  const chapters = normalizeChapters(input.chapters, input.serviceCode);
   if (isChapterService(input.serviceCode) && chapters.length === 0) {
     throw new IntakeError("Choose at least one chapter");
   }

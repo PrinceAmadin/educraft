@@ -444,7 +444,7 @@ export function IntakeForm({
       setSubmitError("Please wait for your files to finish uploading.");
       return;
     }
-    if (chapterService && step === 0 && normalizeChapters(chosenChapters).length === 0) {
+    if (chapterService && step === 0 && normalizeChapters(chosenChapters, service.serviceCode).length === 0) {
       setSubmitError("Choose at least one chapter to continue.");
       return;
     }
@@ -814,6 +814,7 @@ function ChapterPicker({ service }: { service: ServiceProp }) {
         withAnalysis={Boolean(variant && watch("serviceVariantId") === variant.id)}
         onWithAnalysis={(on) => setValue("serviceVariantId", on && variant ? variant.id : "", { shouldDirty: true })}
         basePrice={service.basePrice}
+        serviceCode={service.serviceCode}
         analysisAddon={variant?.priceAddon ?? 0}
       />
     </section>

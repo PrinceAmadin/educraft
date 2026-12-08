@@ -186,7 +186,7 @@ export async function initializeCartPayment(
     lines.push({
       serviceCode: code,
       quantity: 1,
-      ...(isChapterService(code) ? { chapters: normalizeChapters(it.data.chapters) } : {}),
+      ...(isChapterService(code) ? { chapters: normalizeChapters(it.data.chapters, code) } : {}),
       ...(isPublicationService(code) ? { papers: it.data.papers ?? 1 } : {}),
       ...(after != null ? { after: items[after].data.serviceCode } : {}),
       ...(after != null && it.data.serviceVariantId ? { variantId: it.data.serviceVariantId } : {}),
@@ -215,7 +215,7 @@ export async function initializeCartPayment(
       serviceCode: input.serviceCode,
       basePrice: service.basePrice,
       variantAddon,
-      chapters: normalizeChapters(input.chapters),
+      chapters: normalizeChapters(input.chapters, input.serviceCode),
       papers: input.papers,
     });
     const express = expressPriceFields(service, basePrice, input, (m) => new PaystackPaymentError(`${service.serviceName}: ${m}`));

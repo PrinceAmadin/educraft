@@ -43,7 +43,8 @@ export default async function IntakeServicePage({
     (searchParams.chapters ?? "")
       .split(",")
       .map((n) => Number(n))
-      .filter((n) => Number.isInteger(n))
+      .filter((n) => Number.isInteger(n)),
+    service.serviceCode
   );
   const initialVariantId = service.variants.some((v) => v.id === searchParams.option) ? searchParams.option : "";
 

@@ -9,7 +9,7 @@ import { Select } from "@/components/ui/select";
 import { Field } from "@/components/forms/Field";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { computePrice } from "@/lib/pricing";
-import { CHAPTER_SHARES, intakeBasePrice, normalizeChapters } from "@/lib/chapter-pricing";
+import { chapterSharesFor, intakeBasePrice, normalizeChapters } from "@/lib/chapter-pricing";
 import { isPublicationService, normalizePaperCount } from "@/lib/publication-pricing";
 import { reconcileClientLegs, reconcileSnapshots } from "@/lib/finance/reprice-rules";
 import { formatNaira } from "@/lib/utils";
@@ -82,7 +82,7 @@ export function RepriceDialog({
 
   const variant = svc.variants.find((v) => v.id === variantId) ?? null;
   const variantAddon = variant?.priceAddon ?? 0;
-  const chapterList = svc.isChapterService ? normalizeChapters(chapters) : [];
+  const chapterList = svc.isChapterService ? normalizeChapters(chapters, svc.serviceCode) : [];
   const overrideNum = overrideStr.trim() === "" ? null : Number(overrideStr);
   const override = overrideNum != null && Number.isFinite(overrideNum) && overrideNum >= 0 ? Math.round(overrideNum) : null;
 
@@ -199,7 +199,7 @@ export function RepriceDialog({
             {svc.isChapterService ? (
               <Field label="Chapters" htmlFor="rp-ch1">
                 <div className="flex flex-wrap gap-2">
-                  {CHAPTER_SHARES.map((c) => {
+                  {chapterSharesFor(svc.serviceCode).map((c) => {
                     const on = chapters.includes(c.chapter);
                     return (
                       <button

@@ -47,6 +47,9 @@ const RULES: Record<string, PricingRule> = {
   "COMBO-PFRS": bundle(["FYP-PROP", "FYP-FULL", "PPT-FYP"]),
   "FYP-CH4": { kind: "SHARE", of: "FYP-FULL", percent: 35 },
   "FYP-CHAPTERS": { kind: "SAME_AS", of: "FYP-FULL" },
+  // 8 Dec 2026: chapter-based postgraduate work follows its full service.
+  "THESIS-CHAPTERS": { kind: "SAME_AS", of: "THESIS" },
+  "PHD-CHAPTERS": { kind: "SAME_AS", of: "PHD-THESIS" },
 };
 
 /**

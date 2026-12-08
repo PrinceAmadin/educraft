@@ -69,7 +69,7 @@ export async function POST(req: NextRequest) {
     serviceCode: input.serviceCode,
     basePrice: service.basePrice,
     variantAddon,
-    chapters: normalizeChapters(input.chapters),
+    chapters: normalizeChapters(input.chapters, input.serviceCode),
     papers: input.papers,
   });
   // Express: the fee for the days picked, from the CEO's schedule (never a figure the browser sent).

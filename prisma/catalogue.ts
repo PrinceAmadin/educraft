@@ -353,6 +353,33 @@ export const SERVICE_CATALOGUE: CatalogueService[] = [
     expressDeliverySurcharge: EXPRESS_FINAL_YEAR,
     variants: [{ name: "With Data Analysis", priceAddon: 60000 }],
   },
+  {
+    // Chapter-based master's (founder, 8 Dec 2026): each chapter a share of the full
+    // dissertation's price (src/lib/chapter-pricing.ts), SAME_AS THESIS in the price rules.
+    serviceCode: "THESIS-CHAPTERS",
+    serviceName: "Master's Dissertation (Chapter-based)",
+    category: ServiceCategory.ACADEMIC,
+    basePrice: 120000,
+    intakeFormTemplate: "academic_fyp",
+    estimatedDays: 30,
+    description:
+      "Order only the chapters you need. Chapter 1: 12%, Chapter 2: 18%, Chapter 3: 30%, Chapter 4: 35%, Chapter 5: 5% of the full dissertation price.",
+    expressDeliverySurcharge: EXPRESS_FINAL_YEAR,
+    variants: [{ name: "With Data Analysis", priceAddon: 40000 }],
+  },
+  {
+    // Chapter-based PhD: SIX chapters, so its shares are a PROPOSAL awaiting the founder
+    // (PHD_CHAPTER_SHARES). Not applied until he confirms: never --only it before then.
+    serviceCode: "PHD-CHAPTERS",
+    serviceName: "PhD Thesis (Chapter-based)",
+    category: ServiceCategory.ACADEMIC,
+    basePrice: 200000,
+    intakeFormTemplate: "academic_fyp",
+    estimatedDays: 60,
+    description: "Order only the chapters you need, each a fixed share of the full thesis price.",
+    expressDeliverySurcharge: EXPRESS_FINAL_YEAR,
+    variants: [{ name: "With Data Analysis", priceAddon: 60000 }],
+  },
 
   // ── Section B.4: Letter writing ──
   {

@@ -75,7 +75,7 @@ export async function POST(req: NextRequest) {
       serviceCode: s.serviceCode,
       basePrice: s.basePrice,
       variantAddon,
-      chapters: normalizeChapters(it.chapters),
+      chapters: normalizeChapters(it.chapters, s.serviceCode),
       papers: it.papers,
     });
     let express: ReturnType<typeof expressPriceFields>;

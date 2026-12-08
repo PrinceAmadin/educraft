@@ -1,4 +1,4 @@
-import { CHAPTER_SERVICE_CODE, normalizeChapters } from "@/lib/chapter-pricing";
+import { isChapterService, normalizeChapters } from "@/lib/chapter-pricing";
 import type { Prisma } from "@prisma/client";
 import { PUBLICATION_SERVICE_CODE, normalizePaperCount } from "@/lib/publication-pricing";
 
@@ -99,8 +99,8 @@ export function deliverableTemplate(input: {
     return out;
   }
 
-  if (code === CHAPTER_SERVICE_CODE) {
-    const chapters = normalizeChapters(input.chapters);
+  if (isChapterService(code)) {
+    const chapters = normalizeChapters(input.chapters, code);
     if (chapters.length === 1) {
       // One chapter is the whole order: it is the item that goes through the quality check.
       // Chapter 1 alone is written by the report pipeline, so it also gets a chapter item for the
@@ -179,7 +179,7 @@ export function orderedPapers(additionalData: unknown): number {
  */
 export function expectedChapters(p: { serviceCode: string | null | undefined; additionalData: unknown; chapterCount: number | null | undefined }): number[] {
   const code = (p.serviceCode ?? "").toUpperCase();
-  if (code === CHAPTER_SERVICE_CODE) {
+  if (isChapterService(code)) {
     const ordered = orderedChapters(p.additionalData);
     if (ordered.length > 0) return ordered;
   }
@@ -195,7 +195,7 @@ export function expectedChapters(p: { serviceCode: string | null | undefined; ad
  */
 export function isPartialChapterOrder(serviceCode: string | null | undefined): boolean {
   const code = (serviceCode ?? "").toUpperCase();
-  return code === CHAPTER_SERVICE_CODE || code === "FYP-CH4";
+  return isChapterService(code) || code === "FYP-CH4";
 }
 
 /** True when the chapters are 1, 2, … N with no gap: the only orders the orchestrator writes on its own. */

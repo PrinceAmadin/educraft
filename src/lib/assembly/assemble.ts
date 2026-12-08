@@ -49,6 +49,7 @@ import { db } from "@/lib/db";
 import { downloadName } from "@/lib/files/policy";
 import { readSubmittedContact } from "@/lib/submitted-contact";
 import { expectedChapters, orderedChapters } from "@/lib/deliverables";
+import { isChapterService } from "@/lib/chapter-pricing";
 import { isReportTemplate } from "@/lib/generation/generation-state";
 import { workNoun, type DegreeLevel } from "@/lib/degree-level";
 import { chapterTitle } from "@/lib/generation/progress-events";
@@ -275,7 +276,7 @@ const PAGE_TITLES = {
 
 /** A chapter-based order (the chapters picked, or FYP-CH4): just its chapters, no preliminary pages. */
 export function isChapterBasedOrder(serviceCode: string, additionalData: unknown): boolean {
-  return (serviceCode === "FYP-CHAPTERS" && orderedChapters(additionalData).length > 0) || serviceCode === "FYP-CH4";
+  return (isChapterService(serviceCode) && orderedChapters(additionalData).length > 0) || serviceCode === "FYP-CH4";
 }
 
 /**

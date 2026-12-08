@@ -183,7 +183,7 @@ export async function repriceProject(idOrCode: string, input: RepriceInput, acto
 
   const chapterService = isChapterService(service.serviceCode);
   const stored = project.additionalData as { chapters?: number[]; papers?: number } | null;
-  const chapters = chapterService ? normalizeChapters(input.chapters ?? stored?.chapters ?? []) : [];
+  const chapters = chapterService ? normalizeChapters(input.chapters ?? stored?.chapters ?? [], service.serviceCode) : [];
   if (chapterService && chapters.length === 0) throw new RepriceError("Choose at least one chapter for a chapter-based order.");
   // A publication order is priced by how many papers it holds, so the count has
   // to come with it or repricing a three-paper order would quote one paper.
