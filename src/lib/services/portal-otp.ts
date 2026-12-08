@@ -8,6 +8,7 @@ import { normalizeClientIdInput, normalizeWorkerIdInput } from "@/lib/id-format"
 import { maskEmail, type CodeRequestResult, type CodeRequestStatus } from "@/lib/code-request";
 import { isPersonRole, isStaffRole } from "@/lib/roles";
 import { linkClientOrders } from "@/lib/services/account-links";
+import { linkedLoginVerdict } from "@/lib/login-code-rules";
 import {
   hashIp,
   CODE_TTL_MS,
@@ -156,13 +157,13 @@ async function lookupAccount(input: string): Promise<Lookup> {
   // 1. A record is already on a login: that is their login, whatever its email.
   if (linked.length === 1) {
     const login = await db.user.findUnique({ where: { id: linked[0] }, select: { id: true, email: true, role: true, isActive: true } });
-    if (!login || !login.isActive || !isPersonRole(login.role)) {
-      return refuse("needs_admin", "the login their record is on is inactive or a staff login");
-    }
-    // The code only proves the inbox it was sent to. Never let it set the password of a
-    // login under a different email: an admin has to align the record and the login first.
-    if (login.email.toLowerCase() !== email) {
-      return refuse("needs_admin", "their record's email differs from the email of the login it is linked to (admin must align them)");
+    if (!login) return refuse("needs_admin", "the login their record is on no longer exists");
+    // An executive's own login counts (their records sit on it since 4 Oct 2026).
+    // The code only proves the inbox it was sent to, so a login under a different
+    // email is refused: an admin has to align the record and the login first.
+    const verdict = linkedLoginVerdict(login, email);
+    if (verdict !== "ok") {
+      return refuse(verdict, `the login their record is on is switched off, of an unknown kind, or under another email (${login.role})`);
     }
     return found({ ...base, loginEmail: login.email, userId: login.id, reclaim: false });
   }
@@ -180,8 +181,15 @@ async function lookupAccount(input: string): Promise<Lookup> {
   });
   if (!user) return found({ ...base, loginEmail: email, userId: null, reclaim: false });
   // A client login with this email is the same person: their worker/ambassador
-  // record joins it (one login). Staff logins never take a profile.
-  if (!isPersonRole(user.role)) return refuse("needs_admin", "that email belongs to a staff login");
+  // record joins it (one login). So does an executive's own login (one Gmail,
+  // every role, 4 Oct 2026; `findLoginForApplication` links the same way). A
+  // staff login is never "reclaimed": that would turn it into a worker login.
+  if (isStaffRole(user.role)) {
+    if (!user.isActive) return refuse("inactive", "that staff login is switched off");
+    if (user.workerProfile || user.ambassadorProfile) return refuse("needs_admin", "that email's login already owns a different profile");
+    return found({ ...base, loginEmail: email, userId: user.id, reclaim: false });
+  }
+  if (!isPersonRole(user.role)) return refuse("needs_admin", "that email belongs to a login of an unknown kind");
   if (user.isActive) {
     if (user.workerProfile || user.ambassadorProfile) return refuse("needs_admin", "that email's login already owns a different profile");
     return found({ ...base, loginEmail: email, userId: user.id, reclaim: false });
