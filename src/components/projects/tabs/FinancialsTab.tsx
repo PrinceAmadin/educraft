@@ -1,4 +1,6 @@
 import { LuCheck, LuClock } from "react-icons/lu";
+import { ExpressPanel } from "@/components/projects/ExpressPanel";
+import { expressOutcome } from "@/lib/express";
 import { financialBreakdown } from "@/lib/project-display";
 import { PaymentVerification } from "@/components/projects/PaymentVerification";
 import { AmbassadorAllocation } from "@/components/projects/AmbassadorAllocation";
@@ -163,6 +165,7 @@ export function FinancialsTab({
     papers: (project.additionalData as { papers?: number } | null)?.papers ?? null,
     price: project.price,
     isExpressDelivery: project.isExpressDelivery,
+    expressPercent: project.expressPercent ?? null,
     downpaymentVerified: project.downpaymentStatus === "Verified",
     balanceVerified: project.balanceStatus === "Verified",
     moneyIn,
@@ -198,6 +201,24 @@ export function FinancialsTab({
           </Line>
         </div>
       </section>
+
+      {project.expressSurcharge && project.expressSurcharge > 0 && project.expressDays ? (
+        <ExpressPanel
+          canRefund={canVerify}
+          data={{
+            projectCode: project.projectId,
+            days: project.expressDays,
+            percent: project.expressPercent,
+            fee: Math.round(project.expressSurcharge),
+            workerShare: project.expressWorkerShare,
+            dueAt: project.expressDueAt ? project.expressDueAt.toISOString() : null,
+            onTime: project.expressOnTime,
+            refundedAt: project.expressRefundedAt ? project.expressRefundedAt.toISOString() : null,
+            overdue:
+              expressOutcome({ expressSurcharge: project.expressSurcharge, expressDueAt: project.expressDueAt, firstSubmittedAt: null, now: new Date() }) === "late",
+          }}
+        />
+      ) : null}
 
       <section className="space-y-3">
         <h3 className="text-[15px] font-semibold text-foreground">{canVerify ? "Verify payments" : "Payments"}</h3>

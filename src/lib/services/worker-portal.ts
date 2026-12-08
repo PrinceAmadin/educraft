@@ -58,6 +58,17 @@ export interface WorkerAssignmentRow {
   finished: string | null;
   /** True when it was delivered late: the finished line reads gold, not green. */
   late: boolean;
+  /** Express (8 Dec 2026): the bonus for handing it in by the express date. */
+  express: { bonus: number; dueAt: string | null; state: "possible" | "earned" | "missed" } | null;
+}
+
+function expressForRow(p: { expressWorkerShare?: number | null; expressDueAt?: Date | null; expressOnTime?: boolean | null }): WorkerAssignmentRow["express"] {
+  if (!(p.expressWorkerShare && p.expressWorkerShare > 0)) return null;
+  return {
+    bonus: Math.round(p.expressWorkerShare),
+    dueAt: p.expressDueAt ? p.expressDueAt.toISOString() : null,
+    state: p.expressOnTime === true ? "earned" : p.expressOnTime === false ? "missed" : "possible",
+  };
 }
 
 /** A specialist's list: the work still to do, or the work that is over. */
@@ -96,6 +107,9 @@ export async function getWorkerDashboard(workerId: string): Promise<WorkerDashbo
           clientDeadline: true,
           deadlinePausedAt: true,
           finalCompletionDate: true,
+          expressOnTime: true,
+          expressWorkerShare: true,
+          expressDueAt: true,
           service: { select: { serviceName: true } },
           client: { select: { fullName: true } },
         },
@@ -120,7 +134,8 @@ export async function getWorkerDashboard(workerId: string): Promise<WorkerDashbo
         p.finalCompletionDate != null &&
         p.finalCompletionDate >= monthStart
     )
-    .reduce((s, p) => s + (p.workerPayout ?? 0), 0);
+    // An express bonus counts once it was earned (handed in by the express date).
+    .reduce((s, p) => s + (p.workerPayout ?? 0) + (p.expressOnTime === true ? (p.expressWorkerShare ?? 0) : 0), 0);
 
   const assignments: WorkerAssignmentRow[] = worker.projects
     .filter((p) => WORKER_ACTIVE_STATUSES.includes(p.status))
@@ -139,6 +154,7 @@ export async function getWorkerDashboard(workerId: string): Promise<WorkerDashbo
         paused: pause ? pause.label : null,
         finished: null,
         late: false,
+        express: expressForRow(p),
       };
     })
     .sort((a, b) => {
@@ -188,6 +204,9 @@ export async function listWorkerProjects(
         clientDeadline: true,
         deadlinePausedAt: true,
         deliveryDate: true,
+        expressWorkerShare: true,
+        expressDueAt: true,
+        expressOnTime: true,
         service: { select: { serviceName: true } },
         client: { select: { fullName: true } },
       },
@@ -209,6 +228,7 @@ export async function listWorkerProjects(
       paused: pause ? pause.label : null,
       finished: done ? done.label : null,
       late: Boolean(done?.daysLate),
+      express: expressForRow(p),
     };
   });
   // The work still to do reads soonest deadline first.
@@ -235,6 +255,10 @@ const assignmentSelect = {
   internalDeadline: true,
   clientDeadline: true,
   deadlinePausedAt: true,
+  // Express (8 Dec 2026): the bonus the worker can earn and the date it hangs on.
+  expressWorkerShare: true,
+  expressDueAt: true,
+  expressOnTime: true,
   workerAccepted: true,
   qaStatus: true,
   qaNotes: true,
@@ -305,6 +329,12 @@ export interface WorkerEarningsRow {
   status: ProjectStatus;
   amount: number;
   paid: boolean;
+  /**
+   * Express (8 Dec 2026): the bonus on an express job, its own line. "possible"
+   * = hand it in by `dueAt` to earn it; "earned" = owed with the payout;
+   * "paid"; "missed" = handed in after the express date.
+   */
+  expressBonus: { amount: number; state: "possible" | "earned" | "paid" | "missed"; dueAt: Date | null } | null;
 }
 
 export interface WorkerEarnings {
@@ -312,6 +342,17 @@ export interface WorkerEarnings {
   totalPaid: number;
   balance: number;
   rows: WorkerEarningsRow[];
+}
+
+function expressBonusView(
+  p: { expressSurcharge: number | null; expressWorkerShare: number | null; expressOnTime: boolean | null; expressDueAt: Date | null },
+  rec: { amount: number; status: string } | undefined,
+): WorkerEarningsRow["expressBonus"] {
+  if (!(p.expressSurcharge && p.expressSurcharge > 0) || !(p.expressWorkerShare && p.expressWorkerShare > 0)) return null;
+  if (rec) return { amount: rec.amount, state: isPaid(rec.status as never) ? "paid" : "earned", dueAt: p.expressDueAt };
+  if (p.expressOnTime === false) return { amount: p.expressWorkerShare, state: "missed", dueAt: p.expressDueAt };
+  if (p.expressOnTime === true) return { amount: p.expressWorkerShare, state: "earned", dueAt: p.expressDueAt };
+  return { amount: p.expressWorkerShare, state: "possible", dueAt: p.expressDueAt };
 }
 
 export async function getWorkerEarnings(workerId: string): Promise<WorkerEarnings> {
@@ -322,14 +363,25 @@ export async function getWorkerEarnings(workerId: string): Promise<WorkerEarning
     db.project.findMany({
       where: { workerId, workerPayout: { not: null } },
       orderBy: { createdAt: "desc" },
-      select: { id: true, projectId: true, status: true, workerPayout: true, service: { select: { serviceName: true } } },
+      select: {
+        id: true,
+        projectId: true,
+        status: true,
+        workerPayout: true,
+        expressSurcharge: true,
+        expressWorkerShare: true,
+        expressOnTime: true,
+        expressDueAt: true,
+        service: { select: { serviceName: true } },
+      },
     }),
     db.payoutRecord.findMany({
-      where: { leg: "WORKER", recipientId: workerId, status: { notIn: [...NOT_OWED] } },
-      select: { projectId: true, amount: true, status: true },
+      where: { leg: { in: ["WORKER", "EXPRESS"] }, recipientId: workerId, status: { notIn: [...NOT_OWED] } },
+      select: { projectId: true, amount: true, status: true, leg: true },
     }),
   ]);
-  const byProject = new Map(records.filter((r) => r.projectId).map((r) => [r.projectId as string, r]));
+  const byProject = new Map(records.filter((r) => r.projectId && r.leg === "WORKER").map((r) => [r.projectId as string, r]));
+  const expressByProject = new Map(records.filter((r) => r.projectId && r.leg === "EXPRESS").map((r) => [r.projectId as string, r]));
 
   const rows: WorkerEarningsRow[] = projects.map((p) => {
     const rec = byProject.get(p.id);
@@ -339,6 +391,7 @@ export async function getWorkerEarnings(workerId: string): Promise<WorkerEarning
       status: p.status,
       amount: rec?.amount ?? p.workerPayout ?? 0,
       paid: rec ? isPaid(rec.status) : false,
+      expressBonus: expressBonusView(p, expressByProject.get(p.id)),
     };
   });
 

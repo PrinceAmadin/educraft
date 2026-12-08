@@ -30,7 +30,7 @@ import { ProjectTabs } from "@/components/projects/ProjectTabs";
 import { StatusBadge } from "@/components/projects/StatusBadge";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { LuInbox } from "react-icons/lu";
-import { formatDate } from "@/lib/utils";
+import { formatDate, formatDateTime, formatNaira } from "@/lib/utils";
 import { WRITTEN_PAPERS_TEXT, writtenPapers } from "@/lib/publication/paper-list";
 import { deadlineView } from "@/lib/project-display";
 import { isPublicationService } from "@/lib/publication-pricing";
@@ -197,6 +197,20 @@ export default async function WorkerAssignmentPage({
               </span>
             ) : null}
           </Field>
+          {project.expressWorkerShare && project.expressWorkerShare > 0 ? (
+            <Field label="Express bonus">
+              <span className="font-mono tabular-nums">{formatNaira(project.expressWorkerShare)}</span>
+              <span className="mt-1 block text-xs text-muted-foreground">
+                {project.expressOnTime === true
+                  ? "Earned: you handed it in by the express date. Paid with this job."
+                  : project.expressOnTime === false
+                    ? "Missed: it was handed in after the express date."
+                    : project.expressDueAt
+                      ? `Hand the work in by ${formatDateTime(project.expressDueAt)} to earn it.`
+                      : "The express clock starts when the client pays."}
+              </span>
+            </Field>
+          ) : null}
           {project.referencingStyle ? (
             <Field label="Referencing">
               {REFERENCING_LABELS[project.referencingStyle] ?? project.referencingStyle}

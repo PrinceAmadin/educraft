@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { roundTo100 } from "@/lib/express";
 import { db } from "@/lib/db";
 import { computePrice } from "@/lib/pricing";
 import { intakeBasePrice, isChapterService, normalizeChapters } from "@/lib/chapter-pricing";
@@ -96,6 +97,9 @@ const PROJECT_SELECT = {
   status: true,
   isProBono: true,
   isExpressDelivery: true,
+  expressPercent: true,
+  expressSurcharge: true,
+  expressWorkerShare: true,
   price: true,
   downpaymentAmount: true,
   downpaymentStatus: true,
@@ -186,18 +190,34 @@ export async function repriceProject(idOrCode: string, input: RepriceInput, acto
   const papers = isPublicationService(service.serviceCode) ? normalizePaperCount(stored?.papers) : undefined;
 
   const base = intakeBasePrice({ serviceCode: service.serviceCode, basePrice: service.basePrice, variantAddon, chapters, papers });
+  // Express: a project priced under the day schedule keeps the PERCENT it was sold
+  // at (never today's table), applied to the new base. An older flat-fee project
+  // keeps the old behaviour (today's flat fee, inside the commission base).
+  const frozenPercent = project.expressPercent;
+  const expressSurcharge =
+    frozenPercent != null
+      ? roundTo100((base * frozenPercent) / 100)
+      : project.isExpressDelivery
+        ? (service.expressDeliverySurcharge ?? 0)
+        : 0;
   const breakdown = computePrice({
     basePrice: base,
-    expressSurcharge: service.expressDeliverySurcharge ?? 0,
+    expressSurcharge,
     isExpressDelivery: project.isExpressDelivery,
     downpaymentPercentage: service.downpaymentPercentage,
     override: input.priceOverride ?? null,
   });
   const newPrice = breakdown.total;
+  const splitExpress = frozenPercent != null && breakdown.expressSurcharge > 0;
+  // The worker keeps the same share of the fee they were promised.
+  const workerShareRatio =
+    splitExpress && (project.expressSurcharge ?? 0) > 0 ? (project.expressWorkerShare ?? 0) / (project.expressSurcharge as number) : 0;
+  const newExpressWorkerShare = splitExpress ? Math.round(breakdown.expressSurcharge * workerShareRatio) : null;
+  const commissionPrice = splitExpress ? breakdown.commissionBase : newPrice;
   if (newPrice <= 0) throw new RepriceError("The new price must be greater than zero. Use the pro bono controls to give a job away.");
 
   const snaps = reconcileSnapshots({
-    newPrice,
+    newPrice: commissionPrice,
     workerPayoutRate: project.workerPayoutRate,
     workerPayoutPaid: project.workerPayoutPaid,
     currentWorkerPayout: project.workerPayout,
@@ -249,7 +269,9 @@ export async function repriceProject(idOrCode: string, input: RepriceInput, acto
           workerPayout: snaps.workerPayout,
           ambassadorCommission: snaps.ambassadorCommission,
           parentCommission: snaps.parentCommission,
-          educraftRevenue: snaps.educraftRevenue,
+          educraftRevenue:
+            snaps.educraftRevenue + (splitExpress ? breakdown.expressSurcharge - (newExpressWorkerShare ?? 0) : 0),
+          ...(splitExpress ? { expressSurcharge: breakdown.expressSurcharge, expressWorkerShare: newExpressWorkerShare } : {}),
         },
       });
 

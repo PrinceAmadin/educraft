@@ -104,6 +104,8 @@ export const cashflowStructureSchema = z
     bonuses: z.array(bonusRule).max(40),
     founderDrawTiers: z.array(drawTier).min(1).max(12),
     triggers: z.object({ downpaymentPercent: percent, bufferPercent: percent }).strict(),
+    /** Express fee split (8 Dec 2026); absent on older versions. */
+    express: z.object({ workerSharePercent: percent }).strict().optional(),
   })
   .strict();
 

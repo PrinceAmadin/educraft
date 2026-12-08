@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import { LuInbox, LuWallet } from "react-icons/lu";
+import { LuInbox, LuWallet, LuZap } from "react-icons/lu";
 import { auth } from "@/lib/auth";
-import { getWorkerByUserId, getWorkerEarnings } from "@/lib/services/worker-portal";
+import { getWorkerByUserId, getWorkerEarnings, type WorkerEarningsRow } from "@/lib/services/worker-portal";
 import { EmptyState } from "@/components/shared/EmptyState";
 import {
   Table,
@@ -12,7 +12,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { StatusBadge } from "@/components/projects/StatusBadge";
-import { formatNaira } from "@/lib/utils";
+import { formatDateTime, formatNaira } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Earnings" };
 export const dynamic = "force-dynamic";
@@ -57,6 +57,7 @@ export default async function WorkerEarningsPage() {
                     {r.paid ? "Paid" : r.status === "COMPLETED" ? "Pending" : "Not yet due"}
                   </span>
                 </div>
+                {r.expressBonus ? <ExpressBonusLine bonus={r.expressBonus} /> : null}
               </li>
             ))}
           </ul>
@@ -84,6 +85,7 @@ export default async function WorkerEarningsPage() {
                     </TableCell>
                     <TableCell className="text-right font-mono text-sm tabular-nums">
                       {formatNaira(r.amount)}
+                      {r.expressBonus ? <ExpressBonusLine bonus={r.expressBonus} alignEnd /> : null}
                     </TableCell>
                     <TableCell className="text-sm">
                       {r.paid ? (
@@ -102,6 +104,28 @@ export default async function WorkerEarningsPage() {
         </>
       )}
     </div>
+  );
+}
+
+const BONUS_TEXT: Record<NonNullable<WorkerEarningsRow["expressBonus"]>["state"], string> = {
+  possible: "express bonus if handed in by",
+  earned: "express bonus earned",
+  paid: "express bonus paid",
+  missed: "express bonus missed (handed in late)",
+};
+
+function ExpressBonusLine({ bonus, alignEnd }: { bonus: NonNullable<WorkerEarningsRow["expressBonus"]>; alignEnd?: boolean }) {
+  const tone = bonus.state === "missed" ? "text-muted-foreground line-through" : bonus.state === "possible" ? "text-gold" : "text-success";
+  return (
+    <p className={`mt-1 flex items-center gap-1.5 text-xs ${alignEnd ? "justify-end" : ""}`}>
+      <LuZap className={`size-3.5 shrink-0 ${bonus.state === "missed" ? "text-muted-foreground" : "text-gold"}`} aria-hidden />
+      <span className={`font-mono tabular-nums ${tone}`}>+{formatNaira(bonus.amount)}</span>
+      <span className="font-sans text-muted-foreground">
+        {BONUS_TEXT[bonus.state]}
+        {bonus.state === "possible" && bonus.dueAt ? ` ${formatDateTime(bonus.dueAt)}` : ""}
+        {bonus.state === "possible" && !bonus.dueAt ? " the express date (it starts when the client pays)" : ""}
+      </span>
+    </p>
   );
 }
 

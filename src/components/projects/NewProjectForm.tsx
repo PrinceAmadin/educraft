@@ -29,6 +29,8 @@ import { ACADEMIC_LEVELS, INTAKE_MODE_LABEL, PROJECT_TYPES, REFERENCING_STYLES }
 import { DEGREE_LEVELS, PAGE_REQUIREMENT_RANGE, degreeLevelLabel } from "@/lib/degree-level";
 import { COMMISSION_RATE_PRESETS, commissionFor } from "@/lib/commission";
 import { computePrice, computeSplit } from "@/lib/pricing";
+import { expressQuote, parseSchedule } from "@/lib/express";
+import { ExpressPicker } from "@/components/intake/ExpressPicker";
 import { MAX_REPORT_CHAPTERS } from "@/lib/deliverables";
 import type { AllocatableAmbassador } from "@/lib/services/ambassador-commission";
 import { cn, formatNaira } from "@/lib/utils";
@@ -47,6 +49,8 @@ interface ServiceOption {
   estimatedDays: number;
   intakeFormTemplate: string;
   expressDeliverySurcharge: number | null;
+  /** Express (8 Dec 2026): the CEO's per-day schedule. */
+  expressSchedule: unknown;
   downpaymentPercentage: number;
   variants: { id: string; name: string; priceAddon: number }[];
 }
@@ -68,18 +72,23 @@ const isTermPaper = (t: string) => t === "academic_termpaper";
 function priceFor(
   service: ServiceOption | null,
   variantId: string | undefined | null,
-  isExpress: boolean,
+  expressDays: number | null | undefined,
   override: number | string | undefined | null
 ) {
   if (!service) return null;
   const variant = service.variants.find((v) => v.id === variantId) ?? null;
   const overrideNum =
     override === "" || override == null ? null : Number(override);
+  const base = service.basePrice + (variant?.priceAddon ?? 0);
+  const q =
+    expressDays != null
+      ? expressQuote({ schedule: parseSchedule(service.expressSchedule), standardDays: service.estimatedDays, base, days: expressDays })
+      : null;
   return computePrice({
     basePrice: service.basePrice,
     variantAddon: variant?.priceAddon ?? 0,
-    expressSurcharge: service.expressDeliverySurcharge ?? 0,
-    isExpressDelivery: isExpress,
+    expressSurcharge: q?.ok ? q.surcharge : 0,
+    isExpressDelivery: Boolean(q?.ok),
     override: Number.isFinite(overrideNum) ? overrideNum : null,
     downpaymentPercentage: service.downpaymentPercentage,
   });
@@ -126,6 +135,7 @@ export function NewProjectForm({
       serviceId: "",
       serviceVariantId: "",
       isExpressDelivery: false,
+      expressDays: null,
       proBono: false,
       proBonoReason: "",
       projectTitle: "",
@@ -155,7 +165,7 @@ export function NewProjectForm({
           ? ["clientId"]
           : ["fullName", "phone", "email", "universityId", "faculty", "department", "level"];
       case 1:
-        return ["serviceId", "serviceVariantId", "isExpressDelivery", "priceOverride", "ambassadorId", "ambassadorRate", "proBono", "proBonoReason"];
+        return ["serviceId", "serviceVariantId", "isExpressDelivery", "expressDays", "priceOverride", "ambassadorId", "ambassadorRate", "proBono", "proBonoReason"];
       case 2:
         return [
           "projectTitle",
@@ -557,11 +567,12 @@ function ServiceStep({
 
   const serviceId = watch("serviceId");
   const variantId = watch("serviceVariantId");
-  const isExpress = watch("isExpressDelivery");
+  const expressDays = watch("expressDays") ?? null;
   const override = watch("priceOverride");
   const service = services.find((s) => s.id === serviceId) ?? null;
+  const { setValue } = useFormContext<CreateProjectInput>();
 
-  const price = priceFor(service, variantId, Boolean(isExpress), override as number | string | undefined);
+  const price = priceFor(service, variantId, expressDays, override as number | string | undefined);
 
   return (
     <div className="space-y-5">
@@ -621,21 +632,17 @@ function ServiceStep({
       ) : null}
 
       {service && !proBono ? (
-        <label className="flex items-start gap-3 rounded-xl bg-zone p-3.5">
-          <input
-            type="checkbox"
-            className="mt-0.5 size-4 shrink-0 accent-primary"
-            {...register("isExpressDelivery")}
-          />
-          <span className="text-sm">
-            <span className="font-medium text-foreground">Express delivery</span>
-            <span className="block text-xs text-muted-foreground">
-              {service.expressDeliverySurcharge
-                ? `Adds ${formatNaira(service.expressDeliverySurcharge)}, faster turnaround`
-                : "No express surcharge configured for this service"}
-            </span>
-          </span>
-        </label>
+        <ExpressPicker
+          audience="staff"
+          schedule={service.expressSchedule}
+          standardDays={service.estimatedDays}
+          base={service.basePrice + (service.variants.find((v) => v.id === variantId)?.priceAddon ?? 0)}
+          value={expressDays}
+          onChange={(next) => {
+            setValue("expressDays", next, { shouldDirty: true });
+            setValue("isExpressDelivery", next != null, { shouldDirty: true });
+          }}
+        />
       ) : null}
 
       {service && !proBono ? (
@@ -959,7 +966,7 @@ function ReviewStep({
   const price = priceFor(
     service,
     values.serviceVariantId,
-    Boolean(values.isExpressDelivery),
+    values.expressDays ?? null,
     values.priceOverride as number | string | undefined
   );
 
@@ -1026,7 +1033,10 @@ function ReviewStep({
       <ReviewGroup title="Service">
         <ReviewRow label="Service" value={service?.serviceName ?? "—"} />
         {variant ? <ReviewRow label="Variant" value={variant.name} /> : null}
-        <ReviewRow label="Express delivery" value={values.isExpressDelivery ? "Yes" : "No"} />
+        <ReviewRow
+          label="Delivery"
+          value={values.expressDays != null && (price?.expressSurcharge ?? 0) > 0 ? `Express, ${values.expressDays} days (+${formatNaira(price?.expressSurcharge ?? 0)})` : "Standard"}
+        />
       </ReviewGroup>
 
       <ReviewGroup title="Project">
@@ -1042,6 +1052,7 @@ function ReviewStep({
       {price && !proBono ? (
         <div className="rounded-2xl bg-zone p-4 text-sm">
           <PriceRow label="Total price" value={price.total} strong />
+          {price.expressSurcharge > 0 ? <PriceRow label="Of which express fee" value={price.expressSurcharge} muted /> : null}
           <PriceRow label="Downpayment" value={price.downpaymentAmount} muted />
           <PriceRow label="Balance (55%)" value={price.balanceAmount} muted />
           {ambassadorRate != null ? (
@@ -1049,23 +1060,23 @@ function ReviewStep({
               <div className="my-2 h-px bg-border" />
               <PriceRow
                 label={`Ambassador commission (${ambassadorRate}%)`}
-                value={commissionFor(price.total, ambassadorRate)}
+                value={commissionFor(price.commissionBase, ambassadorRate)}
                 muted
               />
               {ambassador?.parent ? (
                 <PriceRow
                   label={`Parent commission (${ambassador.parent.rate}%)`}
-                  value={commissionFor(price.total, ambassador.parent.rate)}
+                  value={commissionFor(price.commissionBase, ambassador.parent.rate)}
                   muted
                 />
               ) : null}
               <PriceRow
-                label="EduCraft keeps after worker and commission"
+                label={price.expressSurcharge > 0 ? "EduCraft keeps after worker and commission (the express fee is split on its own)" : "EduCraft keeps after worker and commission"}
                 value={
-                  price.total -
-                  computeSplit(price.total, null, workersPercent).workerPayout -
-                  commissionFor(price.total, ambassadorRate) -
-                  (ambassador?.parent ? commissionFor(price.total, ambassador.parent.rate) : 0)
+                  price.commissionBase -
+                  computeSplit(price.commissionBase, null, workersPercent).workerPayout -
+                  commissionFor(price.commissionBase, ambassadorRate) -
+                  (ambassador?.parent ? commissionFor(price.commissionBase, ambassador.parent.rate) : 0)
                 }
               />
             </>

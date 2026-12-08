@@ -478,6 +478,8 @@ async function loadProject(idOrCode: string) {
       id: true,
       projectId: true,
       price: true,
+      // Commissions are shares of the price without the express fee (8 Dec 2026).
+      expressSurcharge: true,
       status: true,
       workerPayout: true,
       workerPayoutRate: true,
@@ -510,10 +512,11 @@ export async function allocateAmbassador(input: {
   }
 
   const ambassador = await resolveAmbassadorRate(input.ambassadorId, input.rate);
-  const commission = commissionFor(project.price, ambassador.rate);
+  const commissionBase = Math.max(0, project.price - (project.expressSurcharge ?? 0));
+  const commission = commissionFor(commissionBase, ambassador.rate);
   const sameAmbassador = project.ambassadorId === ambassador.id;
   const parentInfo = await resolveParentCommission(ambassador.id, ambassador.rate);
-  const parentCommission = parentInfo ? commissionFor(project.price, parentInfo.rate) : null;
+  const parentCommission = parentInfo ? commissionFor(commissionBase, parentInfo.rate) : null;
   const now = new Date();
 
   await db.$transaction(async (tx) => {

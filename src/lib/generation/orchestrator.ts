@@ -874,7 +874,7 @@ async function claimSlots(runner: string): Promise<{ id: string; projectId: stri
       const [runs, active] = await Promise.all([
         tx.orchestratorRun.findMany({
           where: { status: { in: ["QUEUED", "GENERATING", "FETCHING_DATA"] } },
-          select: { id: true, projectId: true, status: true, runner: true, currentChapter: true, project: { select: { isExpressDelivery: true, degreeLevel: true, minimumPages: true, researchMode: { select: { cooApprovedAt: true } } } } },
+          select: { id: true, projectId: true, status: true, runner: true, currentChapter: true, project: { select: { isExpressDelivery: true, expressDueAt: true, degreeLevel: true, minimumPages: true, researchMode: { select: { cooApprovedAt: true } } } } },
         }),
         tx.generationCheckpoint.findMany({ where: { status: { in: ACTIVE_STATUSES } }, distinct: ["projectId"], select: { projectId: true } }),
       ]);
@@ -889,7 +889,7 @@ async function claimSlots(runner: string): Promise<{ id: string; projectId: stri
       const busy = laneHolders([...holders].map((id) => ({ projectId: id, lane: laneByProject.get(id) ?? "STANDARD" })));
       const queued = runs
         .filter((r) => r.status === "QUEUED" && r.runner === runner && r.currentChapter !== null && !holders.has(r.projectId))
-        .map((r) => ({ id: r.id, projectId: r.projectId, chapter: r.currentChapter as number, isExpress: r.project.isExpressDelivery, approvedAt: r.project.researchMode?.cooApprovedAt ?? null, lane: laneFor(r.project) }));
+        .map((r) => ({ id: r.id, projectId: r.projectId, chapter: r.currentChapter as number, isExpress: r.project.isExpressDelivery, expressDueAt: r.project.expressDueAt, approvedAt: r.project.researchMode?.cooApprovedAt ?? null, lane: laneFor(r.project) }));
       const claimed: { id: string; projectId: string; chapter: number }[] = [];
       for (const pick of pickStarts(queued, busy, slots)) {
         const got = await tx.orchestratorRun.updateMany({ where: { id: pick.id, status: "QUEUED" }, data: { status: "GENERATING" } });

@@ -56,6 +56,7 @@ export default async function OrderPage({ searchParams }: { searchParams: { cart
       basePrice: s.basePrice,
       estimatedDays: s.estimatedDays,
       expressDeliverySurcharge: s.expressDeliverySurcharge,
+      expressSchedule: s.expressSchedule,
       pricingModel: s.pricingModel,
       downpaymentPercentage: s.downpaymentPercentage,
       variants: s.variants,

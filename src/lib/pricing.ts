@@ -19,8 +19,13 @@ export interface PriceBreakdown {
   base: number;
   variantAddon: number;
   expressSurcharge: number;
-  /** The LIST price — the basis for every commission, discount or not. */
+  /** The LIST price the client is charged on (express fee included), discount or not. */
   total: number;
+  /**
+   * What every commission is a share of: the list price less the express fee
+   * (8 Dec 2026). The express fee is split on its own (src/lib/express.ts).
+   */
+  commissionBase: number;
   /** Whole naira a coupon took off, never more than the total. */
   discountAmount: number;
   /** What the client is billed: total less the discount. */
@@ -53,7 +58,9 @@ export function computePrice(inputs: PriceInputs): PriceBreakdown {
   const downpaymentAmount = naira((payable * inputs.downpaymentPercentage) / 100);
   const balanceAmount = payable - downpaymentAmount;
 
-  return { base, variantAddon, expressSurcharge, total, discountAmount, payable, downpaymentAmount, balanceAmount, overridden };
+  const commissionBase = Math.max(0, total - expressSurcharge);
+
+  return { base, variantAddon, expressSurcharge, total, commissionBase, discountAmount, payable, downpaymentAmount, balanceAmount, overridden };
 }
 
 /**

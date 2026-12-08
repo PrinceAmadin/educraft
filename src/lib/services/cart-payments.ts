@@ -23,6 +23,7 @@ import { cartProblem, isCartable, type CartLine, type CartService } from "@/lib/
 import { intakeBasePrice, isChapterService, normalizeChapters } from "@/lib/chapter-pricing";
 import { isPublicationService } from "@/lib/publication-pricing";
 import { computePrice } from "@/lib/pricing";
+import { expressPriceFields } from "@/lib/express";
 import { resolveTemplate } from "@/lib/intake-templates";
 import { callbackBaseUrl, initializeTransaction, PaystackError, type PaystackTransactionData } from "@/lib/paystack";
 import { IntakeAccountError, passwordHashForNewLogin } from "@/lib/services/intake-account";
@@ -137,7 +138,8 @@ export async function initializeCartPayment(
       basePrice: true,
       pricingModel: true,
       intakeFormTemplate: true,
-      expressDeliverySurcharge: true,
+      estimatedDays: true,
+      expressSchedule: true,
       downpaymentPercentage: true,
       allowsQuantity: true,
       maxQuantity: true,
@@ -194,10 +196,11 @@ export async function initializeCartPayment(
       chapters: normalizeChapters(input.chapters),
       papers: input.papers,
     });
+    const express = expressPriceFields(service, basePrice, input, (m) => new PaystackPaymentError(`${service.serviceName}: ${m}`));
     const priceInputs = {
       basePrice,
-      expressSurcharge: service.expressDeliverySurcharge ?? 0,
-      isExpressDelivery: input.isExpressDelivery,
+      expressSurcharge: express.expressSurcharge,
+      isExpressDelivery: express.isExpressDelivery,
       downpaymentPercentage: service.downpaymentPercentage,
     };
     if (!(computePrice(priceInputs).downpaymentAmount > 0)) {

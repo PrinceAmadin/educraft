@@ -368,24 +368,15 @@ function SharedPricing({
             onChange={(e) => setDiscount(e.target.value)}
           />
         </Field>
-        {EXPRESS_GROUPS.map((g) => (
-          <Field
-            key={g}
-            label={g === "FINAL_YEAR" ? "Final-year express fee (₦)" : "General express fee (₦)"}
-            htmlFor={`express-${g}`}
-            hint={`${usedBy(g)} service${usedBy(g) === 1 ? "" : "s"} use it. Blank = no express.`}
-          >
-            <Input
-              id={`express-${g}`}
-              type="number"
-              inputMode="numeric"
-              min={0}
-              disabled={!canManage}
-              value={fees[g]}
-              onChange={(e) => setFees((f) => ({ ...f, [g]: e.target.value }))}
-            />
-          </Field>
-        ))}
+        {/* Express is priced per day since 8 Dec 2026 (Settings > Services > Express charges). The old
+            flat group fees are kept in the data for orders priced under them, but no longer edited here. */}
+        <p className="text-[13px] text-muted-foreground sm:col-span-2">
+          Express is now priced for each day the client picks:{" "}
+          <a href="/admin/settings/services/express" className="font-medium text-primary hover:underline">
+            Express charges
+          </a>
+          .
+        </p>
       </div>
       {error && !confirm ? <p className="mt-3 text-sm text-danger">{error}</p> : null}
       {canManage ? (
@@ -682,32 +673,7 @@ function ServiceForm({
               {...register("downpaymentPercentage")}
             />
           </Field>
-          <Field label="Express fee" htmlFor="expressChoice">
-            <Select id="expressChoice" value={expressChoice} onChange={(e) => setExpressChoice(e.target.value as ExpressChoice)}>
-              {EXPRESS_GROUPS.map((g) => (
-                <option key={g} value={g}>
-                  {PRICING_TEXT.express[g]} ({showNaira(pricing.expressFees[g])})
-                </option>
-              ))}
-              <option value="OWN">{PRICING_TEXT.express.OWN}</option>
-            </Select>
-          </Field>
-          {expressChoice === "OWN" ? (
-            <Field
-              label="Express surcharge (₦)"
-              htmlFor="expressDeliverySurcharge"
-              error={errors.expressDeliverySurcharge?.message}
-              hint="Leave blank if not offered"
-            >
-              <Input
-                id="expressDeliverySurcharge"
-                type="number"
-                inputMode="numeric"
-                min={0}
-                {...register("expressDeliverySurcharge")}
-              />
-            </Field>
-          ) : null}
+          {/* The flat express fee is retired (8 Dec 2026): express is set per day on Express charges. */}
         </div>
 
         <section className="space-y-3 rounded-xl bg-zone p-4">

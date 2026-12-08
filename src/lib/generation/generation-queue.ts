@@ -60,6 +60,8 @@ export type QueueStatus = "not_ready" | "queued" | "generating" | "paused" | "do
 export interface QueueMember {
   projectId: string;
   isExpress: boolean;
+  /** Express (8 Dec 2026): when the client's express days run out. Among express orders, the soonest goes first. */
+  expressDueAt?: Date | null;
   approvedAt: Date | null;
   /** STANDARD when left out, so an older caller behaves exactly as before. */
   lane?: GenerationLane;
@@ -81,10 +83,18 @@ export interface QueueState {
   basis: { concurrent: number; avgMinutes: number; fromHistory: boolean; generatingNow: number };
 }
 
-/** Express first, then by approval time (never approved last), then by id so the order is stable. */
+/**
+ * Express first (the soonest express date first among them), then by approval
+ * time (never approved last), then by id so the order is stable.
+ */
 export function orderQueue<T extends QueueMember>(members: T[]): T[] {
   return [...members].sort((a, b) => {
     if (a.isExpress !== b.isExpress) return a.isExpress ? -1 : 1;
+    if (a.isExpress) {
+      const da = a.expressDueAt ? a.expressDueAt.getTime() : Number.MAX_SAFE_INTEGER;
+      const db = b.expressDueAt ? b.expressDueAt.getTime() : Number.MAX_SAFE_INTEGER;
+      if (da !== db) return da - db;
+    }
     const ta = a.approvedAt ? a.approvedAt.getTime() : Number.MAX_SAFE_INTEGER;
     const tb = b.approvedAt ? b.approvedAt.getTime() : Number.MAX_SAFE_INTEGER;
     if (ta !== tb) return ta - tb;

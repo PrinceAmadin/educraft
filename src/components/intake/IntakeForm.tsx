@@ -23,6 +23,8 @@ import { PAGE_REQUIREMENT_RANGE } from "@/lib/degree-level";
 import { TEMPLATE_STEPS, type IntakeTemplate } from "@/lib/intake-templates";
 import { ACADEMIC_LEVELS, PROJECT_TYPES, REFERENCING_STYLES, COMMON_SKILLS } from "@/lib/constants";
 import { computePrice } from "@/lib/pricing";
+import { expressQuote, parseSchedule } from "@/lib/express";
+import { ExpressPicker } from "@/components/intake/ExpressPicker";
 import { CouponField, type AppliedCoupon } from "@/components/intake/CouponField";
 import { baseOptionLabel } from "@/lib/service-groups";
 import { ChapterCalculator } from "@/components/services/ChapterCalculator";
@@ -46,6 +48,8 @@ export interface ServiceProp {
   basePrice: number;
   estimatedDays: number;
   expressDeliverySurcharge: number | null;
+  /** Express (8 Dec 2026): the CEO's per-day schedule; null/absent = no express. */
+  expressSchedule?: unknown;
   pricingModel: string;
   downpaymentPercentage: number;
 }
@@ -62,6 +66,8 @@ export interface ProBonoMode {
 }
 
 const ProBonoContext = React.createContext(false);
+/** The base the express fee is a percentage of (base + option + chapters/papers), for the day picker. */
+const ExpressBaseContext = React.createContext(0);
 /** An instalment plan link (?plan=), resolved on the server; the server prices it again on submit. */
 export interface IntakePlan {
   token: string;
@@ -130,7 +136,7 @@ const STEP_FIELDS: Record<IntakeTemplate, Record<string, (keyof IntakeSubmitInpu
   academic_fyp: {
     personal: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
     project: ["projectTitle", "intakeModeAnswer", "supervisorName", "hodName", "projectType", "chapterCount", "referencingStyle", "dataRequirements", "minimumPages"],
-    requirements: ["departmentOutline", "proposalNotes", "specialInstructions", "clientDeadline", "isExpressDelivery"],
+    requirements: ["departmentOutline", "proposalNotes", "specialInstructions", "clientDeadline", "isExpressDelivery", "expressDays"],
     prelims: ["dedicationType", "dedicationDetails", "acknowledgmentDetails"],
     review: ["agreeTerms"],
   },
@@ -143,7 +149,7 @@ const STEP_FIELDS: Record<IntakeTemplate, Record<string, (keyof IntakeSubmitInpu
   academic_seminar: {
     personal: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
     seminar: ["projectTitle", "supervisorName", "referencingStyle"],
-    requirements: ["departmentOutline", "specialInstructions", "clientDeadline", "isExpressDelivery"],
+    requirements: ["departmentOutline", "specialInstructions", "clientDeadline", "isExpressDelivery", "expressDays"],
     review: ["agreeTerms"],
   },
   academic_it: {
@@ -159,7 +165,7 @@ const STEP_FIELDS: Record<IntakeTemplate, Record<string, (keyof IntakeSubmitInpu
   },
   academic_publication: {
     personal: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "universityId", "department", "level", "referralCode"],
-    source: ["projectTitle", "attachments", "specialInstructions", "clientDeadline", "isExpressDelivery"],
+    source: ["projectTitle", "attachments", "specialInstructions", "clientDeadline", "isExpressDelivery", "expressDays"],
     review: ["agreeTerms"],
   },
   career_cv: {
@@ -174,7 +180,7 @@ const STEP_FIELDS: Record<IntakeTemplate, Record<string, (keyof IntakeSubmitInpu
     personal: ["fullName", "preferredName", "phone", "email", "password", "passwordConfirm", "universityId", "referralCode"],
     presentation: ["projectTitle", "purpose", "audience", "slideCount", "contentSource"],
     design: ["colorScheme", "designStyle"],
-    files: ["specialInstructions", "clientDeadline", "isExpressDelivery"],
+    files: ["specialInstructions", "clientDeadline", "isExpressDelivery", "expressDays"],
     review: ["agreeTerms"],
   },
   editing: {
@@ -272,6 +278,7 @@ export function IntakeForm({
       specialInstructions: "",
       clientDeadline: "",
       isExpressDelivery: false,
+      expressDays: null,
       dedicationType: "",
       dedicationDetails: "",
       acknowledgmentDetails: "",
@@ -310,7 +317,7 @@ export function IntakeForm({
   const stepId = steps[step].id;
   // A cart line ends on its last step, which hands the answers to the order.
   const isReview = stepId === "review" || (Boolean(cart) && step === steps.length - 1);
-  const isExpress = watch("isExpressDelivery");
+  const expressDays = watch("expressDays") ?? null;
   const variantId = watch("serviceVariantId");
   const chosenChapters = watch("chapters");
   const chosenPapers = watch("papers");
@@ -322,16 +329,22 @@ export function IntakeForm({
   // only feeds the figures on screen, and the order is priced again on submit.
   const [coupon, setCoupon] = React.useState<AppliedCoupon | null>(null);
 
+  const expressBase = intakeBasePrice({
+    serviceCode: service.serviceCode,
+    basePrice: service.basePrice,
+    variantAddon,
+    chapters: chosenChapters,
+    papers: chosenPapers,
+  });
+  // Express: the fee for the exact day picked (shown only; the server prices it again).
+  const expressPick =
+    expressDays != null && !proBono
+      ? expressQuote({ schedule: parseSchedule(service.expressSchedule), standardDays: service.estimatedDays, base: expressBase, days: expressDays })
+      : null;
   const standardPrice = computePrice({
-    basePrice: intakeBasePrice({
-      serviceCode: service.serviceCode,
-      basePrice: service.basePrice,
-      variantAddon,
-      chapters: chosenChapters,
-      papers: chosenPapers,
-    }),
-    expressSurcharge: service.expressDeliverySurcharge ?? 0,
-    isExpressDelivery: Boolean(isExpress),
+    basePrice: expressBase,
+    expressSurcharge: expressPick?.ok ? expressPick.surcharge : 0,
+    isExpressDelivery: Boolean(expressPick?.ok),
     downpaymentPercentage: service.downpaymentPercentage,
     discountAmount: coupon?.discountAmount ?? 0,
   });
@@ -534,6 +547,7 @@ export function IntakeForm({
     <AccountStateContext.Provider value={accountCtx}>
     <TopicOptionsContext.Provider value={topicUpgradeOptions}>
     <ProBonoContext.Provider value={Boolean(proBono)}>
+    <ExpressBaseContext.Provider value={expressBase}>
     <PlanContext.Provider value={proBono ? null : plan}>
     <UploadBusyContext.Provider value={setUploading}>
     <FormProvider {...form}>
@@ -601,6 +615,7 @@ export function IntakeForm({
     </FormProvider>
     </UploadBusyContext.Provider>
     </PlanContext.Provider>
+    </ExpressBaseContext.Provider>
     </ProBonoContext.Provider>
     </TopicOptionsContext.Provider>
     </AccountStateContext.Provider>
@@ -941,21 +956,22 @@ function DeadlineField() {
 }
 
 function ExpressField({ service }: { service: ServiceProp }) {
-  const { register } = useFormContext<IntakeSubmitInput>();
+  const { watch, setValue } = useFormContext<IntakeSubmitInput>();
   const proBono = React.useContext(ProBonoContext);
+  const base = React.useContext(ExpressBaseContext);
+  const days = watch("expressDays") ?? null;
   if (proBono) return null;
   return (
-    <label className="flex items-start gap-3 rounded-xl bg-zone p-3.5">
-      <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" {...register("isExpressDelivery")} />
-      <span className="text-sm">
-        <span className="font-medium text-foreground">Express delivery</span>
-        <span className="block text-xs text-muted-foreground">
-          {service.expressDeliverySurcharge
-            ? `Adds ${formatNaira(service.expressDeliverySurcharge)} for a faster turnaround`
-            : "Faster turnaround where possible"}
-        </span>
-      </span>
-    </label>
+    <ExpressPicker
+      schedule={service.expressSchedule}
+      standardDays={service.estimatedDays}
+      base={base}
+      value={days}
+      onChange={(next) => {
+        setValue("expressDays", next, { shouldDirty: true });
+        setValue("isExpressDelivery", next != null, { shouldDirty: true });
+      }}
+    />
   );
 }
 
@@ -1665,7 +1681,10 @@ function ReviewStep({
         ) : null}
         {v.clientDeadline ? <Row label="Needed by" value={v.clientDeadline} /> : null}
         {!proBono && template !== "editing" && template !== "career_cv" && template !== "academic_topic" ? (
-          <Row label="Express delivery" value={v.isExpressDelivery ? "Yes" : "No"} />
+          <Row
+            label="Delivery"
+            value={v.expressDays != null && price.expressSurcharge > 0 ? `Express, ${v.expressDays} days (+${formatNaira(price.expressSurcharge)})` : "Standard"}
+          />
         ) : null}
         {v.referralCode ? <Row label="Referral code" value={v.referralCode} /> : null}
       </dl>

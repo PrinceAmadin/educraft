@@ -393,6 +393,9 @@ model Service {
   pricingRule              Json?
   /// FINAL_YEAR | GENERAL = the express fee follows that group's shared fee; null = its own fee
   expressGroup             String?
+  /// Express delivery (8 Dec 2026): {minDays, percents: {"<day>": percent of base}} for EVERY day
+  /// from minDays to estimatedDays - 1. Null = no express. Set by the CEO only. Rules: src/lib/express.ts
+  expressSchedule          Json?
   /// The cart (8 Dec 2026): a client may order more than one of this service;
   /// each copy is its own project. PUB ignores this (its papers live in one project).
   allowsQuantity           Boolean         @default(false)
@@ -498,8 +501,23 @@ model Project {
   serviceVariantId String?
 
   // ── Status ──
-  status            ProjectStatus @default(NEW)
-  isExpressDelivery Boolean       @default(false)
+  status             ProjectStatus @default(NEW)
+  isExpressDelivery  Boolean       @default(false)
+  /// Express delivery (8 Dec 2026), frozen when priced: the days the client picked,
+  /// that day's percent of the base, and the fee it came to (already inside `price`).
+  /// Commissions are computed on price - expressSurcharge; the fee is split on its own.
+  expressDays        Int?
+  expressPercent     Float?
+  expressSurcharge   Float?
+  /// The worker's share of the fee (cashflow express.workerSharePercent at pricing),
+  /// earned only when the work is first submitted by expressDueAt.
+  expressWorkerShare Float?
+  /// Set when the downpayment is confirmed: that moment + expressDays; moves with paused days.
+  expressDueAt       DateTime?
+  /// Decided the first time the work is handed in: true = on time (bonus earned), false = late.
+  expressOnTime      Boolean?
+  /// When the client was given the express fee back for a missed date.
+  expressRefundedAt  DateTime?
 
   /// Pro bono job (marketing / visibility / admin's call). Price is 0, both
   /// payment legs are pre-cleared and payouts pre-marked paid, and it is left

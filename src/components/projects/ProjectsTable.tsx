@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/table";
 import { StatusBadge } from "@/components/projects/StatusBadge";
 import { PausedChip } from "@/components/projects/PausedChip";
+import { ExpressChip } from "@/components/projects/ExpressChip";
 import {
   PAYMENT_BADGE,
   ROW_ACCENT_DOT,
@@ -130,6 +131,7 @@ export function ProjectsTable({ rows }: { rows: ProjectListRowWithAge[] }) {
                     {row.projectId}
                     {row.atRisk ? <LuFlag className="size-3.5 text-danger" aria-label="At risk" /> : null}
                     <TestMark flagged={Boolean(row.testFlaggedAt)} />
+                    <ExpressChip isExpress={row.isExpressDelivery} days={row.expressDays} dueAt={row.expressDueAt} onTime={row.expressOnTime} />
                   </span>
                   <StatusBadge status={row.status} short />
                 </div>
@@ -210,6 +212,7 @@ export function ProjectsTable({ rows }: { rows: ProjectListRowWithAge[] }) {
                         </Link>
                         {row.atRisk ? <LuFlag className="size-3.5 text-danger" aria-label="At risk" /> : null}
                         <TestMark flagged={Boolean(row.testFlaggedAt)} />
+                        <ExpressChip isExpress={row.isExpressDelivery} days={row.expressDays} dueAt={row.expressDueAt} onTime={row.expressOnTime} />
                       </span>
                       {row.projectTitle ? <div className="mt-0.5 max-w-[22ch] truncate pl-3.5 text-xs text-muted-foreground">{row.projectTitle}</div> : null}
                     </TableCell>

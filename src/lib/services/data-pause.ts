@@ -725,7 +725,7 @@ async function stopProjectClock(projectDbId: string, at: Date): Promise<void> {
 async function releaseClock(tx: Tx, projectDbId: string, clockPausedAt: Date | null, now: Date): Promise<number> {
   if (!clockPausedAt) return 0;
   const days = pausedDaysBetween(clockPausedAt, now);
-  const project = await tx.project.findUniqueOrThrow({ where: { id: projectDbId }, select: { internalDeadline: true, expectedDeliveryAt: true } });
+  const project = await tx.project.findUniqueOrThrow({ where: { id: projectDbId }, select: { internalDeadline: true, expectedDeliveryAt: true, expressDueAt: true } });
   // `Project.deadlinePausedAt` is the one field every screen reads to know the
   // clock is stopped, whichever pause stopped it — so clear it here too.
   await tx.project.update({ where: { id: projectDbId }, data: { deadlinePausedAt: null, ...shiftedDeadlines(project, days) } });

@@ -13,6 +13,7 @@ import { CHAPTER_SHARES, intakeBasePrice, normalizeChapters } from "@/lib/chapte
 import { isPublicationService, normalizePaperCount } from "@/lib/publication-pricing";
 import { reconcileClientLegs, reconcileSnapshots } from "@/lib/finance/reprice-rules";
 import { formatNaira } from "@/lib/utils";
+import { roundTo100 } from "@/lib/express";
 import type { RepriceServiceOption } from "@/lib/services/finance/reprice";
 
 export interface RepriceCurrent {
@@ -23,6 +24,8 @@ export interface RepriceCurrent {
   papers: number | null;
   price: number;
   isExpressDelivery: boolean;
+  /** Express under the day schedule (8 Dec 2026): the percent the order was sold at. Null = none or an old flat fee. */
+  expressPercent: number | null;
   downpaymentVerified: boolean;
   balanceVerified: boolean;
   moneyIn: number;
@@ -85,9 +88,16 @@ export function RepriceDialog({
 
   const papers = isPublicationService(svc.serviceCode) ? normalizePaperCount(current.papers) : undefined;
   const base = intakeBasePrice({ serviceCode: svc.serviceCode, basePrice: svc.basePrice, variantAddon, chapters: chapterList, papers });
+  // Same rule as the server: a day-schedule order keeps its frozen percent; an old one its flat fee.
+  const expressSurcharge =
+    current.expressPercent != null
+      ? roundTo100((base * current.expressPercent) / 100)
+      : current.isExpressDelivery
+        ? (svc.expressDeliverySurcharge ?? 0)
+        : 0;
   const breakdown = computePrice({
     basePrice: base,
-    expressSurcharge: svc.expressDeliverySurcharge ?? 0,
+    expressSurcharge,
     isExpressDelivery: current.isExpressDelivery,
     downpaymentPercentage: svc.downpaymentPercentage,
     override,
@@ -103,7 +113,7 @@ export function RepriceDialog({
     currentDownpaymentAmount: current.downpaymentAmount,
   });
   const snaps = reconcileSnapshots({
-    newPrice,
+    newPrice: current.expressPercent != null ? breakdown.commissionBase : newPrice,
     workerPayoutRate: current.workerPayoutRate,
     workerPayoutPaid: current.workerPayoutPaid,
     currentWorkerPayout: current.currentWorkerPayout,

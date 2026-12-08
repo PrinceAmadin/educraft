@@ -1,5 +1,7 @@
 import { Prisma, type ProjectStatus } from "@prisma/client";
 import { db } from "@/lib/db";
+import { startExpressClock } from "@/lib/services/express";
+import { expressPriceFields } from "@/lib/express";
 import { recordConversion } from "@/lib/services/ambassador-platform/referrals";
 import { reconcileProjectPayouts } from "@/lib/services/finance/payouts-engine";
 import { deliverIfFinalReleased, nextId } from "@/lib/services/projects";
@@ -203,7 +205,8 @@ export async function initializeIntakePayment(
       serviceName: true,
       basePrice: true,
       intakeFormTemplate: true,
-      expressDeliverySurcharge: true,
+      estimatedDays: true,
+      expressSchedule: true,
       downpaymentPercentage: true,
       variants: { where: { isActive: true }, select: { id: true, priceAddon: true } },
     },
@@ -226,10 +229,12 @@ export async function initializeIntakePayment(
   if (isChapterService(input.serviceCode) && chapters.length === 0) {
     throw new PaystackPaymentError("Choose at least one chapter");
   }
+  const basePrice = intakeBasePrice({ serviceCode: input.serviceCode, basePrice: service.basePrice, variantAddon, chapters, papers: input.papers });
+  const express = expressPriceFields(service, basePrice, input, (m) => new PaystackPaymentError(m));
   const priceInputs = {
-    basePrice: intakeBasePrice({ serviceCode: input.serviceCode, basePrice: service.basePrice, variantAddon, chapters, papers: input.papers }),
-    expressSurcharge: service.expressDeliverySurcharge ?? 0,
-    isExpressDelivery: input.isExpressDelivery,
+    basePrice,
+    expressSurcharge: express.expressSurcharge,
+    isExpressDelivery: express.isExpressDelivery,
     downpaymentPercentage: service.downpaymentPercentage,
   };
   const price = computePrice(priceInputs);
@@ -537,6 +542,7 @@ async function creditProjectPayment(
         if (moved.count === 1) advance = wantAdvance;
       }
       if (!advance) await tx.project.updateMany({ where: { id: project.id }, data: legData });
+      if (leg === "downpayment") await startExpressClock(tx, project.id, new Date());
 
       if (advance) {
         await tx.projectStatusLog.create({
@@ -808,6 +814,8 @@ export async function settleIntakeProject(
         }
         return null;
       }
+      // Express: the days the client paid for start at the payment, not the order.
+      await startExpressClock(tx, project.id, new Date());
       const payment = await tx.payment.create({
         data: {
           paymentId,

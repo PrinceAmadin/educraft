@@ -115,6 +115,7 @@ export default async function IntakeServicePage({
             basePrice: service.basePrice,
             estimatedDays: service.estimatedDays,
             expressDeliverySurcharge: service.expressDeliverySurcharge,
+            expressSchedule: service.expressSchedule,
             pricingModel: service.pricingModel,
             downpaymentPercentage: service.downpaymentPercentage,
             variants: service.variants,

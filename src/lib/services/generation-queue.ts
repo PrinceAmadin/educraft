@@ -37,11 +37,12 @@ const ACTIVE_RUN: GenerationStatus[] = ["PENDING", "OUTLINING", "WRITING"];
 export async function loadQueueMembers(): Promise<QueueMember[]> {
   const rows = await db.orchestratorRun.findMany({
     where: { status: "QUEUED", project: { status: { in: QUEUE_PROJECT_STATUSES } } },
-    select: { projectId: true, project: { select: { isExpressDelivery: true, degreeLevel: true, minimumPages: true, researchMode: { select: { cooApprovedAt: true } } } } },
+    select: { projectId: true, project: { select: { isExpressDelivery: true, expressDueAt: true, degreeLevel: true, minimumPages: true, researchMode: { select: { cooApprovedAt: true } } } } },
   });
   return rows.map((r) => ({
     projectId: r.projectId,
     isExpress: r.project.isExpressDelivery,
+    expressDueAt: r.project.expressDueAt,
     approvedAt: r.project.researchMode?.cooApprovedAt ?? null,
     lane: laneFor(r.project),
   }));

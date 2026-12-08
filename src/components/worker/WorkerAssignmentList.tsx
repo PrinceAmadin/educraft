@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { LuArrowRight } from "react-icons/lu";
+import { LuArrowRight, LuZap } from "react-icons/lu";
 import { StatusBadge } from "@/components/projects/StatusBadge";
-import { cn, deadlineInfo, formatDate } from "@/lib/utils";
+import { cn, deadlineInfo, formatDate, formatDateTime, formatNaira } from "@/lib/utils";
 import type { WorkerAssignmentRow } from "@/lib/services/worker-portal";
 
 const DEADLINE_TEXT = {
@@ -46,6 +46,18 @@ export function WorkerAssignmentList({ rows }: { rows: WorkerAssignmentRow[] }) 
               <p className="mt-0.5 text-[13px] text-muted-foreground">
                 {row.serviceName} · {row.clientName}
               </p>
+              {row.express ? (
+                <p className={cn("mt-2 flex items-center gap-1.5 text-[13px]", row.express.state === "missed" ? "text-muted-foreground" : "text-foreground")}>
+                  <LuZap className="size-3.5 shrink-0 text-gold" aria-hidden />
+                  {row.express.state === "earned"
+                    ? `Express bonus of ${formatNaira(row.express.bonus)} earned`
+                    : row.express.state === "missed"
+                      ? `Express date missed: no ${formatNaira(row.express.bonus)} bonus`
+                      : row.express.dueAt
+                        ? `Express: hand it in by ${formatDateTime(row.express.dueAt)} to earn ${formatNaira(row.express.bonus)}`
+                        : `Express: ${formatNaira(row.express.bonus)} bonus once the client pays and you hand it in on time`}
+                </p>
+              ) : null}
               <div className="mt-4 flex items-center justify-between">
                 <span className={cn("text-xs", row.finished ? (row.late ? "text-gold" : "text-success") : row.paused ? "text-info" : DEADLINE_TEXT[info.urgency])}>
                   {row.finished

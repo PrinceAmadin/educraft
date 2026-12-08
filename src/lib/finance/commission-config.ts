@@ -178,6 +178,46 @@ export interface ProjectLegs {
    * project's full price pays the normal split once.
    */
   topicDeposit?: boolean;
+  /**
+   * Express (8 Dec 2026): the express fee inside `price`. Every leg above is a
+   * share of price - expressSurcharge; the fee itself pays the worker their
+   * frozen `expressWorkerShare` when the date was kept (`expressOnTime` true or
+   * still undecided) and EduCraft the rest, into the Operations Reserve.
+   * Null on every project priced before express had its own split.
+   */
+  expressSurcharge?: number | null;
+  expressWorkerShare?: number | null;
+  /** null = not decided yet (the share is held for the worker); false = late, EduCraft keeps it. */
+  expressOnTime?: boolean | null;
+  /** The client was given the express fee back for a missed date: it is no longer part of what they pay. */
+  expressRefundedAt?: Date | null;
+}
+
+function expressRefunded(p: ProjectLegs): boolean {
+  return p.expressRefundedAt != null && (p.expressSurcharge ?? 0) > 0;
+}
+
+/** What every commission leg is a share of: the list price less the express fee. */
+export function commissionBaseOf(p: ProjectLegs): number {
+  return Math.max(0, Math.round(p.price) - Math.round(p.expressSurcharge ?? 0));
+}
+
+/**
+ * The worker's express bonus still owed or earned: the frozen share unless the
+ * express date was missed. Undecided counts as owed, so the money is never
+ * spent from a bucket before the worker has had the chance to earn it.
+ */
+export function expressWorkerLeg(p: ProjectLegs): number {
+  if (p.isProBono || p.topicDeposit || !(p.expressSurcharge && p.expressSurcharge > 0)) return 0;
+  if (p.expressOnTime === false) return 0;
+  return Math.max(0, Math.min(Math.round(p.expressSurcharge), Math.round(p.expressWorkerShare ?? 0)));
+}
+
+/** EduCraft's part of the express fee (all of it when the date was missed). */
+export function expressEduCraftPart(p: ProjectLegs): number {
+  if (p.isProBono || p.topicDeposit || !(p.expressSurcharge && p.expressSurcharge > 0)) return 0;
+  if (expressRefunded(p)) return 0;
+  return Math.round(p.expressSurcharge) - expressWorkerLeg(p);
 }
 
 /** A deposit owes nothing to anyone: every person leg is 0 and EduCraft keeps it all. */
@@ -189,7 +229,7 @@ export function workerLeg(p: ProjectLegs, s: CashflowStructure): number {
   if (p.isProBono || isDeposit(p)) return 0;
   if (p.workerPayout != null) return p.workerPayout;
   const rate = p.workerPayoutRate != null ? p.workerPayoutRate / 100 : recipientsPercent(s, "workers") / 100;
-  return nairaPercent(p.price, rate);
+  return nairaPercent(commissionBaseOf(p), rate);
 }
 
 export interface PersonLeg {
@@ -217,7 +257,7 @@ export function personLegs(p: ProjectLegs, s: CashflowStructure): PersonLeg[] {
     if (row.recipients !== "role" && row.recipients !== "user") continue;
     if (row.condition === "ambassador_driven" && !p.ambassadorId) continue;
     if (row.recipients === "user" && !row.assignedUserId) continue;
-    const amount = nairaPercent(p.price, row.percentage / 100);
+    const amount = nairaPercent(commissionBaseOf(p), row.percentage / 100);
     if (amount <= 0) continue;
     out.push({
       key: row.key,
@@ -243,7 +283,8 @@ export function executiveLegs(p: ProjectLegs, s: CashflowStructure): { hog: numb
 
 /** What the client is billed: the list price less any coupon discount. */
 export function payableOf(p: ProjectLegs): number {
-  return Math.max(0, Math.round(p.price) - Math.round(p.discountAmount ?? 0));
+  const refundedExpress = expressRefunded(p) ? Math.round(p.expressSurcharge ?? 0) : 0;
+  return Math.max(0, Math.round(p.price) - Math.round(p.discountAmount ?? 0) - refundedExpress);
 }
 
 /**
@@ -255,7 +296,8 @@ export function retainedForProject(p: ProjectLegs, s: CashflowStructure): number
   if (p.isProBono || p.price <= 0) return 0;
   if (isDeposit(p)) return payableOf(p);
   const people = personLegs(p, s).reduce((sum, l) => sum + l.amount, 0);
-  const retained = payableOf(p) - workerLeg(p, s) - (p.ambassadorCommission ?? 0) - (p.parentCommission ?? 0) - people;
+  const retained =
+    payableOf(p) - workerLeg(p, s) - expressWorkerLeg(p) - (p.ambassadorCommission ?? 0) - (p.parentCommission ?? 0) - people;
   return Math.max(0, Math.round(retained));
 }
 
@@ -275,7 +317,7 @@ export function retainedRateFor(p: ProjectLegs, s: CashflowStructure): number {
 export function shortfallForProject(p: ProjectLegs, s: CashflowStructure): number {
   if (p.isProBono || isDeposit(p) || p.price <= 0) return 0;
   const people = personLegs(p, s).reduce((sum, l) => sum + l.amount, 0);
-  const owed = workerLeg(p, s) + (p.ambassadorCommission ?? 0) + (p.parentCommission ?? 0) + people;
+  const owed = workerLeg(p, s) + expressWorkerLeg(p) + (p.ambassadorCommission ?? 0) + (p.parentCommission ?? 0) + people;
   return Math.max(0, Math.round(owed - payableOf(p)));
 }
 
@@ -303,7 +345,16 @@ export function expectedBucketAllocation(p: ProjectLegs, netInflow: number, s: C
   if (isDeposit(p)) {
     return { operationsReserve: expectedAllocation(p, netInflow, s), growthFund: 0, reinvestmentFund: 0, founderDistribution: 0 };
   }
-  return bucketSplit(expectedAllocation(p, netInflow, s), s);
+  const total = expectedAllocation(p, netInflow, s);
+  // Express (8 Dec 2026): EduCraft's part of the express fee is held in the
+  // Operations Reserve, in proportion to the money in, like the rest; only the
+  // remainder follows the bucket percentages.
+  const expressPart = expressEduCraftPart(p);
+  if (expressPart <= 0) return bucketSplit(total, s);
+  const retained = retainedForProject(p, s);
+  const expressHeld = retained > 0 ? Math.min(total, Math.round((total * Math.min(expressPart, retained)) / retained)) : 0;
+  const rest = bucketSplit(total - expressHeld, s);
+  return { ...rest, operationsReserve: rest.operationsReserve + expressHeld };
 }
 
 // ── Founder draws ────────────────────────────────────────────────────────

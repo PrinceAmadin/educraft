@@ -229,6 +229,11 @@ export const intakeSubmitSchema = z
       .optional()
       .or(z.literal("")),
     isExpressDelivery: z.boolean().default(false),
+    /** Express (8 Dec 2026): the days the client picked. Null/absent = standard delivery. Priced by the server only. */
+    expressDays: z.preprocess(
+      (v) => (v === "" || v === undefined ? null : v),
+      z.coerce.number().int().min(1).max(365).nullable(),
+    ).optional(),
 
     // Preliminary pages (FYP)
     dedicationType: z.enum(["God", "Family", "Both", "Custom", ""]).optional(),

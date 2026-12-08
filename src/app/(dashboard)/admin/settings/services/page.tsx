@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { LuZap } from "react-icons/lu";
 import { auth } from "@/lib/auth";
 import { SettingsTabs } from "@/components/settings/SettingsTabs";
 import { ServiceCatalogManager } from "@/components/settings/ServiceCatalogManager";
@@ -33,6 +35,15 @@ export default async function ServiceSettingsPage() {
               referencing the service they were priced against.
             </p>
           </div>
+          {canManage ? (
+            <Link
+              href="/admin/settings/services/express"
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-zone px-4 text-sm font-medium text-foreground hover:bg-muted"
+            >
+              <LuZap className="size-4 text-gold" aria-hidden />
+              Express charges
+            </Link>
+          ) : null}
         </div>
         {!canManage ? (
           <p className="mt-3 text-xs text-muted-foreground">

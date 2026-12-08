@@ -64,4 +64,6 @@ export const DEFAULT_CASHFLOW: CashflowStructure = {
     { minRevenueNgn: 10_000_000, maxRevenueNgn: null, drawPerFounderNgn: 500_000 },
   ],
   triggers: { downpaymentPercent: 45, bufferPercent: 10 },
+  // Founder, 8 Dec 2026: the worker who does the rush keeps 70% of the express fee.
+  express: { workerSharePercent: 70 },
 };

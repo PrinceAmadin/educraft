@@ -11,6 +11,7 @@
  */
 
 import { db } from "@/lib/db";
+import { startExpressClock } from "@/lib/services/express";
 import { TRUST_TEXT, trustRefusals } from "@/lib/trust";
 import { notifyOperations } from "@/lib/services/notifications";
 import type { Actor } from "@/lib/services/operations/actor";
@@ -40,6 +41,7 @@ export async function startOnTrust(idOrCode: string, reason: string, actor: Acto
       data: { status: "DOWNPAYMENT_VERIFIED", startedOnTrustAt: now, startedOnTrustById: actor.userId, trustReason: text },
     });
     if (moved.count !== 1) throw new TrustError("This order has just changed. Refresh and try again.");
+    await startExpressClock(tx, project.id, now);
     await tx.projectStatusLog.create({
       data: { projectId: project.id, fromStatus: "NEW", toStatus: "DOWNPAYMENT_VERIFIED", changedById: actor.userId, notes: TRUST_TEXT.note(actor.name, text) },
     });

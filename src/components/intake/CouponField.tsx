@@ -51,6 +51,7 @@ export function CouponField({
           chapters: v.chapters ?? undefined,
           papers: v.papers ?? undefined,
           isExpressDelivery: Boolean(v.isExpressDelivery),
+          expressDays: v.expressDays ?? null,
           referralCode: v.referralCode || null,
           email: v.email || null,
         }),

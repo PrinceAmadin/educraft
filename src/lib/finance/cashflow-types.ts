@@ -105,6 +105,17 @@ export interface TriggerConfig {
   bufferPercent: number;
 }
 
+/**
+ * The express fee (8 Dec 2026): split on its own, outside the Level 1 rows.
+ * The worker on the job gets `workerSharePercent` of it (earned only when the
+ * work is handed in by the express date); EduCraft keeps the rest in the
+ * Operations Reserve. A structure published before this field existed reads
+ * as 0: its projects had no separate express fee.
+ */
+export interface ExpressConfig {
+  workerSharePercent: number;
+}
+
 export interface CashflowStructure {
   schemaVersion: 1;
   level1: Level1Row[];
@@ -114,6 +125,8 @@ export interface CashflowStructure {
   bonuses: BonusRule[];
   founderDrawTiers: DrawTier[];
   triggers: TriggerConfig;
+  /** Optional: absent on versions published before 8 Dec 2026. */
+  express?: ExpressConfig;
 }
 
 /** The Level-1 keys the engine looks up by name. */
@@ -169,4 +182,9 @@ export function bucketRow(s: CashflowStructure, key: BucketType): BucketRow | un
 
 export function potsOf(s: CashflowStructure, parentKey: BucketType): PotRow[] {
   return s.level3.filter((p) => p.parentKey === parentKey);
+}
+
+/** The worker's share of an express fee under a structure (0 when the version predates express). */
+export function expressWorkerSharePercent(s: CashflowStructure): number {
+  return s.express?.workerSharePercent ?? 0;
 }

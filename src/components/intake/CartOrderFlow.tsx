@@ -8,6 +8,7 @@ import { CART_SHARED_FIELDS, IntakeForm, type ServiceProp } from "@/components/i
 import { unitLabel, type CartUnit } from "@/lib/cart";
 import { intakeBasePrice, normalizeChapters } from "@/lib/chapter-pricing";
 import { computePrice } from "@/lib/pricing";
+import { expressQuote, parseSchedule } from "@/lib/express";
 import type { IntakeTemplate } from "@/lib/intake-templates";
 import type { IntakeSubmitInput } from "@/lib/validations/intake";
 import { formatNaira } from "@/lib/utils";
@@ -67,16 +68,22 @@ export function CartOrderFlow({
     const s = services[u.serviceCode];
     const a = answers[i];
     const addon = s.variants?.find((v) => v.id === (a?.serviceVariantId ?? u.variantId))?.priceAddon ?? 0;
+    const basePrice = intakeBasePrice({
+      serviceCode: u.serviceCode,
+      basePrice: s.basePrice,
+      variantAddon: addon,
+      chapters: normalizeChapters(a?.chapters ?? u.chapters),
+      papers: a?.papers ?? u.papers,
+    });
+    // Express: the fee for the day this line's client picked (the server prices it again).
+    const q =
+      a?.expressDays != null
+        ? expressQuote({ schedule: parseSchedule(s.expressSchedule), standardDays: s.estimatedDays, base: basePrice, days: a.expressDays })
+        : null;
     return computePrice({
-      basePrice: intakeBasePrice({
-        serviceCode: u.serviceCode,
-        basePrice: s.basePrice,
-        variantAddon: addon,
-        chapters: normalizeChapters(a?.chapters ?? u.chapters),
-        papers: a?.papers ?? u.papers,
-      }),
-      expressSurcharge: s.expressDeliverySurcharge ?? 0,
-      isExpressDelivery: Boolean(a?.isExpressDelivery),
+      basePrice,
+      expressSurcharge: q?.ok ? q.surcharge : 0,
+      isExpressDelivery: Boolean(q?.ok),
       downpaymentPercentage: s.downpaymentPercentage,
       discountAmount: coupon?.lineIndex === i ? coupon.discountAmount : 0,
     });
@@ -100,6 +107,7 @@ export function CartOrderFlow({
             chapters: answers[i]?.chapters ?? u.chapters,
             papers: answers[i]?.papers ?? u.papers,
             isExpressDelivery: Boolean(answers[i]?.isExpressDelivery),
+            expressDays: answers[i]?.expressDays ?? null,
             startsNow: u.afterIndex == null,
           })),
           referralCode: first?.referralCode || null,
@@ -220,7 +228,11 @@ export function CartOrderFlow({
               <div className="min-w-0">
                 <p className="text-[15px] font-medium text-foreground">{unitLabel(u)}</p>
                 {a?.projectTitle ? <p className="truncate text-[13px] text-muted-foreground">{a.projectTitle}</p> : null}
-                {a?.isExpressDelivery ? <p className="text-[13px] text-muted-foreground">Express delivery</p> : null}
+                {a?.expressDays != null && prices[i].expressSurcharge > 0 ? (
+                  <p className="text-[13px] text-muted-foreground">
+                    Express, {a.expressDays} days (+{formatNaira(prices[i].expressSurcharge)})
+                  </p>
+                ) : null}
                 {coupon?.lineIndex === i && coupon.discountAmount > 0 ? (
                   <p className="text-[13px] text-success">
                     Code {coupon.code}: {formatNaira(coupon.discountAmount)} off

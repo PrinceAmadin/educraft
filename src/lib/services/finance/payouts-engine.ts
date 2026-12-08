@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { personLegs, workerLeg, workersPercent, type ProjectLegs } from "@/lib/finance/commission-config";
+import { expressWorkerLeg, personLegs, workerLeg, workersPercent, type ProjectLegs } from "@/lib/finance/commission-config";
 import { TIER_LABELS, isActiveRow, type CashflowStructure, type PersonTrigger } from "@/lib/finance/cashflow-types";
 import {
   CREATE_STATUS,
@@ -43,7 +43,7 @@ export class PayoutError extends Error {}
  * The built-in legs, plus BONUS (an ambassador quarterly bonus, keyed by
  * `bonusKey`) and the upper-cased key of any person row the founder added.
  */
-export type PayoutLeg = "WORKER" | "AMBASSADOR" | "PARENT" | "HOG" | "COO" | "BONUS" | (string & {});
+export type PayoutLeg = "WORKER" | "EXPRESS" | "AMBASSADOR" | "PARENT" | "HOG" | "COO" | "BONUS" | (string & {});
 /** USER: a person row that pays one named login (recipientId is the User id). */
 export type RecipientType = "WORKER" | "AMBASSADOR" | "EXECUTIVE" | "USER";
 export type ExecRecipient = "HOG" | "COO";
@@ -61,6 +61,10 @@ const PROJECT_SELECT = {
   balanceDate: true,
   workerPayout: true,
   workerPayoutRate: true,
+  expressSurcharge: true,
+  expressWorkerShare: true,
+  expressOnTime: true,
+  expressDueAt: true,
   ambassadorCommission: true,
   ambassadorCommRate: true,
   parentCommission: true,
@@ -169,6 +173,24 @@ export function legsFor(p: ProjectForLegs, execs: ExecNames, s: CashflowStructur
         trigger: triggerOfRecipients(s, "workers"),
         ruleKey: "workers",
         ratePercent: rate,
+      });
+    }
+    // Express (8 Dec 2026): the worker's share of the express fee, its own line,
+    // produced only once the work was handed in by the express date. A late job
+    // never produces it, so reconcile cancels any row it had.
+    const bonus = p.expressOnTime === true ? expressWorkerLeg(legs) : 0;
+    if (bonus > 0) {
+      const fee = Math.round(p.expressSurcharge ?? 0);
+      out.push({
+        leg: "EXPRESS",
+        recipientType: "WORKER",
+        recipientId: p.worker.id,
+        recipientName: p.worker.fullName,
+        amount: bonus,
+        basis: `Express bonus: ${fee > 0 ? Math.round((bonus / fee) * 1000) / 10 : 0}% of the ${formatNaira(fee)} express fee, delivered on time`,
+        trigger: triggerOfRecipients(s, "workers"),
+        ruleKey: "workers_express",
+        ratePercent: fee > 0 ? Math.round((bonus / fee) * 10000) / 100 : 0,
       });
     }
   }
@@ -1040,7 +1062,7 @@ export async function addPerformanceBonus(input: { month: string; recipientId: E
 /** Owed and paid by leg for a month — the finance figures other pages read (never Payment OUTFLOW sums). */
 export async function payoutTotalsForMonth(month: string): Promise<{ owed: number; paid: number; unpaid: number; byLeg: Record<string, number> }> {
   const rows = await db.payoutRecord.groupBy({ by: ["leg", "status"], where: { month, status: { notIn: [...NOT_OWED] } }, _sum: { amount: true } });
-  const byLeg: Record<string, number> = { WORKER: 0, AMBASSADOR: 0, PARENT: 0, HOG: 0, COO: 0, BONUS: 0 };
+  const byLeg: Record<string, number> = { WORKER: 0, EXPRESS: 0, AMBASSADOR: 0, PARENT: 0, HOG: 0, COO: 0, BONUS: 0 };
   let owed = 0;
   let paid = 0;
   for (const r of rows) {

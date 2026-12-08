@@ -10,6 +10,7 @@ import { TiersSection } from "./TiersSection";
 import { BonusesSection } from "./BonusesSection";
 import { DrawTiersSection } from "./DrawTiersSection";
 import { TriggersSection } from "./TriggersSection";
+import { ExpressSection } from "./ExpressSection";
 import { PublishDialog } from "./PublishDialog";
 import { VersionHistory } from "./VersionHistory";
 import { canonicalHash, diffStructures, hasErrors, tiersChanged, validateStructure } from "@/lib/finance/cashflow-rules";
@@ -102,6 +103,7 @@ export function CashflowEditor({
       <BonusesSection structure={structure} onChange={setStructure} readOnly={readOnly} violations={byLevel("bonuses")} />
       <DrawTiersSection structure={structure} onChange={setStructure} readOnly={readOnly} violations={byLevel("draws")} />
       <TriggersSection structure={structure} onChange={setStructure} readOnly={readOnly} violations={byLevel("triggers")} minServiceDownpayment={minServiceDownpayment} />
+      <ExpressSection structure={structure} onChange={setStructure} readOnly={readOnly} violations={byLevel("express")} />
 
       {!readOnly ? (
         <div className={cn("sticky bottom-0 z-10 -mx-4 border-t border-border/70 bg-background/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-2xl sm:border sm:px-5")}>

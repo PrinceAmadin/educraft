@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { executiveLegs, workerLeg } from "@/lib/finance/commission-config";
+import { executiveLegs, expressWorkerLeg, workerLeg } from "@/lib/finance/commission-config";
 import { NOT_OWED, isPaid } from "@/lib/finance/payout-status";
 import { cashflowForProject } from "@/lib/services/cashflow";
 import { AI_COST_PER_PROJECT } from "@/lib/command-center/rag";
@@ -95,6 +95,9 @@ async function cashBasisLegs(start: Date, end: Date): Promise<CashLegs> {
             price: true,
             workerPayout: true,
             workerPayoutRate: true,
+            expressSurcharge: true,
+            expressWorkerShare: true,
+            expressOnTime: true,
             ambassadorCommission: true,
             parentCommission: true,
             ambassadorId: true,
@@ -115,7 +118,8 @@ async function cashBasisLegs(start: Date, end: Date): Promise<CashLegs> {
     // Each project's legs under its own cashflow version (cached per version, so this is one read per version).
     const s = await cashflowForProject(p);
     const exec = executiveLegs(p, s);
-    worker += workerLeg(p, s) * f;
+    // The worker's express bonus is worker money too (8 Dec 2026).
+    worker += (workerLeg(p, s) + expressWorkerLeg(p)) * f;
     // Ambassador 15% in total = the referrer's leg + the Core override, both frozen on the project at allocation.
     ambassador += ((p.ambassadorCommission ?? 0) + (p.parentCommission ?? 0)) * f;
     hog += exec.hog * f;

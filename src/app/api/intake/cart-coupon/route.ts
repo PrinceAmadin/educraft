@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { intakeBasePrice, normalizeChapters } from "@/lib/chapter-pricing";
 import { computePrice } from "@/lib/pricing";
+import { expressPriceFields } from "@/lib/express";
 import { CouponError } from "@/lib/services/finance/coupons";
 import { MAX_CART_UNITS, pickCartCoupon, type CartPricedLine } from "@/lib/services/cart-payments";
 
@@ -18,6 +19,7 @@ const schema = z
           chapters: z.array(z.coerce.number().int().min(1).max(5)).max(5).optional(),
           papers: z.coerce.number().int().min(1).max(10).optional(),
           isExpressDelivery: z.boolean().optional(),
+          expressDays: z.coerce.number().int().min(1).max(365).nullish(),
           startsNow: z.boolean(),
         })
       )
@@ -56,7 +58,8 @@ export async function POST(req: NextRequest) {
       serviceCode: true,
       serviceName: true,
       basePrice: true,
-      expressDeliverySurcharge: true,
+      estimatedDays: true,
+      expressSchedule: true,
       downpaymentPercentage: true,
       variants: { where: { isActive: true }, select: { id: true, priceAddon: true } },
     },
@@ -67,20 +70,27 @@ export async function POST(req: NextRequest) {
     const s = byCode.get(it.serviceCode);
     if (!s) return NextResponse.json({ ok: false, reason: "A service in your order is no longer available" }, { status: 400 });
     const variantAddon = it.serviceVariantId ? (s.variants.find((v) => v.id === it.serviceVariantId)?.priceAddon ?? 0) : 0;
+    const basePrice = intakeBasePrice({
+      serviceCode: s.serviceCode,
+      basePrice: s.basePrice,
+      variantAddon,
+      chapters: normalizeChapters(it.chapters),
+      papers: it.papers,
+    });
+    let express: ReturnType<typeof expressPriceFields>;
+    try {
+      express = expressPriceFields(s, basePrice, it, (m) => new Error(`${s.serviceName}: ${m}`));
+    } catch (error) {
+      return NextResponse.json({ ok: false, reason: error instanceof Error ? error.message : "Check the delivery days" }, { status: 400 });
+    }
     lines.push({
       serviceCode: s.serviceCode,
       serviceName: s.serviceName,
       startsNow: it.startsNow,
       priceInputs: {
-        basePrice: intakeBasePrice({
-          serviceCode: s.serviceCode,
-          basePrice: s.basePrice,
-          variantAddon,
-          chapters: normalizeChapters(it.chapters),
-          papers: it.papers,
-        }),
-        expressSurcharge: s.expressDeliverySurcharge ?? 0,
-        isExpressDelivery: it.isExpressDelivery,
+        basePrice,
+        expressSurcharge: express.expressSurcharge,
+        isExpressDelivery: express.isExpressDelivery,
         downpaymentPercentage: s.downpaymentPercentage,
       },
     });

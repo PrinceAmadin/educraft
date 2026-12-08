@@ -13,12 +13,14 @@ export function pausedDaysBetween(from: Date, to: Date): number {
 
 /** The project fields to write when a pause of `days` ends: both dates move on, and the running total grows. */
 export function shiftedDeadlines(
-  project: { internalDeadline: Date | null; expectedDeliveryAt: Date | null },
+  project: { internalDeadline: Date | null; expectedDeliveryAt: Date | null; expressDueAt?: Date | null },
   days: number
-): { internalDeadline?: Date; expectedDeliveryAt?: Date; deadlinePausedDays?: { increment: number } } {
+): { internalDeadline?: Date; expectedDeliveryAt?: Date; expressDueAt?: Date; deadlinePausedDays?: { increment: number } } {
   if (days <= 0) return {};
   return {
     deadlinePausedDays: { increment: days },
+    // An express date waits for the client too: the worker is never late for days the client held the job.
+    ...(project.expressDueAt ? { expressDueAt: new Date(project.expressDueAt.getTime() + days * DAY_MS) } : {}),
     ...(project.internalDeadline ? { internalDeadline: new Date(project.internalDeadline.getTime() + days * DAY_MS) } : {}),
     // The client's date waits for them too.
     ...(project.expectedDeliveryAt ? { expectedDeliveryAt: new Date(project.expectedDeliveryAt.getTime() + days * DAY_MS) } : {}),

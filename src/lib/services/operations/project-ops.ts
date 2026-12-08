@@ -1,4 +1,6 @@
 import { Prisma, type ProjectStatus } from "@prisma/client";
+import { HANDED_IN } from "@/lib/express";
+import { decideExpressOutcome } from "@/lib/services/express";
 import { db } from "@/lib/db";
 import { TransitionError } from "@/lib/services/projects";
 import { notifyRole, notifyUsers } from "@/lib/services/notifications";
@@ -282,6 +284,7 @@ export async function forceProjectStatus(idOrCode: string, actor: Actor, to: Pro
   await db.$transaction(async (tx) => {
     const moved = await tx.project.updateMany({ where: { id: project.id, status: project.status }, data });
     if (moved.count !== 1) throw new TransitionError("This project changed while you were working on it. Refresh and try again.");
+    if (HANDED_IN.has(to)) await decideExpressOutcome(tx, project.id, now);
     await tx.projectStatusLog.create({
       data: { projectId: project.id, fromStatus: project.status, toStatus: to, changedById: actor.userId, notes: `Set by super admin: ${text}` },
     });

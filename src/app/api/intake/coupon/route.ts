@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { intakeBasePrice, normalizeChapters } from "@/lib/chapter-pricing";
 import { computePrice } from "@/lib/pricing";
+import { expressPriceFields } from "@/lib/express";
 import { CouponError, prospectiveLegs, resolveCouponForOrder } from "@/lib/services/finance/coupons";
 
 const schema = z
@@ -14,6 +15,7 @@ const schema = z
     chapters: z.array(z.coerce.number().int().min(1).max(5)).max(5).optional(),
     papers: z.coerce.number().int().min(1).max(10).optional(),
     isExpressDelivery: z.boolean().optional(),
+    expressDays: z.coerce.number().int().min(1).max(365).nullish(),
     referralCode: z.string().trim().max(40).nullish(),
     email: z.string().trim().max(200).nullish(),
   })
@@ -52,7 +54,8 @@ export async function POST(req: NextRequest) {
     select: {
       serviceName: true,
       basePrice: true,
-      expressDeliverySurcharge: true,
+      estimatedDays: true,
+      expressSchedule: true,
       downpaymentPercentage: true,
       variants: { where: { isActive: true }, select: { id: true, priceAddon: true } },
     },
@@ -62,16 +65,24 @@ export async function POST(req: NextRequest) {
   const variantAddon = input.serviceVariantId
     ? (service.variants.find((v) => v.id === input.serviceVariantId)?.priceAddon ?? 0)
     : 0;
+  const basePrice = intakeBasePrice({
+    serviceCode: input.serviceCode,
+    basePrice: service.basePrice,
+    variantAddon,
+    chapters: normalizeChapters(input.chapters),
+    papers: input.papers,
+  });
+  // Express: the fee for the days picked, from the CEO's schedule (never a figure the browser sent).
+  let express: ReturnType<typeof expressPriceFields>;
+  try {
+    express = expressPriceFields(service, basePrice, input, (m) => new Error(m));
+  } catch (error) {
+    return NextResponse.json({ ok: false, reason: error instanceof Error ? error.message : "Check the delivery days" }, { status: 400 });
+  }
   const listPrice = computePrice({
-    basePrice: intakeBasePrice({
-      serviceCode: input.serviceCode,
-      basePrice: service.basePrice,
-      variantAddon,
-      chapters: normalizeChapters(input.chapters),
-      papers: input.papers,
-    }),
-    expressSurcharge: service.expressDeliverySurcharge ?? 0,
-    isExpressDelivery: input.isExpressDelivery,
+    basePrice,
+    expressSurcharge: express.expressSurcharge,
+    isExpressDelivery: express.isExpressDelivery,
     downpaymentPercentage: service.downpaymentPercentage,
   }).total;
 
@@ -94,15 +105,9 @@ export async function POST(req: NextRequest) {
       audience: "client",
     });
     const billed = computePrice({
-      basePrice: intakeBasePrice({
-        serviceCode: input.serviceCode,
-        basePrice: service.basePrice,
-        variantAddon,
-        chapters: normalizeChapters(input.chapters),
-        papers: input.papers,
-      }),
-      expressSurcharge: service.expressDeliverySurcharge ?? 0,
-      isExpressDelivery: input.isExpressDelivery,
+      basePrice,
+      expressSurcharge: express.expressSurcharge,
+      isExpressDelivery: express.isExpressDelivery,
       downpaymentPercentage: service.downpaymentPercentage,
       discountAmount: resolved.discountAmount,
     });

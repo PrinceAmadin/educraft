@@ -11,6 +11,7 @@ import {
 } from "react-icons/lu";
 import { ActionLink } from "@/components/primitives/ActionLink";
 import { getServiceByCode } from "@/lib/services/intake";
+import { expressRange, parseSchedule } from "@/lib/express";
 import { resolveTemplate } from "@/lib/intake-templates";
 import { SERVICE_GROUPS, groupKeyFor, priceLabel, turnaroundLabel } from "@/lib/service-groups";
 import { getHqContact } from "@/lib/services/hq-contact";
@@ -36,6 +37,8 @@ export async function generateMetadata({
  */
 export default async function ServiceDetailPage({ params }: { params: { serviceCode: string } }) {
   const [service, hq] = await Promise.all([getServiceByCode(params.serviceCode), getHqContact()]);
+  // Express (8 Dec 2026): the fewest days the CEO's schedule allows; the price is shown on the order form.
+  const expressDays = service ? expressRange(parseSchedule(service.expressSchedule), service.estimatedDays) : null;
   if (!service) notFound();
 
   const group = SERVICE_GROUPS.find((g) => g.key === groupKeyFor(service));
@@ -99,13 +102,8 @@ export default async function ServiceDetailPage({ params }: { params: { serviceC
       {/* ── Facts, as a quiet zone rather than four boxes ── */}
       <dl className="mt-8 grid grid-cols-1 gap-x-8 gap-y-5 rounded-2xl bg-zone p-5 sm:grid-cols-2 sm:p-6">
         <Fact icon={LuClock} label="Typical turnaround" value={turnaroundLabel(service.estimatedDays)} />
-        {service.expressDeliverySurcharge ? (
-          <Fact
-            icon={LuZap}
-            label="Express delivery"
-            value={`+${formatNaira(service.expressDeliverySurcharge)}`}
-            mono
-          />
+        {expressDays ? (
+          <Fact icon={LuZap} label="Express delivery" value={`From ${expressDays.min} days, you pick the day`} />
         ) : null}
         <Fact
           icon={LuWallet}

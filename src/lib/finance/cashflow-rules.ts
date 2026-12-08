@@ -23,7 +23,7 @@ import {
  */
 
 export type Severity = "error" | "warn";
-export type ViolationLevel = "level1" | "level2" | "level3" | "tiers" | "overrides" | "bonuses" | "draws" | "triggers" | "structure";
+export type ViolationLevel = "level1" | "level2" | "level3" | "tiers" | "overrides" | "bonuses" | "draws" | "triggers" | "express" | "structure";
 
 export interface Violation {
   code: string;
@@ -216,6 +216,14 @@ export function validateStructure(s: CashflowStructure, ctx: ValidationContext =
     warn("SERVICE_BELOW_BASELINE", "triggers", `An active service takes a ${ctx.minServiceDownpayment}% downpayment, below the ${s.triggers.downpaymentPercent}% this rule assumes.`);
   }
 
+  // ── Express fee (8 Dec 2026): split on its own, never part of the Level 1 100% ──
+  if (s.express) {
+    if (!validPercent(s.express.workerSharePercent)) err("PERCENT_RANGE", "express", "The worker's share of the express fee must be between 0 and 100");
+    else if (s.express.workerSharePercent < 50) warn("EXPRESS_WORKER_LOW", "express", `The worker keeps only ${s.express.workerSharePercent}% of the express fee; the founder's rule is that the worker who does the rush gets most of it.`);
+  } else if (ctx.previous?.express) {
+    err("EXPRESS_MISSING", "express", "The express fee split cannot be removed once published; set the worker's share instead");
+  }
+
   // ── Against the previous version: keys are immutable while money references them ──
   if (ctx.previous) {
     for (const row of ctx.previous.level1) {
@@ -314,6 +322,8 @@ export function diffStructures(before: CashflowStructure, after: CashflowStructu
   if (drawText(before.founderDrawTiers) !== drawText(after.founderDrawTiers)) lines.push({ section: "draws", label: "Founder draw tiers", from: drawText(before.founderDrawTiers), to: drawText(after.founderDrawTiers) });
   if (before.triggers.downpaymentPercent !== after.triggers.downpaymentPercent) lines.push({ section: "triggers", label: "Downpayment %", from: pct(before.triggers.downpaymentPercent), to: pct(after.triggers.downpaymentPercent) });
   if (before.triggers.bufferPercent !== after.triggers.bufferPercent) lines.push({ section: "triggers", label: "Safety buffer %", from: pct(before.triggers.bufferPercent), to: pct(after.triggers.bufferPercent) });
+  const ex = (x: CashflowStructure) => (x.express ? pct(x.express.workerSharePercent) : null);
+  if (ex(before) !== ex(after)) lines.push({ section: "express", label: "Worker's share of the express fee", from: ex(before), to: ex(after) });
   return lines;
 }
 

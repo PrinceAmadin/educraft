@@ -29,6 +29,7 @@ export default async function NewProjectPage() {
         estimatedDays: true,
         intakeFormTemplate: true,
         expressDeliverySurcharge: true,
+        expressSchedule: true,
         downpaymentPercentage: true,
         variants: {
           where: { isActive: true },

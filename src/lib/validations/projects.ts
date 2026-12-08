@@ -140,6 +140,11 @@ export const createProjectSchema = z
     serviceId: z.string().min(1, "Select a service"),
     serviceVariantId: z.string().min(1).optional().or(z.literal("")),
     isExpressDelivery: z.boolean().default(false),
+    /** Express (8 Dec 2026): the days the client picked. Null/absent = standard delivery. Priced by the server only. */
+    expressDays: z.preprocess(
+      (v) => (v === "" || v === undefined ? null : v),
+      z.coerce.number().int().min(1).max(365).nullable(),
+    ).optional(),
     priceOverride: optionalNonNegativeInt,
     /** Free job: no price, no payment. Super admin only (enforced in the route). */
     proBono: z.boolean().default(false),

@@ -24,6 +24,9 @@ import { computePrice, computeSplit } from "@/lib/pricing";
 import { degreeLevelForService } from "@/lib/degree-level";
 import { formatNaira } from "@/lib/utils";
 import { pausedDaysBetween, shiftedDeadlines } from "@/lib/pause-clock";
+import { HANDED_IN, expressColumns, expressDueFrom, expressOutcome, expressPriceFields } from "@/lib/express";
+import { expressWorkerSharePercent } from "@/lib/finance/cashflow-types";
+import { startExpressClock } from "@/lib/services/express";
 import { proBonoFinancials } from "@/lib/pro-bono";
 import {
   MAX_REVISIONS,
@@ -221,6 +224,11 @@ const listSelect = {
   atRisk: true,
   // Flagged as a test (Settings > Test data): a quiet marker on the row.
   testFlaggedAt: true,
+  // Express (8 Dec 2026): a chip with the express due date.
+  isExpressDelivery: true,
+  expressDays: true,
+  expressDueAt: true,
+  expressOnTime: true,
   revisionCount: true,
   client: { select: { id: true, fullName: true, department: true, university: { select: { abbreviation: true } } } },
   service: { select: { serviceName: true } },
@@ -446,6 +454,9 @@ export async function transitionProject(
       deadlinePausedAt: true,
       internalDeadline: true,
       expectedDeliveryAt: true,
+      expressDueAt: true,
+      expressSurcharge: true,
+      expressOnTime: true,
       qaFirstPassDate: true,
       supervisorCorrectionCount: true,
       worker: { select: { userId: true } },
@@ -546,6 +557,13 @@ export async function transitionProject(
   } else if (project.status === "AWAITING_CLIENT_INPUT" && project.deadlinePausedAt) {
     data.deadlinePausedAt = null;
     Object.assign(data, shiftedDeadlines(project, pausedDaysBetween(project.deadlinePausedAt, now)));
+  }
+
+  // Express (8 Dec 2026): the first time the work is handed in decides whether the
+  // express date was kept, and with it the worker's express bonus. Decided once.
+  if (HANDED_IN.has(to) && project.expressOnTime == null && (project.expressSurcharge ?? 0) > 0) {
+    const due = (data.expressDueAt as Date | undefined) ?? project.expressDueAt;
+    if (due) data.expressOnTime = expressOutcome({ expressSurcharge: project.expressSurcharge, expressDueAt: due, firstSubmittedAt: now, now }) === "on_time";
   }
 
   const feed = statusFeedEntry(project.status, to);
@@ -726,6 +744,7 @@ export async function holdProject(
       deadlinePausedAt: true,
       internalDeadline: true,
       expectedDeliveryAt: true,
+      expressDueAt: true,
       client: { select: { fullName: true } },
     },
   });
@@ -791,6 +810,7 @@ export async function resumeFromHold(
       deadlinePausedAt: true,
       internalDeadline: true,
       expectedDeliveryAt: true,
+      expressDueAt: true,
       // A data request still open keeps the clock stopped after the hold lifts,
       // and releases it itself — so the hold must not release it here too.
       _count: { select: { pauses: { where: { status: { in: ["OPEN", "SUBMITTED"] }, clockPausedAt: { not: null } } } } },
@@ -947,6 +967,8 @@ export async function verifyPayment(
       if (claimed.count !== 1) {
         throw new TransitionError("That payment was just verified by someone else. Refresh the page.");
       }
+      // Express: the days the client paid for start now, not when they ordered.
+      if (leg === "downpayment") await startExpressClock(tx, project.id, now);
 
       // Confirm exactly the row mark-as-paid created — never a live Paystack
       // checkout (source PAYSTACK). A leg marked before that row existed gets
@@ -1544,11 +1566,16 @@ export async function createProjectManual(
     serviceVariantId = variant.id;
   }
 
+  // Express (8 Dec 2026): the days picked, priced from the CEO's schedule on the
+  // base + option. An override replaces the whole total and is read as including the fee.
+  const express = input.proBono
+    ? { pick: null, expressSurcharge: 0, isExpressDelivery: false }
+    : expressPriceFields(service, service.basePrice + variantAddon, input, (m) => new TransitionError(m));
   const price = computePrice({
     basePrice: service.basePrice,
     variantAddon,
-    expressSurcharge: service.expressDeliverySurcharge ?? 0,
-    isExpressDelivery: input.isExpressDelivery,
+    expressSurcharge: express.expressSurcharge,
+    isExpressDelivery: express.isExpressDelivery,
     override: input.priceOverride ?? null,
     downpaymentPercentage: service.downpaymentPercentage,
   });
@@ -1586,14 +1613,17 @@ export async function createProjectManual(
     }
   }
 
-  const split = computeSplit(price.total, ambassadorCommRate, workersPercent(structure));
+  // Commissions are shares of the price without the express fee; the fee is split on its own.
+  const split = computeSplit(price.commissionBase, ambassadorCommRate, workersPercent(structure));
+  const expressCols = expressColumns(express.pick, expressWorkerSharePercent(structure));
   const parentInfo = ambassadorId && !proBono ? await resolveParentCommission(ambassadorId, ambassadorCommRate ?? 0) : null;
-  const parentCommission = parentInfo ? commissionFor(price.total, parentInfo.rate) : null;
+  const parentCommission = parentInfo ? commissionFor(price.commissionBase, parentInfo.rate) : null;
 
   const now = new Date();
   const clientDeadline = input.clientDeadline ? new Date(input.clientDeadline) : null;
-  const internalDeadline =
-    clientDeadline ?? new Date(now.getTime() + service.estimatedDays * 86_400_000);
+  const internalDeadline = express.pick
+    ? expressDueFrom(now, express.pick.days) // provisional: the downpayment restarts the express clock
+    : (clientDeadline ?? new Date(now.getTime() + service.estimatedDays * 86_400_000));
 
   const additionalData: Record<string, unknown> = {};
   if (input.courseTitle) additionalData.courseTitle = input.courseTitle;
@@ -1664,7 +1694,7 @@ export async function createProjectManual(
         serviceId: service.id,
         serviceVariantId,
         status: proBono ? "DOWNPAYMENT_VERIFIED" : "NEW",
-        isExpressDelivery: proBono ? false : input.isExpressDelivery,
+        ...expressCols,
         projectTitle: input.projectTitle,
         matricNumber: input.matricNumber || null,
         supervisorName: input.supervisorName || null,
@@ -1683,7 +1713,7 @@ export async function createProjectManual(
             : Prisma.JsonNull,
         clientDeadline,
         internalDeadline,
-        expectedDeliveryAt: clientDeadline ?? internalDeadline,
+        expectedDeliveryAt: express.pick ? internalDeadline : (clientDeadline ?? internalDeadline),
         cashflowVersionId: cashflow.id,
         ...(proBono
           ? { ...proBonoFinancials(), proBonoReason: input.proBonoReason?.trim() || null }
@@ -1702,7 +1732,8 @@ export async function createProjectManual(
               parentCommission,
               workerPayoutRate: workersPercent(structure),
               workerPayout: split.workerPayout,
-              educraftRevenue: split.educraftRevenue - (parentCommission ?? 0),
+              educraftRevenue:
+                split.educraftRevenue - (parentCommission ?? 0) + (expressCols.expressSurcharge ?? 0) - (expressCols.expressWorkerShare ?? 0),
             }),
       },
       select: { id: true, projectId: true },

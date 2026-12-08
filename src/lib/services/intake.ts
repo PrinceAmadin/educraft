@@ -28,6 +28,8 @@ import type { IntakeSubmitInput } from "@/lib/validations/intake";
 import { isTopicService } from "@/lib/topics/rules";
 import { resolveTopicIntent, getTopicSettings, TopicError } from "@/lib/services/topic-view";
 import { holdUntilFrom } from "@/lib/topics/rules";
+import { expressColumns, expressDueFrom, expressPriceFields } from "@/lib/express";
+import { expressWorkerSharePercent } from "@/lib/finance/cashflow-types";
 
 export interface PublicService {
   id: string;
@@ -40,6 +42,8 @@ export interface PublicService {
   intakeFormTemplate: string;
   description: string | null;
   expressDeliverySurcharge: number | null;
+  /** Express (8 Dec 2026): the CEO's per-day schedule; null = no express. Read with parseSchedule. */
+  expressSchedule: Prisma.JsonValue;
   downpaymentPercentage: number;
   sortOrder: number;
   /** The cart: copies allowed (each its own project). */
@@ -63,6 +67,7 @@ export async function getActiveServices(): Promise<PublicService[]> {
       intakeFormTemplate: true,
       description: true,
       expressDeliverySurcharge: true,
+      expressSchedule: true,
       downpaymentPercentage: true,
       sortOrder: true,
       allowsQuantity: true,
@@ -91,6 +96,7 @@ export async function getServiceByCode(serviceCode: string): Promise<PublicServi
       intakeFormTemplate: true,
       description: true,
       expressDeliverySurcharge: true,
+      expressSchedule: true,
       downpaymentPercentage: true,
       sortOrder: true,
       allowsQuantity: true,
@@ -176,6 +182,7 @@ export async function submitIntake(
       estimatedDays: true,
       intakeFormTemplate: true,
       expressDeliverySurcharge: true,
+      expressSchedule: true,
       downpaymentPercentage: true,
       variants: { where: { isActive: true }, select: { id: true, priceAddon: true } },
     },
@@ -218,10 +225,16 @@ export async function submitIntake(
   }
   const topicSettings = topic ? await getTopicSettings() : null;
   const papers = normalizePaperCount(input.papers);
+  const basePrice = intakeBasePrice({ serviceCode: input.serviceCode, basePrice: service.basePrice, variantAddon, chapters, papers });
+  // Express (8 Dec 2026): priced from the days picked under today's schedule, then
+  // frozen on the project. A topic deposit and a free job are never express.
+  const express = topic || proBono
+    ? { pick: null, expressSurcharge: 0, isExpressDelivery: false }
+    : expressPriceFields(service, basePrice, input, (m) => new IntakeError(m));
   const priceInputs = {
-    basePrice: intakeBasePrice({ serviceCode: input.serviceCode, basePrice: service.basePrice, variantAddon, chapters, papers }),
-    expressSurcharge: service.expressDeliverySurcharge ?? 0,
-    isExpressDelivery: topic ? false : input.isExpressDelivery,
+    basePrice,
+    expressSurcharge: express.expressSurcharge,
+    isExpressDelivery: express.isExpressDelivery,
     downpaymentPercentage: service.downpaymentPercentage,
   };
   const price = computePrice(priceInputs);
@@ -251,9 +264,11 @@ export async function submitIntake(
     }
   }
 
-  const split = computeSplit(price.total, ambassadorCommRate, workersPercent(structure));
+  // Every commission is a share of the price WITHOUT the express fee; the fee is split on its own.
+  const split = computeSplit(price.commissionBase, ambassadorCommRate, workersPercent(structure));
+  const expressCols = expressColumns(express.pick, expressWorkerSharePercent(structure));
   const parentInfo = ambassadorId && !proBono ? await resolveParentCommission(ambassadorId, ambassadorCommRate ?? 0) : null;
-  const parentCommission = parentInfo ? commissionFor(price.total, parentInfo.rate) : null;
+  const parentCommission = parentInfo ? commissionFor(price.commissionBase, parentInfo.rate) : null;
 
   const now = new Date();
   const clientDeadline = input.clientDeadline ? new Date(input.clientDeadline) : null;
@@ -261,7 +276,10 @@ export async function submitIntake(
   // package itself stays open (and must never read as overdue) until then.
   const internalDeadline = topicSettings
     ? holdUntilFrom(now, topicSettings.holdDays)
-    : (clientDeadline ?? new Date(now.getTime() + service.estimatedDays * 86_400_000));
+    : express.pick
+      ? // Provisional: the downpayment restarts it (startExpressClock), so unpaid days never count.
+        expressDueFrom(now, express.pick.days)
+      : (clientDeadline ?? new Date(now.getTime() + service.estimatedDays * 86_400_000));
 
   // Service-specific payload that has no dedicated column.
   const additionalData: Record<string, unknown> = {};
@@ -455,7 +473,7 @@ export async function submitIntake(
           ...(options.waitsForParentId ? { parentProjectId: options.waitsForParentId, waitsForParent: true } : {}),
           serviceVariantId,
           status: proBono ? "DOWNPAYMENT_VERIFIED" : "NEW",
-          isExpressDelivery: proBono ? false : input.isExpressDelivery,
+          ...expressCols,
           projectTitle,
           matricNumber: input.matricNumber || null,
           supervisorName: input.supervisorName || null,
@@ -496,7 +514,7 @@ export async function submitIntake(
               : Prisma.JsonNull,
           clientDeadline,
           internalDeadline,
-          expectedDeliveryAt: clientDeadline ?? internalDeadline,
+          expectedDeliveryAt: express.pick ? internalDeadline : (clientDeadline ?? internalDeadline),
           cashflowVersionId: cashflow.id,
           ...(proBono
             ? {
@@ -523,7 +541,10 @@ export async function submitIntake(
                 parentCommission,
                 workerPayoutRate: workersPercent(structure),
                 workerPayout: split.workerPayout,
-                educraftRevenue: split.educraftRevenue - (parentCommission ?? 0) - discountAmount,
+                // EduCraft's part of the express fee (the worker's share leaves with the worker).
+                educraftRevenue:
+                  split.educraftRevenue - (parentCommission ?? 0) - discountAmount +
+                  (expressCols.expressSurcharge ?? 0) - (expressCols.expressWorkerShare ?? 0),
                 // A deposit owes nobody anything: the referrer stays on the order
                 // (credited when the project starts), but no share is frozen yet.
                 ...(topic
