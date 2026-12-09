@@ -37,7 +37,7 @@ Every Claude call made through `src/lib/anthropic.ts` is logged to `AiUsageLog` 
 | Icons | react-icons (Lucide family — `react-icons/lu`) |
 | Animations | Framer Motion |
 | File Storage | AWS S3 or Cloudinary (when implemented) |
-| Hosting | Vercel (frontend + API; every function runs in Dublin, `"regions": ["dub1"]` in `vercel.json`, next to the database) + Supabase (database, pooler in `eu-west-1`) |
+| Hosting | **Hostinger** Unlimited Web Hosting, Node 22, at https://educraft-hq.com since 9 Dec 2026 (deploy: `git archive` + the git-ignored `deploy-secrets/hostinger-production.env` as `.env`, TUS upload, `hosting_nodejs_start-build`; requests cut at 60 s, so `REQUEST_BUDGET_MS` defaults to 50 s off Vercel; schedulers are Supabase pg_cron: `orchestrator:schedule`, `cashflow:schedule`, `crons:schedule`) + Supabase (database, pooler in `eu-west-1`). The Vercel project is kept as a disabled fallback, not deleted |
 
 ## Key Commands
 
