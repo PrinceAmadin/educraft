@@ -136,7 +136,7 @@ export function buildReceiptPdf(r: ReceiptData, opts: ReceiptOptions): Buffer {
   if (variant === "invoice") {
     label("How to pay", left, y);
     value("Pay through the EduCraft dashboard, or bank transfer to the account", left, y + 16);
-    value("shown at educraft-hq.vercel.app. Message us on WhatsApp with your", left, y + 32);
+    value("shown at educraft-hq.com. Message us on WhatsApp with your", left, y + 32);
     value("Client ID and we'll help.", left, y + 48);
   } else {
     label("Paid by", left, y);

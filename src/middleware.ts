@@ -24,6 +24,14 @@ export default auth((req) => {
   const { nextUrl } = req;
   const user = req.auth?.user;
   const path = nextUrl.pathname;
+  // One address for everyone: www.educraft-hq.com goes to educraft-hq.com.
+  // Hostinger's redirect tool works by path, not by host, so the app does it.
+  // Behind Hostinger's proxy nextUrl may carry the internal host, so read the
+  // forwarded/Host header the visitor actually used.
+  const visitorHost = (req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? "").split(",")[0].trim().toLowerCase();
+  if (visitorHost.startsWith("www.")) {
+    return NextResponse.redirect(`https://${visitorHost.slice(4)}${path}${nextUrl.search}`, 308);
+  }
   // The QR on a printed card encodes `/J/{CODE}` in CAPITALS: a QR symbol can
   // only use its compact alphanumeric mode for digits and capitals, and one
   // lowercase character forces the denser byte mode, which scans worse in poor

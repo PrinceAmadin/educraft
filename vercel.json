@@ -1,17 +1,3 @@
 {
-  "regions": ["dub1"],
-  "crons": [
-    {
-      "path": "/api/cron/ambassador-weekly-report",
-      "schedule": "0 7 * * 1"
-    },
-    {
-      "path": "/api/cron/ambassador-provisional",
-      "schedule": "0 8 * * *"
-    },
-    {
-      "path": "/api/cron/refresh-fx-rate",
-      "schedule": "0 5 * * *"
-    }
-  ]
+  "regions": ["dub1"]
 }

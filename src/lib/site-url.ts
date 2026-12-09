@@ -11,9 +11,9 @@
  *
  * Order: NEXT_PUBLIC_SITE_URL (set it when a custom domain is attached; an
  * http:// or localhost value is ignored), then Vercel's own production domain,
- * then the vercel.app address.
+ * then the live address (educraft-hq.com since the Hostinger move, 9 Dec 2026).
  */
-export const LIVE_SITE_URL = "https://educraft-hq.vercel.app";
+export const LIVE_SITE_URL = "https://educraft-hq.com";
 
 const LOCAL_HOST = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i;
 

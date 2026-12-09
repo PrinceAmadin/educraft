@@ -28,7 +28,7 @@ const TICK_JOB = "educraft-orchestrator-tick";
 const CLEANUP_JOB = "educraft-cron-history-cleanup";
 const URL_SECRET = "educraft_orchestrator_tick_url";
 const KEY_SECRET = "educraft_orchestrator_tick_secret";
-const DEFAULT_URL = "https://educraft-hq.vercel.app/api/internal/orchestrator/tick";
+const DEFAULT_URL = "https://educraft-hq.com/api/internal/orchestrator/tick";
 
 const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(`--${name}`);

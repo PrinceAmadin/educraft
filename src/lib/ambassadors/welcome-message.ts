@@ -19,7 +19,7 @@ import { greetingName } from "@/lib/whatsapp";
 
 export const WELCOME_PLACEHOLDERS = [
   { token: "{AMBASSADOR}", meaning: "The name they asked us to call them (else the last word of their full name)" },
-  { token: "{AMBASSADOR_LINK}", meaning: "Their own ambassador link, e.g. https://educraft-hq.vercel.app/EduCraftA/076" },
+  { token: "{AMBASSADOR_LINK}", meaning: "Their own ambassador link, e.g. https://educraft-hq.com/EduCraftA/076" },
   { token: "{AMBASSADOR_ID}", meaning: "Their ambassador ID, e.g. EduCraftA-076" },
   { token: "{DASHBOARD}", meaning: "Where they sign in to their dashboard" },
   { token: "{WELCOME_PAGE}", meaning: "Their welcome page: the group link, the dashboard guide and the promotional-material guide" },
@@ -127,8 +127,8 @@ export function validateWelcomeTemplate(raw: string): { ok: true; value: string 
 export const PREVIEW_VALUES: WelcomeValues = {
   fullName: "Chiamaka Okafor",
   slotCode: "076",
-  siteUrl: "https://educraft-hq.vercel.app",
-  welcomePageUrl: "https://educraft-hq.vercel.app/ambassador-group/3f9c1e…",
+  siteUrl: "https://educraft-hq.com",
+  welcomePageUrl: "https://educraft-hq.com/ambassador-group/3f9c1e…",
   sender: { name: "Ayomidele", title: "Head of Growth" },
 };
 

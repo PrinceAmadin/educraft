@@ -27,7 +27,7 @@ import { PrismaClient } from "@prisma/client";
 const TICK_JOB = "educraft-cashflow-tick";
 const URL_SECRET = "educraft_cashflow_tick_url";
 const KEY_SECRET = "educraft_cashflow_tick_secret";
-const DEFAULT_URL = "https://educraft-hq.vercel.app/api/internal/cashflow/tick";
+const DEFAULT_URL = "https://educraft-hq.com/api/internal/cashflow/tick";
 
 const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(`--${name}`);

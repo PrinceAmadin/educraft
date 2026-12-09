@@ -171,7 +171,7 @@ export interface WeeklyRunResult {
 export async function runWeeklyReport(opts: {
   send: SendFn;
   dashboardUrl: string;
-  /** Site origin, for the unsubscribe links (https://educraft-hq.vercel.app). */
+  /** Site origin, for the unsubscribe links (https://educraft-hq.com). */
   siteUrl: string;
   dry?: boolean;
   force?: boolean;
