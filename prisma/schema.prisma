@@ -766,6 +766,7 @@ model Project {
   generationCheckpoints GenerationCheckpoint[]
   orchestratorRun       OrchestratorRun?
   paperRuns             PaperRun[]
+  businessReportRun     BusinessReportRun?
   /// Defence decks built from this report (each on a range of its chapters).
   presentationRuns      PresentationRun[]      @relation("DeckReport")
   /// The deck this project pays for, when it is a linked slides order.
@@ -3722,6 +3723,54 @@ model PaperRun {
 
   @@unique([projectId, paperNumber])
   @@index([status])
+}
+
+/// The ENT arm: one business proposal / feasibility report written from the order's brief. Claude
+/// proposes the business's INPUTS only (capital items, prices, volumes, staff, costs); every table
+/// is computed from them by `src/lib/ent/finance.ts`, frozen here as `model`, and placed by code.
+/// The .docx is built on demand, so a recheck or a download needs no Claude call.
+model BusinessReportRun {
+  id            String                  @id @default(cuid())
+  projectId     String                  @unique
+  project       Project                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status        BusinessReportRunStatus @default(PENDING)
+  /// The brief as read at start (cover wording, business name, matric, capital, funding...), frozen.
+  brief         Json
+  /// The client's own files as read at start (a lecturer's template, notes), and the PDFs and
+  /// pictures sent to Claude as they are ("UPLOAD:<projectFileId>" refs).
+  sourceText    String                  @db.Text
+  sourceRefs    Json?
+  sourceHash    String
+  /// The frozen instructions: the founder's template plus HQ's own rules (ENT_TEXT).
+  promptText    String                  @db.Text
+  /// What Claude proposed (validated), or { refused, refusals } while it is asked again.
+  inputs        Json?
+  /// The computed financial model: every table, the totals, the break-even year.
+  model         Json?
+  partCursor    Int                     @default(0)
+  partCount     Int                     @default(0)
+  partialOutput String?                 @db.Text
+  fullOutput    String?                 @db.Text
+  checks        Json?
+  /// Claude spend allowed for this run, in naira; the run stops before a step once it is reached.
+  costCapNaira  Float?
+  failedSteps   Int                     @default(0)
+  lastError     String?                 @db.Text
+  lockedUntil   DateTime?
+  startedById   String?
+  startedAt     DateTime                @default(now())
+  completedAt   DateTime?
+  updatedAt     DateTime                @updatedAt
+
+  @@index([status])
+}
+
+enum BusinessReportRunStatus {
+  PENDING
+  MODELLING
+  WRITING
+  COMPLETED
+  FAILED
 }
 
 enum PaperRunStatus {

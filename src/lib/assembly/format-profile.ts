@@ -25,10 +25,10 @@
 
 import { HOUSE_HEADINGS, type HeadingCase, type HeadingProfile } from "@/lib/law/nalt";
 
-import { DOUBLE, FONT_NAME, FOOTNOTE_SIZE, PAGE, SINGLE, SIZE, TEXT_WIDTH } from "./styles";
+import { DOUBLE, FONT_NAME, FOOTNOTE_SIZE, ONE_AND_HALF, PAGE, SINGLE, SIZE, TEXT_WIDTH } from "./styles";
 
 /** Which format a document is built to. The first two are the formats that shipped. */
-export const FORMAT_PROFILE_IDS = ["FYP_STANDARD", "ENGINEERING", "PUBLICATION"] as const;
+export const FORMAT_PROFILE_IDS = ["FYP_STANDARD", "ENGINEERING", "PUBLICATION", "ENT"] as const;
 export type FormatProfileId = (typeof FORMAT_PROFILE_IDS)[number];
 
 /**
@@ -47,7 +47,7 @@ export interface FormatProfile {
   captionSize: number;
   affiliationSize: number;
   footnoteSize: number;
-  spacing: typeof DOUBLE | typeof SINGLE;
+  spacing: typeof DOUBLE | typeof SINGLE | typeof ONE_AND_HALF;
   page: { size: { width: number; height: number }; margin: Record<string, number> };
   /** Page width less both margins, in twips: what a full-width table or equation has to fit. */
   textWidth: number;
@@ -146,10 +146,30 @@ export const PUBLICATION_PROFILE: FormatProfile = {
   prelims: false,
 };
 
+// ─── The ENT business proposal / feasibility report ──────────────────────────
+
+/**
+ * The founder's ENT samples (AgroRoute, ConXtruct, Switchly, Chidinma, Ziyad; Dec 2026): A4, 1 inch
+ * margins, Times New Roman 12pt body at 1.5 line spacing, numbered UPPER CASE headings ("1.0
+ * BACKGROUND", "1.1 PROBLEM DEFINITION") set left, tables that do not break, a page number in the
+ * footer. No preliminary pages: the cover, then the Executive Summary. Headings stay 12pt (the
+ * samples' 14pt headings were their only size change; the brief asked for 12 throughout); the
+ * cover's lines are 14pt bold.
+ */
+export const ENT_PROFILE: FormatProfile = {
+  ...FYP_PROFILE,
+  id: "ENT",
+  titleSize: 28,
+  spacing: ONE_AND_HALF,
+  headings: { h1: "upper", h2: "upper", h3: "upper" },
+  prelims: false,
+};
+
 export const FORMAT_PROFILES: Record<FormatProfileId, FormatProfile> = {
   FYP_STANDARD: FYP_PROFILE,
   ENGINEERING: ENGINEERING_PROFILE,
   PUBLICATION: PUBLICATION_PROFILE,
+  ENT: ENT_PROFILE,
 };
 
 /**
@@ -157,8 +177,9 @@ export const FORMAT_PROFILES: Record<FormatProfileId, FormatProfile> = {
  * always has; `documentFormat` is a second axis, because a publication exists in every department
  * and so cannot be derived from the section at all.
  */
-export function formatProfileFor(input: { section?: string | null; documentFormat?: "REPORT" | "PUBLICATION" | null }): FormatProfile {
+export function formatProfileFor(input: { section?: string | null; documentFormat?: "REPORT" | "PUBLICATION" | "ENT" | null }): FormatProfile {
   if (input.documentFormat === "PUBLICATION") return PUBLICATION_PROFILE;
+  if (input.documentFormat === "ENT") return ENT_PROFILE;
   return input.section === "ENGINEERING" ? ENGINEERING_PROFILE : FYP_PROFILE;
 }
 

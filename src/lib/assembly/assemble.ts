@@ -128,7 +128,7 @@ export interface AssemblyInput {
    * has; this is a second axis, because a publication exists in every department and so cannot be
    * derived from the section. Absent means a report, so every existing caller is unchanged.
    */
-  documentFormat?: "REPORT" | "PUBLICATION" | null;
+  documentFormat?: "REPORT" | "PUBLICATION" | "ENT" | null;
   /**
    * A journal paper's front matter, which no report has: the authors as the paper lists them (a
    * paper is rarely one person), the institution under them, the corresponding author's address,

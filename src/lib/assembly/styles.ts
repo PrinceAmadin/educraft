@@ -23,6 +23,8 @@ export const BLACK = "000000";
 export const DOUBLE = { line: 480, lineRule: LineRuleType.AUTO, before: 0, after: 0 } as const;
 /** Table cells may use single spacing so a table fits on one page (the S exception). */
 export const SINGLE = { line: 240, lineRule: LineRuleType.AUTO, before: 0, after: 0 } as const;
+/** 1.5 lines: the ENT business proposal's body (the founder's samples). */
+export const ONE_AND_HALF = { line: 360, lineRule: LineRuleType.AUTO, before: 0, after: 0 } as const;
 
 /** A4 with 1.0 inch margins (MG1-MG4). */
 export const PAGE = {

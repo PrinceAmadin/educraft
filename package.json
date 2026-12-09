@@ -99,6 +99,7 @@
     "screening:seed-bank": "dotenv -e .env.local -- tsx scripts/seed-screening-bank.ts",
     "check:publication": "tsx scripts/check-publication.ts",
     "check:paper": "tsx scripts/check-paper.ts",
+    "check:ent": "tsx scripts/check-ent.ts",
     "check:nalt": "tsx scripts/check-nalt.ts",
     "check:coupons": "tsx scripts/check-coupons.ts",
     "check:deck": "tsx scripts/check-deck.ts",

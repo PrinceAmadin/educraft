@@ -27,6 +27,8 @@ import { StartOnTrust } from "@/components/projects/StartOnTrust";
 import { TRUST_REASON_MIN, trustRefusals } from "@/lib/trust";
 import { hasDeckTab } from "@/lib/presentation/deck-plan";
 import { isPublicationService } from "@/lib/publication-pricing";
+import { isEntService } from "@/lib/ent/ent-rules";
+import { EntReportCard } from "@/components/ent/EntReportCard";
 import { OpsOverview } from "@/components/operations/OpsOverview";
 import { CooActions, type TransitionOption } from "@/components/operations/CooActions";
 import { NotesTimeline } from "@/components/operations/NotesTimeline";
@@ -215,6 +217,10 @@ export default async function ProjectDetailPage({
     // The publication arm: each paper of a PUB order is written, checked and downloaded here.
     ...(isPublicationService(project.service.serviceCode)
       ? [{ id: "papers", label: "Papers", content: <PapersCard endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/papers`} /> }]
+      : []),
+    // The ENT arm: a business proposal or feasibility report is written, checked and downloaded here.
+    ...(isEntService(project.service.serviceCode)
+      ? [{ id: "ent", label: "ENT report", content: <EntReportCard endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/ent`} /> }]
       : []),
     // The Presentation arm: every report can have defence decks built from its chapters; a linked
     // slides order shows the deck it pays for.
