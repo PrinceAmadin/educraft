@@ -69,6 +69,8 @@ const MAX_PLAN_REFUSALS = 3;
 /** A run with a lapsed lease and nothing written for this long is carried on by the next read. */
 const QUIET_MS = 60_000;
 const ACTIVE: PaperRun["status"][] = ["PENDING", "PLANNING", "WRITING"];
+/** The states a run is still being written in (arm-resume.ts carries these on from the tick). */
+export const PAPER_ACTIVE: readonly string[] = ACTIVE;
 
 export class PaperRunError extends Error {
   constructor(

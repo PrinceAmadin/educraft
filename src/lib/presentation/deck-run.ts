@@ -57,6 +57,8 @@ const MAX_FAILURES = 3;
 const MAX_REFUSALS = MAX_PLAN_ATTEMPTS;
 const QUIET_MS = 90_000;
 const ACTIVE: PresentationRun["status"][] = ["PENDING", "PLANNING"];
+/** The states a deck is still being planned in (arm-resume.ts carries these on from the tick). */
+export const DECK_ACTIVE: readonly string[] = ACTIVE;
 
 /** Linked orders that pay for a deck. */
 export { SLIDE_ORDER_CODES } from "./sub-order";

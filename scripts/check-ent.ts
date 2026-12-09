@@ -10,6 +10,11 @@
 import fs from "fs";
 import path from "path";
 import { Packer } from "docx";
+import JSZip from "jszip";
+
+import { ARM_QUIET_MS, isQuietRun } from "../src/lib/arm-resume-rule";
+import { ENT_LOGO_MAX_PX, imageInfo, logoBox } from "../src/lib/ent/ent-logo-image";
+import { schoolLogoFor } from "../src/lib/presentation/school-logos";
 
 import { buildEntDocument } from "../src/lib/assembly/assemble-ent";
 import type { AssemblyInput } from "../src/lib/assembly/assemble";
@@ -321,12 +326,46 @@ async function main() {
   check("a wrong margin fails EF3", brokenChecks.find((c) => c.id === "EF3")?.status === "FAIL");
   check("a cover out of order fails EF8", entFormatChecks(xml, [...cover].reverse()).find((c) => c.id === "EF8")?.status === "FAIL");
 
+  // ── The school logo on the cover ──
+  const png = new Uint8Array(fs.readFileSync(path.join(process.cwd(), "public", "school-logos", "esui.png")));
+  const pngInfo = imageInfo(png);
+  check("a PNG's size is read from its header", pngInfo?.type === "png" && pngInfo.width === 229 && pngInfo.height === 228, pngInfo);
+  // A JPEG header: SOI, an APP0 segment, then SOF0 with height 300 and width 450.
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x01, 0x2c, 0x01, 0xc2, 0x03, 0x01, 0x22, 0x00]);
+  check("a JPEG's size is read from its frame header", JSON.stringify(imageInfo(jpeg)) === JSON.stringify({ type: "jpg", width: 450, height: 300 }), imageInfo(jpeg));
+  check("a file that is not a picture is refused", imageInfo(new TextEncoder().encode("%PDF-1.7 not a logo at all")) === null);
+  check("the logo is drawn 1.7 inches on its longest side, its shape kept", JSON.stringify(logoBox(450, 300)) === JSON.stringify({ width: ENT_LOGO_MAX_PX, height: 109 }) && logoBox(229, 228).width === ENT_LOGO_MAX_PX);
+  check("Edo University Iyamho takes the ESUI logo", schoolLogoFor("Edo University Iyamho")?.file === "/school-logos/esui.png" && schoolLogoFor("Edo State University Iyamho")?.file === "/school-logos/esui.png");
+  check("Edo State University Uzairue and other schools do not", schoolLogoFor("Edo State University Uzairue") === null && schoolLogoFor("University of Benin") === null);
+  check("ABUAD keeps its logo", schoolLogoFor("Afe Babalola University, Ado-Ekiti")?.file === "/school-logos/abuad.png");
+
+  const withLogo = buildEntDocument(input, cover, { data: png, type: "png", width: 229, height: 228, source: "built-in", label: "esui.png" });
+  const logoBuffer = await finalizeDocx(await Packer.toBuffer(withLogo.doc), ENT_PROFILE);
+  const logoXml = await readEntDocx(logoBuffer);
+  const logoFmt = entFormatChecks(logoXml, cover, { logo: true });
+  for (const c of logoFmt) check(`with a logo, the built report passes ${c.id} ${c.title}`, c.status === "PASS", c.details);
+  check("EF9 is checked only when there is a logo", logoFmt.some((c) => c.id === "EF9") && !fmt.some((c) => c.id === "EF9"));
+  check("the picture is in the Word file", (await JSZip.loadAsync(logoBuffer)).file(/^word\/media\//).length === 1);
+  check("a report expected to carry a logo but without one fails EF9", entFormatChecks(xml, cover, { logo: true }).find((c) => c.id === "EF9")?.status === "FAIL");
+
+  // ── The tick carries on quiet runs ──
+  const t = Date.parse("2026-12-09T10:00:00Z");
+  const ago = (ms: number) => new Date(t - ms);
+  const active = ["PENDING", "MODELLING", "WRITING"];
+  check("a run quiet for 3 minutes with no lease is carried on", isQuietRun({ status: "WRITING", lockedUntil: null, updatedAt: ago(180_000) }, active, t));
+  check("a run whose lease expired is carried on", isQuietRun({ status: "MODELLING", lockedUntil: ago(1_000), updatedAt: ago(ARM_QUIET_MS + 1) }, active, t));
+  check("a run being worked on (lease held) is left alone", !isQuietRun({ status: "WRITING", lockedUntil: new Date(t + 60_000), updatedAt: ago(600_000) }, active, t));
+  check("a run written to a minute ago is left alone", !isQuietRun({ status: "WRITING", lockedUntil: null, updatedAt: ago(60_000) }, active, t));
+  check("a finished or stopped run is never restarted", !isQuietRun({ status: "COMPLETED", lockedUntil: null, updatedAt: ago(86_400_000) }, active, t) && !isQuietRun({ status: "FAILED", lockedUntil: null, updatedAt: ago(86_400_000) }, active, t));
+
   const outAt = process.argv.indexOf("--out");
   if (outAt > 0 && process.argv[outAt + 1]) {
     const dir = process.argv[outAt + 1];
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, "ent-fixture.docx"), buffer);
     console.log(`wrote ${path.join(dir, "ent-fixture.docx")}`);
+    fs.writeFileSync(path.join(dir, "ent-fixture-logo.docx"), logoBuffer);
+    console.log(`wrote ${path.join(dir, "ent-fixture-logo.docx")}`);
   }
 
   if (failures.length) {

@@ -241,3 +241,17 @@ The founder's review of the live `/services` and forms (plan: Undergraduate / Po
   - Seen in the text: Claude claimed fieldwork it cannot have done ("a walk round the city and calls to kitchen managers gave us a count of about 900"). The founder may want a rule against claimed primary research.
 - Checks: `check:ent` 98 (no DB, no Claude) covers naira in words, every finance identity, capital fitting, loans, a tampered cell, the inputs validator, the brief (full and old orders), the exact cover, the part plan, placement, ENT1–7 plus voice with tampered failures, JSONB key order, and a fixture report built and read back against EF1–EF8. Also run: check:rbac, finance, assembly 257, paper 154, publication 162 and quality 159; tsc; lint.
 - **Not built:** a school logo on the cover; a scheduler tick that resumes quiet ENT (or paper) runs without the tab open; editing the run's inputs by hand; and a browser pass of the tab.
+
+### ENT cover logo, and the tick carries on quiet paper / ENT / deck runs (9 Dec 2026)
+- **School logo on the ENT cover.** First on the cover, centred, 1.7 inches on its longest side with its shape kept, as in the founder's samples (1,554,480 EMU in AgroRoute). Where it comes from, in order (`src/lib/ent/ent-logo.ts`):
+  1. A logo the founder or COO uploads on the ENT tab: `POST|DELETE /api/admin/projects/[id]/ent/logo`. It takes a PNG or JPEG up to 3 MB, checked by its header (`imageInfo` in `ent-logo-image.ts`), not by the file name. It is stored as a `ProjectFile` with category `school_logo` in the private store (purpose `source`, target `ent-logo`); a new upload replaces the old one. It is never sent to Claude: the source reader takes only from_client / department_outline.
+  2. The school's built-in logo, from `public/school-logos` matched by the university's name (`schoolLogoFor`, shared with the defence decks). New: **Edo State University Iyamho** (`esui.png`, from the founder's ENT samples), matched only by a name with "Edo" and "Iyamho" (the DB calls it "Edo University Iyamho"), never Uzairue. ESUI decks now carry it too.
+  3. None: the cover is the lines alone, as before.
+- Uploading or removing a logo re-runs a written report's checks (no Claude). The formatting check gains **EF9**: with a logo expected, the cover must open with it, centred, on its own line.
+- The Word file was opened in real Word 16 and exported to PDF: the logo sits above the title as in the sample, and the file is 18 pages.
+- **The scheduler's tick carries on quiet runs** (`src/lib/arm-resume.ts`, called from the orchestrator tick route on the scheduler's calls only):
+  - It covers publication papers, ENT reports and defence decks: any run that is active, whose lease has expired or was never taken, and which has had no write for 2 minutes. It takes at most 3 per arm per tick, the oldest first.
+  - Each slice takes its own lease, so a run being worked on is never run twice. The 2-minute wait is longer than the tabs' own carry-on (60/90 s), so the two rarely race.
+  - Before this, a lost hand-over left the run still until someone opened its tab.
+  - The rule is pure (`isQuietRun` in `arm-resume-rule.ts`).
+- Checks: `check:ent` 122 (new: PNG and JPEG headers, not-a-picture, the drawn size, ESUI matching and not Uzairue, ABUAD kept, a cover built with a logo passing EF1–EF9 with the picture in `word/media`, EF9 failing when the logo is missing, the quiet-run rule in five cases); deck 851, rbac, finance, assembly 257, paper 154, publication 162, orchestrator 278; tsc; lint.

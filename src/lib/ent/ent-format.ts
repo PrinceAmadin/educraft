@@ -38,8 +38,9 @@ const check = (id: string, title: string, problems: string[], pass: string): Ent
  *   EF1 Times New Roman everywhere      EF2 12pt body, 14pt cover only     EF3 A4, 1 inch margins
  *   EF4 1.5 line spacing                EF5 numbered upper-case headings  EF6 tables never break
  *   EF7 a page number in the footer     EF8 the cover's lines, in order
+ *   EF9 the school logo first on the cover, centred (only when the order has one)
  */
-export function entFormatChecks(xml: EntDocxXml, cover: string[]): EntCheck[] {
+export function entFormatChecks(xml: EntDocxXml, cover: string[], opts: { logo?: boolean } = {}): EntCheck[] {
   const out: EntCheck[] = [];
   const all = `${xml.styles}\n${xml.document}\n${xml.footers.join("\n")}`;
 
@@ -90,5 +91,17 @@ export function entFormatChecks(xml: EntDocxXml, cover: string[]): EntCheck[] {
   const docTexts = paragraphs(xml.document).map(textOf).filter((t) => t.trim());
   const coverProblems = cover.filter((l, i) => docTexts[i] !== l).map((l) => `Cover line missing or out of place: ${l}`);
   out.push(check("EF8", "The cover", coverProblems, cover.join(" / ")));
+
+  if (opts.logo) {
+    const first = paragraphs(xml.document)[0] ?? "";
+    const logoProblems = !first.includes("<w:drawing>")
+      ? ["The cover does not open with the school logo."]
+      : !/<w:jc w:val="center"\/>/.test(first)
+        ? ["The school logo is not centred."]
+        : textOf(first).trim()
+          ? ["The logo shares its line with text."]
+          : [];
+    out.push(check("EF9", "The school logo", logoProblems, "First on the cover, centred, on its own line."));
+  }
   return out;
 }

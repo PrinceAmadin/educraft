@@ -16,7 +16,8 @@
  * "Table 2.1: caption" and pipe rows, so the builder only lays out what it is given.
  */
 
-import { AlignmentType, Document, Footer, HeadingLevel, NumberFormat, PageNumber, Paragraph, SectionType, TextRun, type ISectionOptions } from "docx";
+import { AlignmentType, Document, Footer, HeadingLevel, ImageRun, NumberFormat, PageNumber, Paragraph, SectionType, TextRun, type ISectionOptions } from "docx";
+import { logoBox, type EntLogo } from "@/lib/ent/ent-logo-image";
 
 import { blank, dataTable, formatFor, plain, profileFor, runsFor, type AssemblyInput, type AssemblyReport, type ChapterReport, type Ctx } from "./assemble";
 import { AssemblyError } from "./errors";
@@ -51,18 +52,29 @@ function toParserMarkup(text: string): string {
   return text.replace(/^\s*\[H2\]/gm, "[H3]").replace(/^\s*\[H1\]/gm, "[H2]");
 }
 
-function coverChildren(lines: string[], size: number): Paragraph[] {
+function coverChildren(lines: string[], size: number, logo: EntLogo | null): Paragraph[] {
   // Which lines start a new group on the page, with space above: the title, "PREPARED BY", the department, the date.
   const gapBefore = new Set([2, 3, 6, 8]);
-  return lines.map(
+  // The school's logo first, centred, as in the samples; the title then sits closer below it.
+  const logoParagraph = logo
+    ? [
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 0, after: ENT_LAYOUT.coverLine.after * 2 },
+          keepNext: true,
+          children: [new ImageRun({ type: logo.type, data: logo.data, transformation: logoBox(logo.width, logo.height), altText: { name: "School logo", title: "School logo", description: logo.label } })],
+        }),
+      ]
+    : [];
+  return [...logoParagraph, ...lines.map(
     (line, i) =>
       new Paragraph({
         alignment: AlignmentType.CENTER,
-        spacing: { ...ENT_LAYOUT.coverLine, line: 360, before: i === 0 ? ENT_LAYOUT.coverTop : gapBefore.has(i) ? ENT_LAYOUT.coverGap / 2 : 0 },
+        spacing: { ...ENT_LAYOUT.coverLine, line: 360, before: i === 0 ? (logo ? ENT_LAYOUT.coverGap / 2 : ENT_LAYOUT.coverTop) : gapBefore.has(i) ? ENT_LAYOUT.coverGap / 2 : 0 },
         keepNext: i < lines.length - 1,
         children: [new TextRun({ text: line, bold: true, size, sizeComplexScript: size, font: FONT, color: BLACK })],
       }),
-  );
+  )];
 }
 
 function pageNumberFooter(size: number): Footer {
@@ -81,7 +93,7 @@ function pageNumberFooter(size: number): Footer {
  * The report as a Word document. `input.chapters[0].text` is the whole report with its tables
  * placed; `cover` is the cover's lines (entCoverLines).
  */
-export function buildEntDocument(input: AssemblyInput, cover: string[]): { doc: Document; report: AssemblyReport } {
+export function buildEntDocument(input: AssemblyInput, cover: string[], logo: EntLogo | null = null): { doc: Document; report: AssemblyReport } {
   const format = formatFor(input);
   if (format.id !== "ENT") throw new AssemblyError(ENT_ASSEMBLY_TEXT.notEnt, 409, "NOT_ENT");
   const text = input.chapters[0]?.text?.trim() ?? "";
@@ -185,7 +197,7 @@ export function buildEntDocument(input: AssemblyInput, cover: string[]): { doc: 
     styles: reportStyles({ profile: format }),
     sections: [
       // The cover: its own page, no number.
-      { properties: { page }, children: coverChildren(cover, format.titleSize) },
+      { properties: { page }, children: coverChildren(cover, format.titleSize, logo) },
       {
         properties: { type: SectionType.NEXT_PAGE, page: { ...page, pageNumbers: { start: 1, formatType: NumberFormat.DECIMAL } } },
         footers: { default: pageNumberFooter(format.size) },

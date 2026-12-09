@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { LuBriefcaseBusiness, LuChevronDown, LuCircleAlert, LuCircleCheck, LuDownload, LuLoaderCircle, LuPenLine, LuRefreshCw, LuSave, LuTriangleAlert } from "react-icons/lu";
+import { LuBriefcaseBusiness, LuChevronDown, LuCircleAlert, LuCircleCheck, LuDownload, LuImage, LuLoaderCircle, LuPenLine, LuRefreshCw, LuSave, LuTrash2, LuTriangleAlert } from "react-icons/lu";
 import { DownloadLink } from "@/components/shared/DownloadLink";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,6 +35,14 @@ export const ENT_CARD_TEXT = {
   capitalNone: "Not given: planned at student scale",
   funding: "Sources of funds",
   material: "Student's files",
+  logo: "School logo",
+  logoNone: "None: the cover shows the lines alone.",
+  logoUploaded: (name: string) => `Uploaded: ${name}`,
+  logoUpload: "Upload logo",
+  logoReplace: "Replace",
+  logoRemove: "Remove",
+  logoHint: "A PNG or JPEG up to 3 MB, placed first on the cover, centred. It is never sent to Claude or shown to the client.",
+  confirmLogoRemove: { title: "Remove the uploaded logo?", description: "The cover goes back to the school's built-in logo, or to no logo if there is none.", confirmLabel: "Remove" },
   capLabel: "Cost cap (₦)",
   capHint: "The run stops before any step once its own Claude spend reaches this. A report costs about ₦600 to ₦1,200.",
   write: "Write the report",
@@ -99,6 +107,67 @@ function CheckRow({ check }: { check: EntCheck }) {
         </ul>
       ) : null}
     </li>
+  );
+}
+
+function LogoRow({ view, endpoint, canEdit, onChanged }: { view: Response; endpoint: string; canEdit: boolean; onChanged: () => void }) {
+  const confirm = useConfirm();
+  const input = React.useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  async function send(init: RequestInit) {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`${endpoint}/logo`, init);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) setError(json.error ?? `Something went wrong (HTTP ${res.status}).`);
+      onChanged();
+    } finally {
+      setBusy(false);
+      if (input.current) input.current.value = "";
+    }
+  }
+
+  function upload(file: File | undefined) {
+    if (!file) return;
+    const form = new FormData();
+    form.append("file", file);
+    void send({ method: "POST", body: form });
+  }
+
+  async function remove() {
+    if (await confirm(ENT_CARD_TEXT.confirmLogoRemove)) void send({ method: "DELETE" });
+  }
+
+  const label = view.logo.source === "upload" && view.logo.label ? ENT_CARD_TEXT.logoUploaded(view.logo.label) : view.logo.label ?? ENT_CARD_TEXT.logoNone;
+  return (
+    <>
+      <dt className="meta-label">{ENT_CARD_TEXT.logo}</dt>
+      <dd className="min-w-0 space-y-2 text-foreground">
+        <p className="break-words">{label}</p>
+        {canEdit ? (
+          <>
+            <div className="flex flex-wrap gap-2">
+              <input ref={input} type="file" accept="image/png,image/jpeg" className="sr-only" id="ent-logo-file" onChange={(e) => upload(e.target.files?.[0])} />
+              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => input.current?.click()} className="min-h-[44px]">
+                {busy ? <LuLoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <LuImage className="h-4 w-4" aria-hidden />}
+                {view.logo.source === "upload" ? ENT_CARD_TEXT.logoReplace : ENT_CARD_TEXT.logoUpload}
+              </Button>
+              {view.logo.source === "upload" ? (
+                <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={remove} className="min-h-[44px]">
+                  <LuTrash2 className="h-4 w-4" aria-hidden />
+                  {ENT_CARD_TEXT.logoRemove}
+                </Button>
+              ) : null}
+            </div>
+            <p className="text-xs text-muted-foreground">{ENT_CARD_TEXT.logoHint}</p>
+          </>
+        ) : null}
+        {error ? <p className="text-sm text-danger">{error}</p> : null}
+      </dd>
+    </>
   );
 }
 
@@ -301,6 +370,7 @@ export function EntReportCard({ endpoint, specialist = false }: { endpoint: stri
                   <dd className="min-w-0 break-words text-foreground">{data.sourceLabel}</dd>
                 </>
               ) : null}
+              <LogoRow view={data} endpoint={endpoint} canEdit={canWrite} onChanged={() => void load()} />
             </dl>
           </section>
 

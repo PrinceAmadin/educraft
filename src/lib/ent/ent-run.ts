@@ -58,6 +58,7 @@ import {
 } from "./ent-rules";
 import { entFormatChecks, readEntDocx } from "./ent-format";
 import { entAttachments, readEntSource } from "./ent-source";
+import { entLogoFor, entLogoView } from "./ent-logo";
 import { naira, type EntInputs, type EntModel } from "./finance";
 
 const TEMPLATE_PATH = path.join(process.cwd(), "prompts", "ent", "FEASIBILITY REPORT TEMPLATE.docx");
@@ -71,6 +72,8 @@ const QUIET_MS = 60_000;
 export const ENT_DEFAULT_COST_CAP_NAIRA = 3_000;
 const SUBSYSTEM = "ent";
 const ACTIVE: BusinessReportRun["status"][] = ["PENDING", "MODELLING", "WRITING"];
+/** The states a run is still being written in (arm-resume.ts carries these on from the tick). */
+export const ENT_ACTIVE: readonly string[] = ACTIVE;
 
 export class EntRunError extends Error {
   constructor(
@@ -446,7 +449,7 @@ export function entDocumentParts(run: BusinessReportRun): { text: string; cover:
   return { text: placed.text, cover, placementNotes: placed.notes, model, inputs };
 }
 
-export async function buildEntDocx(run: BusinessReportRun): Promise<{ buffer: Buffer; cover: string[]; text: string; warnings: string[] }> {
+export async function buildEntDocx(run: BusinessReportRun): Promise<{ buffer: Buffer; cover: string[]; text: string; warnings: string[]; logo: boolean }> {
   const parts = entDocumentParts(run);
   const brief = briefOf(run);
   const project = await db.project.findUniqueOrThrow({ where: { id: run.projectId }, select: { projectId: true } });
@@ -472,9 +475,11 @@ export async function buildEntDocx(run: BusinessReportRun): Promise<{ buffer: Bu
     references: [],
     includePrelims: false,
   };
-  const { doc, report } = buildEntDocument(input, parts.cover);
+  // The school logo: the one uploaded on the tab, else the built-in one for the university, else none.
+  const logo = await entLogoFor(run.projectId, brief.university).catch(() => null);
+  const { doc, report } = buildEntDocument(input, parts.cover, logo);
   const buffer = await finalizeDocx(await Packer.toBuffer(doc), ENT_PROFILE);
-  return { buffer, cover: parts.cover, text: parts.text, warnings: [...parts.placementNotes, ...report.chapters.flatMap((c) => c.warnings)] };
+  return { buffer, cover: parts.cover, text: parts.text, warnings: [...parts.placementNotes, ...report.chapters.flatMap((c) => c.warnings)], logo: Boolean(logo) };
 }
 
 export interface StoredEntChecks {
@@ -488,15 +493,15 @@ export interface StoredEntChecks {
 export async function refreshEntChecks(runId: string): Promise<StoredEntChecks | null> {
   const run = await db.businessReportRun.findUnique({ where: { id: runId } });
   if (!run || run.status !== "COMPLETED" || !run.fullOutput || !run.model) return null;
-  const { buffer, cover, text, warnings } = await buildEntDocx(run);
+  const { buffer, cover, text, warnings, logo } = await buildEntDocx(run);
   const { model, inputs } = entDocumentParts(run);
   const items = checkEntReport({ placedText: text, model, inputs });
-  const format = entFormatChecks(await readEntDocx(buffer), cover);
+  const format = entFormatChecks(await readEntDocx(buffer), cover, { logo });
   const failed = format.filter((c) => c.status === "FAIL");
   items.push(
     failed.length
       ? { id: "FORMAT", title: "The formatting rules", status: "FAIL", summary: `${failed.length} of ${format.length} formatting rules failed on the built file.`, details: failed.flatMap((c) => c.details.map((d) => `${c.id} ${c.title}: ${d}`)) }
-      : { id: "FORMAT", title: "The formatting rules", status: "PASS", summary: `All ${format.length} pass: Times New Roman 12pt, A4 and 1 inch margins, 1.5 lines, the template's headings, tables that do not break, page numbers, the cover.`, details: [] },
+      : { id: "FORMAT", title: "The formatting rules", status: "PASS", summary: `All ${format.length} pass: Times New Roman 12pt, A4 and 1 inch margins, 1.5 lines, the template's headings, tables that do not break, page numbers, the cover${logo ? " and its logo" : ""}.`, details: [] },
   );
   const stored: StoredEntChecks = {
     at: new Date().toISOString(),
@@ -515,6 +520,7 @@ export interface EntView {
   stopped: boolean;
   brief: EntBrief;
   missing: { field: EntBriefField; label: string; fillable: boolean }[];
+  logo: { source: "upload" | "built-in" | null; label: string | null };
   sourceLabel: string | null;
   subtitle: string | null;
   partCursor: number;
@@ -534,14 +540,15 @@ export interface EntView {
 export async function entView(projectDbId: string, opts: { restartStalled?: boolean } = {}): Promise<EntView> {
   const project = await entProject(projectDbId);
   const { brief, missing } = readEntBrief(project);
-  const [run, cost] = await Promise.all([
+  const [run, cost, logo] = await Promise.all([
     db.businessReportRun.findUnique({ where: { projectId: projectDbId } }),
     db.aiUsageLog.aggregate({ where: { projectId: projectDbId, subsystem: SUBSYSTEM }, _sum: { costNaira: true } }),
+    entLogoView(projectDbId, brief.university || null),
   ]);
   const missingView = missing.map((field) => ({ field, label: ENT_BRIEF_FIELDS[field], fillable: ENT_FILLABLE.includes(field) }));
   const costNaira = Math.round((cost._sum.costNaira ?? 0) * 100) / 100;
   if (!run) {
-    return { status: "NOT_STARTED", stopped: false, brief, missing: missingView, sourceLabel: null, subtitle: null, partCursor: 0, partCount: 0, lastError: null, refused: [], startedAt: null, completedAt: null, costCapNaira: null, costNaira, headline: null, checks: null, summary: null };
+    return { status: "NOT_STARTED", stopped: false, brief, missing: missingView, logo, sourceLabel: null, subtitle: null, partCursor: 0, partCount: 0, lastError: null, refused: [], startedAt: null, completedAt: null, costCapNaira: null, costNaira, headline: null, checks: null, summary: null };
   }
   const now = Date.now();
   const quiet = ACTIVE.includes(run.status) && (!run.lockedUntil || run.lockedUntil.getTime() < now) && now - run.updatedAt.getTime() > QUIET_MS;
@@ -554,6 +561,7 @@ export async function entView(projectDbId: string, opts: { restartStalled?: bool
     stopped: quiet && !opts.restartStalled,
     brief: briefOf(run),
     missing: missingView,
+    logo,
     sourceLabel: briefOf(run).sourceLabel ?? null,
     subtitle: stored?.inputs?.subtitle ?? null,
     partCursor: run.partCursor,

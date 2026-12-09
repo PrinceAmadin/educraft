@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { waitUntil } from "@/lib/background";
 import { noteSchedulerTick, tickCaller, tickOrchestrator } from "@/lib/generation/orchestrator";
 import { reconcileSubOrders } from "@/lib/services/presentation/slides-order";
+import { resumeQuietArmRuns } from "@/lib/arm-resume";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -27,6 +28,8 @@ export async function POST(req: NextRequest) {
     waitUntil(noteSchedulerTick());
     // Defence slides added to a report: once paid, to the report's own specialist, whatever path the money took.
     waitUntil(reconcileSubOrders().catch((error) => console.error("[slides] reconcile failed", error)));
+    // Papers, ENT reports and decks whose own hand-over was lost carry on without anyone opening their tab.
+    waitUntil(resumeQuietArmRuns().catch((error) => console.error("[resume] failed", error)));
   }
 
   const body = (await req.json().catch(() => null)) as { depth?: unknown; only?: unknown } | null;
