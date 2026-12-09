@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { waitUntil } from "@/lib/background";
 import Image from "next/image";
-import { LuDownload, LuExternalLink, LuFileText } from "react-icons/lu";
+import { LuDownload, LuExternalLink, LuFileArchive, LuFileText } from "react-icons/lu";
 import { CopyCitationButton } from "@/components/research/CopyCitationButton";
 import { cn } from "@/lib/utils";
 import { loadSupervisorPackage, recordSupervisorView, type SupervisorReference } from "@/lib/services/supervisor-package";
@@ -211,6 +211,16 @@ export default async function SupervisorPage({ params }: { params: { token: stri
             ))}
           </p>
         ) : null}
+        {pkg.totals.withPdf > 1 ? (
+          <a
+            href={`/api/research/${params.token}/papers.zip`}
+            download
+            className="mt-5 inline-flex min-h-[48px] items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-soft hover:bg-primary/90 print:hidden"
+          >
+            <LuFileArchive className="size-4" aria-hidden />
+            Download all {pkg.totals.withPdf} papers (.zip)
+          </a>
+        ) : null}
       </header>
 
       <TierSection
@@ -239,6 +249,16 @@ export default async function SupervisorPage({ params }: { params: { token: stri
       ) : null}
 
       <section className="mt-10 flex flex-wrap gap-3 print:hidden">
+        {pkg.totals.withPdf > 1 ? (
+          <a
+            href={`/api/research/${params.token}/papers.zip`}
+            download
+            className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            <LuFileArchive className="size-4" aria-hidden />
+            Download all papers (.zip)
+          </a>
+        ) : null}
         <a
           href={`/api/research/${params.token}/references-doc`}
           className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-foreground hover:border-primary/40"

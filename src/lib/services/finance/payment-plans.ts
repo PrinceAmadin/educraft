@@ -175,7 +175,11 @@ export type PlanLinkState =
       createdById: string;
       note: string | null;
     }
-  | { ok: false; reason: "invalid" | "wrong_service" };
+  | { ok: false; reason: "invalid" | "wrong_service" }
+  /** An older trusted link the CEO replaced: the client's current one (same email, same service) is `token`. */
+  | { ok: false; reason: "replaced"; token: string }
+  /** A trusted link that no longer works: never quietly fall back to paying up front. */
+  | { ok: false; reason: "trusted_closed" | "trusted_used" };
 
 /**
  * What a ?plan= token gives this order. A bad, used, expired or revoked link,
@@ -190,8 +194,27 @@ export async function resolvePlanOffer(
   if (!t) return null;
   if (!/^[a-f0-9]{32}$/.test(t)) return { ok: false, reason: "invalid" };
   const offer = await db.paymentPlanOffer.findUnique({ where: { token: t } });
-  if (!offer || offer.usedAt || offer.revokedAt || offer.expiresAt.getTime() < Date.now()) {
-    return { ok: false, reason: "invalid" };
+  if (!offer) return { ok: false, reason: "invalid" };
+  if (offer.usedAt || offer.revokedAt || offer.expiresAt.getTime() < Date.now()) {
+    if (!offer.trusted) return { ok: false, reason: "invalid" };
+    if (offer.usedAt) return { ok: false, reason: "trusted_used" };
+    // The client may still open the link from an older message: follow it to
+    // the open trusted link made for the same email, rather than charging them.
+    const current = offer.clientEmail
+      ? await db.paymentPlanOffer.findFirst({
+          where: {
+            trusted: true,
+            clientEmail: offer.clientEmail,
+            usedAt: null,
+            revokedAt: null,
+            expiresAt: { gt: new Date() },
+            OR: [{ serviceCode: offer.serviceCode }, { serviceCode: null }],
+          },
+          orderBy: { createdAt: "desc" },
+          select: { token: true },
+        })
+      : null;
+    return current ? { ok: false, reason: "replaced", token: current.token } : { ok: false, reason: "trusted_closed" };
   }
   if (offer.serviceCode && offer.serviceCode !== ctx.serviceCode) return { ok: false, reason: "wrong_service" };
   const email = ctx.email?.trim().toLowerCase();

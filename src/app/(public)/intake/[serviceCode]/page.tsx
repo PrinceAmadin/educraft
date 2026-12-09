@@ -2,7 +2,7 @@ import { BackToServices } from "@/components/intake/BackToServices";
 import type { Metadata } from "next";
 import { isTopicUpgradeService } from "@/lib/topics/rules";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { getServiceByCode } from "@/lib/services/intake";
 import { resolveTemplate } from "@/lib/intake-templates";
@@ -66,6 +66,15 @@ export default async function IntakeServicePage({
 
   // An instalment plan link. A bad one falls back to the standard terms, said plainly.
   const planLink = await resolvePlanOffer(searchParams.plan, { serviceCode: service.serviceCode });
+  // An older trusted link the CEO has since replaced: carry on with the current one.
+  if (planLink && !planLink.ok && planLink.reason === "replaced") {
+    const keep = new URLSearchParams();
+    for (const [k, v] of Object.entries(searchParams)) if (k !== "plan" && typeof v === "string") keep.set(k, v);
+    keep.set("plan", planLink.token);
+    redirect(`/intake/${encodeURIComponent(service.serviceCode)}?${keep.toString()}`);
+  }
+  // A trusted link that no longer works must not quietly turn into a pay-first form.
+  const deadTrusted = planLink && !planLink.ok && (planLink.reason === "trusted_closed" || planLink.reason === "trusted_used") ? planLink.reason : null;
   const plan = planLink?.ok
     ? { token: (searchParams.plan ?? "").trim(), shares: planLink.shares, trusted: planLink.trusted, clientEmail: planLink.clientEmail }
     : null;
@@ -108,13 +117,39 @@ export default async function IntakeServicePage({
             {INSTALMENT_TEXT.intakeBody} {INSTALMENT_TEXT.summary(planLink.shares)}.
           </p>
         </div>
-      ) : planLink ? (
+      ) : deadTrusted ? null : planLink ? (
         <p role="status" className="mb-8 rounded-2xl bg-zone p-4 text-sm text-muted-foreground">
           {planLink.reason === "wrong_service" ? INSTALMENT_TEXT.linkWrongService : INSTALMENT_TEXT.linkInvalid}
         </p>
       ) : null}
 
-      {template ? (
+      {deadTrusted ? (
+        <div role="status" className="rounded-2xl bg-zone p-6 text-sm">
+          <p className="font-medium text-foreground">
+            {deadTrusted === "trusted_used" ? INSTALMENT_TEXT.trustedLinkUsedHeading : INSTALMENT_TEXT.trustedLinkClosedHeading}
+          </p>
+          <p className="mt-1 text-muted-foreground">
+            {deadTrusted === "trusted_used" ? INSTALMENT_TEXT.trustedLinkUsed : INSTALMENT_TEXT.trustedLinkClosed}
+          </p>
+          <div className="mt-4 flex flex-wrap gap-x-6 gap-y-3">
+            {deadTrusted === "trusted_used" ? (
+              <Link href="/client" className="inline-flex min-h-[48px] items-center text-sm font-medium text-primary hover:underline">
+                Go to my dashboard
+              </Link>
+            ) : (
+              <a href={hq.whatsappUrl} className="inline-flex min-h-[48px] items-center text-sm font-medium text-primary hover:underline">
+                Message us on WhatsApp ({hq.phone})
+              </a>
+            )}
+            <Link
+              href={`/intake/${encodeURIComponent(service.serviceCode)}`}
+              className="inline-flex min-h-[48px] items-center text-sm text-muted-foreground hover:text-foreground hover:underline"
+            >
+              {INSTALMENT_TEXT.trustedLinkPayInstead}
+            </Link>
+          </div>
+        </div>
+      ) : template ? (
         <IntakeForm
           plan={plan}
           template={template}

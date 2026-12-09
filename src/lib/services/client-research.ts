@@ -97,7 +97,7 @@ export async function clientPaper(
   };
 }
 
-/** The kept references of one of the client's projects with shared research, for the Word file. */
+/** The kept references of one of the client's projects with shared research, for the Word file and the papers zip. */
 export async function clientReferenceList(scope: ClientScope, code: string) {
   const project = await db.project.findFirst({
     where: { projectId: readCode(code), clientId: { in: scope.clientIds } },
@@ -110,7 +110,7 @@ export async function clientReferenceList(scope: ClientScope, code: string) {
           releasedToClientAt: true,
           references: {
             where: { status: "KEPT" },
-            select: { title: true, proposedTitle: true, authors: true, year: true, journal: true, doi: true },
+            select: { title: true, proposedTitle: true, authors: true, year: true, journal: true, doi: true, pdfBlobPath: true, driveFileId: true },
           },
         },
       },

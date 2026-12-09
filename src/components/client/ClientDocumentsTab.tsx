@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { DownloadLink } from "@/components/shared/DownloadLink";
-import { LuBookOpen, LuDownload, LuExternalLink, LuFileText, LuLock } from "react-icons/lu";
+import { LuBookOpen, LuDownload, LuExternalLink, LuFileArchive, LuFileText, LuLock } from "react-icons/lu";
 import type { ClientDocument, ClientProjectView } from "@/lib/services/client-portal";
 import { getClientDocuments } from "@/lib/services/client-portal";
 import { getClientResearch } from "@/lib/services/client-research";
@@ -77,13 +77,29 @@ export async function ClientDocumentsTab({
                 : `${research.downloadableCount === 1 ? "1 is" : `${research.downloadableCount} are`} free to download here; for the rest, your university library can give you the full text.`}
             </p>
           </div>
-          <DownloadLink
-            href={`${api}/research/references`}
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
-          >
-            <LuDownload className="size-4" aria-hidden />
-            Download the reference list (Word)
-          </DownloadLink>
+          <div className="flex flex-wrap gap-x-4 gap-y-2">
+            {research.downloadableCount > 1 ? (
+              <DownloadLink
+                href={`${api}/research/papers.zip`}
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
+              >
+                <LuFileArchive className="size-4" aria-hidden />
+                Download all {research.downloadableCount} papers (zip)
+              </DownloadLink>
+            ) : null}
+            <DownloadLink
+              href={`${api}/research/references`}
+              className={cn(
+                "inline-flex min-h-11 items-center gap-2 rounded-lg px-4 text-sm font-medium transition-colors",
+                research.downloadableCount > 1
+                  ? "text-primary hover:bg-elevated"
+                  : "bg-primary text-primary-foreground hover:bg-primary-hover"
+              )}
+            >
+              <LuDownload className="size-4" aria-hidden />
+              Download the reference list (Word)
+            </DownloadLink>
+          </div>
           <ul className="divide-y divide-border/80">
             {research.papers.map((p) => (
               <li key={p.id} className="flex items-start gap-3 py-3.5">

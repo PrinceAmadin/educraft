@@ -7,6 +7,7 @@ import {
   LuChevronUp,
   LuCircleAlert,
   LuDownload,
+  LuFileArchive,
   LuFolderOpen,
   LuLoaderCircle,
   LuRotateCcw,
@@ -579,6 +580,14 @@ export function ResearchPanel({ projectCode, generationState = null }: { project
                 <a href={job.driveFolderLink} target="_blank" rel="noopener noreferrer">
                   <LuFolderOpen className="size-4" aria-hidden />
                   PDFs in Drive ({drivePdfCount})
+                </a>
+              </Button>
+            ) : null}
+            {drivePdfCount > 0 ? (
+              <Button size="sm" asChild>
+                <a href={`/api/worker/projects/${projectCode}/research/papers.zip`} download>
+                  <LuFileArchive className="size-4" aria-hidden />
+                  Download all papers ({drivePdfCount})
                 </a>
               </Button>
             ) : null}

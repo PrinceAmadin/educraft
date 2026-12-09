@@ -241,6 +241,12 @@ export const INSTALMENT_TEXT = {
   trustedLinkNeedsNoPayment: "This link needs no payment: send the form and your project starts.",
   trustedEmailMismatch: "This link was made for a different email address. Use the email EduCraft has for you, or ask us for a new link.",
   trustedNotForTopic: "A trusted link cannot be used for a topic package.",
+  trustedLinkClosedHeading: "This link is no longer active",
+  trustedLinkClosed:
+    "EduCraft gave you a link to start without paying, but this one has been replaced or has expired. Message us for your current link: you won't need to pay to start.",
+  trustedLinkUsedHeading: "This link has already been used",
+  trustedLinkUsed: "An order has already been placed with this link. You can follow it from your dashboard.",
+  trustedLinkPayInstead: "Order and pay at the standard terms instead",
   staffDueLine: (n: number, days: number) =>
     days <= 0 ? `INSTALMENT ${n} DUE TODAY` : `INSTALMENT ${n} DUE ${days} DAY${days === 1 ? "" : "S"}`,
 };

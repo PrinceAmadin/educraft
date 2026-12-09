@@ -10,6 +10,7 @@ import { formatDate } from "@/lib/utils";
 import { hasPdf } from "@/lib/services/research-files";
 import { MIN_MERGE } from "@/lib/chapter-merge";
 import { MergeChaptersControl } from "@/components/documents/MergeChaptersControl";
+import { LuFileArchive } from "react-icons/lu";
 
 const QA_PASSED = ["APPROVED", "BALANCE_VERIFIED", "DELIVERED", "SUPERVISOR_CORRECTIONS", "COMPLETED"];
 
@@ -160,6 +161,16 @@ export async function DocumentsTab({
                 <span className="text-muted-foreground">Not shared with the client.</span>
               )}
             </p>
+            {withPdf > 0 ? (
+              <a
+                href={`/api/admin/projects/${encodeURIComponent(project.projectId)}/research/papers.zip`}
+                download
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
+              >
+                <LuFileArchive className="size-4" aria-hidden />
+                Download all {withPdf} papers (zip)
+              </a>
+            ) : null}
             <ResearchShareControl
               projectCode={project.projectId}
               shared={Boolean(job.releasedToClientAt)}
