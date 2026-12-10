@@ -53,7 +53,7 @@ export interface FormatProfile {
   textWidth: number;
   /** null = one column. A paper's body runs in two, with `space` twips between them. */
   columns: { count: 2; space: number } | null;
-  /** Top, header-rule and bottom borders only (the engineering and journal table style). */
+  /** Top, header-rule and bottom borders only: every report and paper since 10 Dec 2026. */
   threeLineTables: boolean;
   headings: HeadingProfile;
   /** "none" = 1.1, 1.1.1 numbering; "roman-letter" = I. INTRODUCTION with A. lettered subheads. */
@@ -86,7 +86,10 @@ export const FYP_PROFILE: FormatProfile = {
   page: PAGE,
   textWidth: TEXT_WIDTH,
   columns: null,
-  threeLineTables: false,
+  // Every report's tables are three-line: a rule above the header, one under it, one at the foot, nothing
+  // else (founder, 10 Dec 2026, from EC-00010's Table 2.1). Until then only Engineering had them and every
+  // other report printed a full grid.
+  threeLineTables: true,
   // The house rules themselves (`formatting_rules.md` AL2-AL4), which the gate also reads, so a
   // report's format and the rule it is judged by cannot drift apart. A NALT report overrides them
   // through `headingProfileFor`, as it always has; a journal paper has its own below.
@@ -96,7 +99,10 @@ export const FYP_PROFILE: FormatProfile = {
   prelims: true,
 };
 
-/** The same report with three-line tables, which is what the ENGINEERING section has always had. */
+/**
+ * The ENGINEERING section's report. Since every report took three-line tables (10 Dec 2026) it differs
+ * from the standard only in its id, kept so the gate and the logs still name the section.
+ */
 export const ENGINEERING_PROFILE: FormatProfile = { ...FYP_PROFILE, id: "ENGINEERING", threeLineTables: true };
 
 // ─── The journal paper (§3.11) ───────────────────────────────────────────────

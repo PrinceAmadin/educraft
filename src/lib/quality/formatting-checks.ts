@@ -1363,7 +1363,7 @@ export function runFormattingChecks(
         pass: "Three-line tables: top rule, a rule under the header row, bottom rule (0.5pt).",
         na: threeLineTables
           ? "The document has no tables."
-          : "Three-line tables apply to Engineering reports and journal papers only.",
+          : "This format does not use three-line tables.",
       },
       { na: !threeLineTables || noTables },
     );
@@ -1396,7 +1396,7 @@ export function runFormattingChecks(
         pass: "No vertical borders.",
         na: threeLineTables
           ? "The document has no tables."
-          : "The no-vertical-borders rule belongs to the three-line table formats.",
+          : "This format does not use three-line tables.",
       },
       { na: !threeLineTables || noTables },
     );

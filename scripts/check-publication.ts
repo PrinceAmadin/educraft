@@ -320,10 +320,10 @@ check(
     FYP_PROFILE.page.margin.left === 1440,
 );
 check(
-  "one column, preliminary pages, no three-line tables",
+  "one column, preliminary pages, three-line tables (every report since 10 Dec 2026)",
   FYP_PROFILE.columns === null &&
     FYP_PROFILE.prelims &&
-    !FYP_PROFILE.threeLineTables,
+    FYP_PROFILE.threeLineTables,
 );
 // Not a transcription of the house rules but the house rules themselves: `HOUSE_HEADINGS` is what
 // the gate reads for every non-NALT report, so a report's format cannot disagree with its gate.
@@ -344,7 +344,7 @@ check(
     JSON.stringify({ h1: "upper", h2: "upper", h3: "title" }),
 );
 check(
-  "the engineering profile differs from the standard in exactly one thing",
+  "the engineering profile differs from the standard only in its id",
   (() => {
     const differing = (
       Object.keys(FYP_PROFILE) as (keyof typeof FYP_PROFILE)[]
@@ -353,11 +353,7 @@ check(
         JSON.stringify(FYP_PROFILE[k]) !==
         JSON.stringify(ENGINEERING_PROFILE[k]),
     );
-    return (
-      differing.length === 2 &&
-      differing.includes("id") &&
-      differing.includes("threeLineTables")
-    );
+    return differing.length === 1 && differing.includes("id");
   })(),
   (Object.keys(FYP_PROFILE) as (keyof typeof FYP_PROFILE)[]).filter(
     (k) =>

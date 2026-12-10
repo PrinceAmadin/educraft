@@ -55,8 +55,8 @@ function check(label: string, ok: boolean, detail = "") {
  * Re-record ONLY when changing the shipped formats is the point of the commit.
  */
 const GOLDEN: Record<string, { doc: string; styles: string }> = {
-  STD: { doc: "7d0c36e3c8885b1fc788b034ca3b98d61de6656cc80eca023be0c0edb8815222", styles: "d1e64aa31d47a391775a469ac444e4eb701d501e72e4a39a9752e207714dcb26" },
-  ENG: { doc: "a3de11775cfae6228d3c4e337071bdb5f359e942126cee8241fd0b9d00a02ec4", styles: "d1e64aa31d47a391775a469ac444e4eb701d501e72e4a39a9752e207714dcb26" },
+  STD: { doc: "69fac24d485ac45a3a1550a36069640624522167f57b0a3feec15e99833bc9a6", styles: "d1e64aa31d47a391775a469ac444e4eb701d501e72e4a39a9752e207714dcb26" },
+  ENG: { doc: "e118aeed0fee37488a3a9975d5c8f8b7b44d002859c5149eb0b0688767d8b04c", styles: "d1e64aa31d47a391775a469ac444e4eb701d501e72e4a39a9752e207714dcb26" },
 };
 
 const UPDATE_GOLDEN = process.argv.includes("--update-golden");
@@ -342,9 +342,13 @@ async function checkReport(engineering: boolean, outDir: string | null) {
   const coverEnd = allParas.findIndex((t) => t === "BY");
   const cover = allParas.slice(0, coverEnd - 1);
   const want = input(engineering);
-  eq(`${label} cover: topic, name, matric number, date only`, cover, [want.title.toUpperCase(), want.student.name.toUpperCase(), want.student.matric, "OCTOBER, 2026"]);
+  // The order form had the matric number in small letters (EC-00010: "23/sci01/093"): cover and title page print it in capitals.
+  eq(`${label} cover: topic, name, matric number, date only, all in capitals`, cover, [want.title.toUpperCase(), want.student.name.toUpperCase(), "19/ENG04/001", "OCTOBER, 2026"]);
+  check(`${label} cover: every line in capitals`, cover.every((t) => t === t.toUpperCase()), cover.join(" / "));
   const titleStart = coverEnd - 1;
   const titleLines = allParas.slice(titleStart, allParas.indexOf("DECLARATION"));
+  check(`${label} title page: the matric number in capitals, never as typed`, titleLines.includes("19/ENG04/001") && !allParas.some((t) => t.includes("19/eng04/001")), titleLines.join(" / "));
+  check(`${label} title page: every line in capitals but the degree's own abbreviation`, titleLines.every((t) => t.replace(/\((?:B|M)\.[A-Za-z.]+\)/g, "") === t.replace(/\((?:B|M)\.[A-Za-z.]+\)/g, "").toUpperCase()), titleLines.join(" / "));
   check(`${label} title page: BY, statement in capitals, supervisor, date`, titleLines[1] === "BY" && titleLines.some((t) => t.startsWith("A PROJECT SUBMITTED TO THE DEPARTMENT OF")) && titleLines.includes("SUPERVISED BY: DR. K. BELLO") && titleLines[titleLines.length - 1] === "OCTOBER, 2026", titleLines.join(" / "));
   const wantDegree = engineering ? "THE DEGREE OF BACHELOR OF ENGINEERING (B.Eng)" : "THE DEGREE OF BACHELOR OF SCIENCE (B.Sc)";
   check(`${label} title page names the degree (FIX 1)`, titleLines.some((t) => t.endsWith(`FOR THE AWARD OF ${wantDegree}`)), titleLines.join(" / "));
@@ -405,12 +409,10 @@ async function checkReport(engineering: boolean, outDir: string | null) {
   check(`${label} T1 rows cannot split`, dataTables.length === 3 && dataTables.every((t) => (t.match(/<w:trPr>/g) ?? []).length === (t.match(/<w:cantSplit/g) ?? []).length));
   check(`${label} T1 kept together (keepNext)`, dataTables.every((t) => /<w:keepNext/.test(t)));
   const tblBorders = dataTables.map((t) => /<w:tblBorders>[\s\S]*?<\/w:tblBorders>/.exec(t)?.[0] ?? "");
-  if (engineering) {
-    check(`${label} T2 three-line: top and bottom 0.5pt, header rule`, tblBorders.every((b) => /<w:top w:val="single" [^>]*w:sz="4"/.test(b) && /<w:bottom w:val="single" [^>]*w:sz="4"/.test(b)) && dataTables.every((t) => /<w:tcBorders>[\s\S]*?<w:bottom w:val="single"/.test(t)));
-    check(`${label} T3 no vertical or inside lines`, tblBorders.every((b) => /<w:left w:val="none"/.test(b) && /<w:right w:val="none"/.test(b) && /<w:insideV w:val="none"/.test(b) && /<w:insideH w:val="none"/.test(b)));
-  } else {
-    check(`${label} standard tables: single 0.5pt grid`, tblBorders.every((b) => (b.match(/w:val="single"/g) ?? []).length === 6 && !/w:sz="(?!4")/.test(b)));
-  }
+  // Every report's tables are three-line since 10 Dec 2026 (founder, EC-00010's Table 2.1 printed a full grid).
+  check(`${label} T2 three-line: top and bottom 0.5pt, header rule`, tblBorders.length > 0 && tblBorders.every((b) => /<w:top w:val="single" [^>]*w:sz="4"/.test(b) && /<w:bottom w:val="single" [^>]*w:sz="4"/.test(b)) && dataTables.every((t) => /<w:tcBorders>[\s\S]*?<w:bottom w:val="single"/.test(t)));
+  check(`${label} T3 no vertical or inside lines`, tblBorders.every((b) => /<w:left w:val="none"/.test(b) && /<w:right w:val="none"/.test(b) && /<w:insideV w:val="none"/.test(b) && /<w:insideH w:val="none"/.test(b)));
+  check(`${label} T3 no cell draws a vertical line`, !dataTables.some((t) => /<w:tcBorders>[\s\S]*?<w:(?:left|right) w:val="(?!none|nil)/.test(t)));
   check(`${label} T4 no shading`, !/<w:shd /.test(doc));
   const beforeTable = (t: string) => doc.slice(0, doc.indexOf(t)).match(/<w:p(?:\s[^>]*)?>(?:(?!<w:p[ >])[\s\S])*?<\/w:p>\s*$/)?.[0] ?? "";
   check(`${label} T5-T7 caption above every table in Table Caption`, dataTables.every((t) => beforeTable(t).includes('<w:pStyle w:val="TableCaption"/>')));

@@ -1023,6 +1023,15 @@ const PAGE_LINES = 24;
 const linesFor = (text: string) => Math.max(1, Math.ceil(text.length / 58));
 const blanks = (n: number) => Array.from({ length: Math.max(0, n) }, blank);
 const boldCentred = (text: string) => centred([plain(text, { bold: true })]);
+/**
+ * A line of the cover or the title page: always in capitals, whatever the client typed on the form
+ * ("23/sci01/093" prints 23/SCI01/093; founder, 10 Dec 2026). Only the submission statement keeps the
+ * degree's own abbreviation ("B.Sc"), which PRELIM_TEXT.submission already sets.
+ */
+const capsCentred = (text: string) => boldCentred(text.toUpperCase());
+
+/** The matric number as every page prints it: in capitals, as the cover and title page show it. */
+export const matricAsPrinted = (matric: string | null | undefined): string | null => (matric?.trim() ? matric.trim().toUpperCase() : null);
 
 /** Cover (template): the topic at the top, the name and matric number in the middle, the date at the foot. No number is shown. */
 function coverPage(input: AssemblyInput, matric: string): Paragraph[] {
@@ -1030,12 +1039,12 @@ function coverPage(input: AssemblyInput, matric: string): Paragraph[] {
   const free = PAGE_LINES - linesFor(title) - 3;
   const top = Math.min(10, Math.ceil(free / 2));
   return [
-    boldCentred(title),
+    capsCentred(title),
     ...blanks(top),
-    boldCentred(input.student.name.toUpperCase()),
-    boldCentred(matric),
+    capsCentred(input.student.name),
+    capsCentred(matric),
     ...blanks(Math.min(10, free - top)),
-    boldCentred(submissionDate(input.submission)),
+    capsCentred(submissionDate(input.submission)),
   ];
 }
 
@@ -1059,17 +1068,17 @@ function titlePage(input: AssemblyInput, degree: string, matric: string, supervi
     over--;
   }
   return [
-    boldCentred(title),
+    capsCentred(title),
     ...blanks(gaps[0]),
-    boldCentred(PRELIM_TEXT.by),
-    boldCentred(input.student.name.toUpperCase()),
-    boldCentred(matric),
+    capsCentred(PRELIM_TEXT.by),
+    capsCentred(input.student.name),
+    capsCentred(matric),
     ...blanks(gaps[1]),
     boldCentred(statement),
     ...blanks(gaps[2]),
-    boldCentred(PRELIM_TEXT.supervisedBy(supervisor)),
+    capsCentred(PRELIM_TEXT.supervisedBy(supervisor)),
     ...blanks(gaps[3]),
-    boldCentred(submissionDate(input.submission)),
+    capsCentred(submissionDate(input.submission)),
   ];
 }
 
@@ -1111,7 +1120,7 @@ function contentsPage(pageBreakBefore = true): (Paragraph | TableOfContents)[] {
 
 function preliminaryChildren(input: AssemblyInput, ctx: Ctx, counts: { tables: number; figures: number }): (Paragraph | Table | TableOfContents)[] {
   const degree = getDegreeFromDepartment(input.department, { faculty: input.faculty, institution: input.university, level: input.degreeLevel });
-  const matric = orPlaceholder(input.student.matric, PRELIM_TEXT.matricPlaceholder, ctx);
+  const matric = orPlaceholder(matricAsPrinted(input.student.matric), PRELIM_TEXT.matricPlaceholder, ctx);
   const supervisor = orPlaceholder(input.supervisor, PRELIM_TEXT.supervisorPlaceholder, ctx);
   const hod = orPlaceholder(input.hod, PRELIM_TEXT.hodPlaceholder, ctx);
   const dept = input.department.replace(/^department of\s+/i, "");
@@ -1346,7 +1355,7 @@ export function buildReportDocument(input: AssemblyInput, opts: { front?: FrontP
   if (front === "cover-title") {
     // Same numbering as the complete report: the cover counts as i and shows nothing, the title page shows ii.
     const degree = getDegreeFromDepartment(input.department, { faculty: input.faculty, institution: input.university, level: input.degreeLevel });
-    const matric = orPlaceholder(input.student.matric, PRELIM_TEXT.matricPlaceholder, ctx);
+    const matric = orPlaceholder(matricAsPrinted(input.student.matric), PRELIM_TEXT.matricPlaceholder, ctx);
     const supervisor = orPlaceholder(input.supervisor, PRELIM_TEXT.supervisorPlaceholder, ctx);
     sections.push({
       properties: { page: page(NumberFormat.LOWER_ROMAN, 1) },

@@ -198,7 +198,7 @@ const replaceOnce = (s: string, a: string | RegExp, b: string) => {
   eq("clean fixture: no check fails", failed(clean.checks), []);
   check("clean fixture: full marks, passed", clean.score.qualityScore === QUALITY_TOTAL && clean.score.passed, `${clean.score.qualityScore}, passed ${clean.score.passed}`);
   eq("clean fixture: layer scores", [clean.score.formattingScore, clean.score.structuralScore, clean.score.referenceScore, clean.score.voiceScore], [LAYER_TOTALS.formatting, LAYER_TOTALS.structural, LAYER_TOTALS.reference, LAYER_TOTALS.voice]);
-  eq("clean fixture: not-applicable rules", clean.checks.filter((c) => c.status === "NA").map((c) => c.id), ["T2", "T3", "LA1", "LA2", "LA3", "PUB1", "PUB2", "ST17", "ST18", "ST19"]);
+  eq("clean fixture: not-applicable rules", clean.checks.filter((c) => c.status === "NA").map((c) => c.id), ["LA1", "LA2", "LA3", "PUB1", "PUB2", "ST17", "ST18", "ST19"]);
   check("FIX 2: Davis (1989) is a WARN on the reference check, not a failure", statusOf(clean.checks, "REF") === "WARN" && byId(clean.checks, "REF").issues.some((i) => i.level === "WARN" && /Davis \(1989\) is cited but is not among the verified references/.test(i.message)));
   check("FIX 2: Yamane (1967) is a WARN too", byId(clean.checks, "REF").issues.some((i) => i.level === "WARN" && /Yamane \(1967\)/.test(i.message)));
   check("FIX 2: the known citations cost no point", clean.score.referenceScore === 1);

@@ -60,7 +60,7 @@ Generate each page clearly separated by the marker `[PAGE BREAK]` between pages.
 2. Faculty name (e.g., "FACULTY OF ENGINEERING")
 3. Department name (e.g., "DEPARTMENT OF ELECTRICAL AND ELECTRONIC ENGINEERING")
 4. A horizontal rule or spacing separator
-5. Project title (Title Case, in bold, wrapped across lines if long)
+5. Project title (ALL CAPS, in bold, wrapped across lines if long)
 6. Submission statement:
    `A Project Submitted to the Department of {department}, Faculty of {faculty},`
    `{university}, in Partial Fulfilment of the Requirements for the Award of`
@@ -72,8 +72,9 @@ Generate each page clearly separated by the marker `[PAGE BREAK]` between pages.
 
 **Formatting:**
 - All text centred
+- EVERY line of the cover page is in CAPITAL LETTERS, whatever case the client typed on the form: the title, the name, the matriculation number (23/sci01/093 is printed 23/SCI01/093), the statement, the supervisor and the date. Only the degree's own abbreviation keeps its case, e.g. (B.Sc).
 - University name: 14pt Bold, ALL CAPS
-- Project title: 14pt Bold, Title Case
+- Project title: 14pt Bold, ALL CAPS
 - All other text: 12pt, Times New Roman
 - Line spacing: 2.0
 - No page number shown
@@ -102,7 +103,7 @@ Generate each page clearly separated by the marker `[PAGE BREAK]` between pages.
 
 **Note:** Title page is nearly identical to cover page but omits supervisor attribution and uses "BY" instead of "Supervised by."
 
-**Formatting:** Same as cover page — all centred, 12pt TNR, 2.0 spacing.
+**Formatting:** Same as cover page — all centred, 12pt TNR, 2.0 spacing, and EVERY line in CAPITAL LETTERS whatever case the client typed (the matriculation number included); only the degree abbreviation, e.g. (B.Sc), keeps its case.
 
 ---
 

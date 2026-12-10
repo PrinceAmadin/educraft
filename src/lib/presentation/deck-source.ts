@@ -128,7 +128,7 @@ export async function deckReportInfo(projectDbId: string): Promise<DeckReportInf
     department: p.client.department?.trim() || "",
     section: (lookupDepartment(p.client.department)?.section ?? null) as SectionKey | null,
     student: p.client.fullName,
-    matric: p.matricNumber,
+    matric: p.matricNumber?.trim() ? p.matricNumber.trim().toUpperCase() : null,
     supervisor: p.supervisorName,
     university: p.client.university?.name ?? null,
     chapterReport,

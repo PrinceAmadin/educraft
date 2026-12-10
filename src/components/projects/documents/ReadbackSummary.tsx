@@ -31,7 +31,7 @@ export function ReadbackSummary({
   /** What is happening to the file while it has no read-back yet (a running fix's stage); "Reading the file…" otherwise. */
   pending?: string | null;
 }) {
-  if (!readback) return <ReadingFile label={pending ?? null} className={className} />;
+  if (!readback) return <WorkingStatus label={pending ?? "Reading the file…"} slow="Reading this file is taking longer than usual. Refresh the page to check again." className={className} />;
   const s = readback.summary;
   const c = readback.comparedToDraft;
   const blanks = s?.placeholders ?? [];
@@ -99,41 +99,42 @@ export function ReadbackSummary({
   );
 }
 
-/** How long the card keeps refreshing itself while it waits for the file to be read (a read takes seconds). */
-const READ_WAIT_MS = 5 * 60_000;
-const READ_POLL_MS = 4_000;
+/** How long a card keeps refreshing itself while it waits (a read takes seconds, a check about a minute). */
+const WAIT_MS = 5 * 60_000;
+const POLL_MS = 4_000;
 
 /**
- * The file has no read-back yet: a working status, never a request to refresh. The card refreshes
- * itself until the read lands, and says so plainly if it is taking far longer than a read does.
+ * Something is being done to the file (read, checked, fixed): a working status, never a request to
+ * refresh. The card refreshes itself until the result lands, and says so plainly (`slow`) if it takes far
+ * longer than it should. Shared by the file summary and the specialist's "being checked" line.
  */
-function ReadingFile({ label, className }: { label: string | null; className?: string }) {
+export function WorkingStatus({ label, slow, className }: { label: string; slow: string; className?: string }) {
   const router = useRouter();
-  const [slow, setSlow] = React.useState(false);
+  const [late, setLate] = React.useState(false);
   React.useEffect(() => {
     const started = Date.now();
     const id = window.setInterval(() => {
-      if (Date.now() - started > READ_WAIT_MS) {
-        setSlow(true);
+      if (Date.now() - started > WAIT_MS) {
+        setLate(true);
         window.clearInterval(id);
         return;
       }
       router.refresh();
-    }, READ_POLL_MS);
+    }, POLL_MS);
     return () => window.clearInterval(id);
   }, [router]);
-  if (slow) {
+  if (late) {
     return (
-      <p className={cn("flex items-center gap-2 text-[13px] text-muted-foreground", className)} role="status" data-readback="slow">
+      <p className={cn("flex items-center gap-2 text-[13px] text-muted-foreground", className)} role="status" data-working="slow">
         <LuCircleAlert className="size-4 shrink-0 text-gold" aria-hidden />
-        Reading this file is taking longer than usual. Refresh the page to check again.
+        {slow}
       </p>
     );
   }
   return (
-    <p className={cn("flex items-center gap-2 text-sm font-medium text-primary", className)} role="status" data-readback="reading">
+    <p className={cn("flex items-center gap-2 text-sm font-medium text-primary", className)} role="status" data-working="running">
       <LuLoaderCircle className="size-4 shrink-0 animate-spin" aria-hidden />
-      {label ?? "Reading the file…"}
+      {label}
     </p>
   );
 }

@@ -33,7 +33,7 @@ export function assemblyInput(engineering: boolean): AssemblyInput {
   return {
     projectCode: "EC-CHECK",
     title: engineering ? "Compressive Strength of Concrete with Rice Husk Ash" : "Mobile Money Adoption Among Market Traders in Lagos",
-    student: { name: "Ada Obi", matric: "190404001" },
+    student: { name: "Ada Obi", matric: "19/eng04/001" },
     university: "University of Lagos",
     faculty: engineering ? "Engineering" : "Management Sciences",
     department: engineering ? "Civil Engineering" : "Business Administration",

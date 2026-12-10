@@ -7,7 +7,7 @@ import { LuCircleAlert, LuCircleCheck, LuDownload, LuFileCheck, LuLoaderCircle, 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { PrivateFilePicker } from "@/components/files/PrivateFilePicker";
-import { ReadbackSummary } from "@/components/projects/documents/ReadbackSummary";
+import { ReadbackSummary, WorkingStatus } from "@/components/projects/documents/ReadbackSummary";
 import { ChapterCheckResult } from "@/components/projects/documents/ChapterCheckResult";
 import type { AiTextView, CheckView } from "@/lib/quality/chapter-gate";
 import { fixRunningText, type UploadFixView } from "@/lib/quality/upload-fix";
@@ -237,7 +237,9 @@ function DeliverableRow({ projectCode, deliverable: d }: { projectCode: string; 
         <div className="space-y-1.5">
           {mine.check?.status === "FAILED" ? <p className="text-sm font-medium text-danger">{t.uploadFailed}</p> : null}
           {mine.check?.status === "PASSED" ? <p className="text-sm text-success">{t.uploadPassed(mine.check.passedCount ?? 0, mine.check.applicable ?? 0)}</p> : null}
-          {!mine.check || mine.check.status === "RUNNING" ? <p className="text-sm text-muted-foreground">{t.uploadChecking}</p> : null}
+          {!mine.check || mine.check.status === "RUNNING" ? (
+            <WorkingStatus label={d.fix?.live ? fixRunningText(d.fix) : t.uploadChecking} slow="The check is taking longer than usual. Refresh the page to check again." />
+          ) : null}
           <ChapterCheckResult
             check={mine.check}
             checking={!mine.check || mine.check.status === "RUNNING"}

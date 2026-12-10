@@ -117,8 +117,8 @@ The default profile is **FYP_STANDARD** unless the project specifies otherwise.
 | Rule | Requirement |
 |---|---|
 | T1 | Tables must **not break across pages unnecessarily** — rows must have allow_break_across_pages = False |
-| T2 | **Engineering tables: three-line format only** — top border, header-bottom border, bottom border (0.5pt) |
-| T3 | **No vertical borders** on tables (engineering standard) |
+| T2 | **Every table: three-line format only** — a top border, a border under the header row, a bottom border (0.5pt), and NO other lines: no vertical lines, no lines between body rows, no outer box |
+| T3 | **No vertical borders** on any table |
 | T4 | No shading, colours, or background fills on table cells |
 | T5 | Table caption must exist for every table |
 | T6 | Table captions placed **ABOVE the table**, centre-aligned |
@@ -212,7 +212,7 @@ The generation system applies the correct profile at runtime. The prompt loader 
 | **FYP_STANDARD** | Default. All rules above apply as written. |
 | **FYP_PROPOSAL** | Line spacing 1.5 (not 2.0). Page count 15–20. |
 | **TERM_PAPER** | TOC optional under 30 pages. Equation two-column table not required. |
-| **ENGINEERING** | Three-line tables strictly enforced. Equation table strictly enforced. Diagrams black and white only. |
+| **ENGINEERING** | Equation table strictly enforced. Diagrams black and white only. (Three-line tables apply to every profile.) |
 | **NURSING_NMCN** | Block-style paragraphing. Quotations over 40 words: free-standing block, single spacing, no quotation marks. APA 7th. |
 | **PUBLICATION** | 10pt body, 14pt title, 9pt captions. Two-column layout. US Letter. Compact spacing. Equation numbers in parentheses: `(1)`, `(2)`. |
 
