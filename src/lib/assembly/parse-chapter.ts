@@ -348,6 +348,10 @@ export function parseChapter(raw: string, chapter: number | null = null): Parsed
       const rows: string[] = [trimmed];
       while (i + 1 < lines.length && isPipeRow(lines[i + 1].trim()) && !pipedEquationHere(lines[i + 1].trim(), chapter)) rows.push(lines[++i].trim());
       if (rows.length < 2 && !pendingTableCaption) {
+        // A lone "|---|---|" is the rule line of a table that is not there: the one under a piped
+        // equation ("| eq | 3.1 |" then "|---|---|", EC-00010, 10 Dec 2026), or that line read back from a
+        // Word file built before this. Never a paragraph: it printed as text and hid the "where" after it.
+        if (isAlignmentRow(trimmed)) continue;
         para.push(trimmed);
         continue;
       }

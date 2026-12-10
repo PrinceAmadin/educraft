@@ -35,6 +35,8 @@ import {
   FIX_VIEW_TEXT,
   FIXES_SCHEMA,
   isolateChapter,
+  dropLoneRules,
+  repairCaptionPairing,
   isSupportFailure,
   MAX_FIX_CALLS_PER_ROUND,
   MAX_FIX_ROUNDS,
@@ -234,6 +236,17 @@ export async function fixUploadedText(projectDbId: string, chapter: number, inpu
   if (isolated) {
     text = isolated.text;
     fixed.push(FIX_VIEW_TEXT.fixedLines.isolated(chapter, isolated.dropped));
+  }
+  // A picture split from its caption (an earlier edit, before the guard) and rule lines under equations.
+  const rules = dropLoneRules(text);
+  if (rules.dropped) {
+    text = rules.text;
+    fixed.push(FIX_VIEW_TEXT.fixedLines.rules(rules.dropped));
+  }
+  const paired = repairCaptionPairing(text);
+  if (paired.repaired.length) {
+    text = paired.text;
+    fixed.push(FIX_VIEW_TEXT.fixedLines.captions(paired.repaired));
   }
   if (isolated || failures.some((f) => f.id === "ST2")) {
     const renumbered = renumberHeadings(text, chapter);

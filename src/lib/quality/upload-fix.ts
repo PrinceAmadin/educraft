@@ -197,14 +197,178 @@ export function referToItems(text: string, items: { kind: "Table" | "Figure"; nu
       j--;
       while (j >= 0 && !lines[j].trim()) j--;
     }
-    if (j >= 0 && isProseLine(lines[j])) {
-      lines[j] = `${lines[j].replace(/\s+$/, "")} ${sentence}`;
+    const before = itemSkeleton(lines.join("\n"));
+    const attempt = [...lines];
+    if (j >= 0 && isProseLine(attempt[j])) {
+      attempt[j] = `${attempt[j].replace(/\s+$/, "")} ${sentence}`;
     } else {
-      lines.splice(anchor, 0, sentence, "");
+      attempt.splice(anchor, 0, sentence, "");
     }
+    if (!sameSkeleton(itemSkeleton(attempt.join("\n")), before)) continue;
+    lines.splice(0, lines.length, ...attempt);
     added.push(`${it.kind} ${it.num}`);
   }
   return { text: lines.join("\n"), added };
+}
+
+// ─── What no fix may change: each table, figure and equation held to its caption ──
+
+const FIGURE_CAPTION = /^\**\s*(?:Figure|Fig\.)\s+(\d+\.\d+)\b\s*[:.\-–—]?\s*(.*)$/i;
+const TABLE_CAPTION = /^\**\s*Table\s+(\d+\.\d+)\b\s*[:.\-–—]?\s*(.*)$/i;
+const IMAGE = /^\[IMAGE:/i;
+const LONE_RULE = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
+
+/**
+ * "Figure 4.5: The profile wizard" or "Figure 4.5 The profile wizard" is a caption; "Figure 4.5 shows the
+ * second step …" is a sentence about it.
+ */
+function isCaptionLine(t: string): boolean {
+  const rest = /^\**\s*(?:Figure|Fig\.|Table)\s+\d+\.\d+\b(.*)$/i.exec(t)?.[1] ?? "";
+  if (!rest.trim() || /^\s*[:.\-–—]/.test(rest)) return true;
+  return !/^\s*(?:and|to|also|above|below|then|shows?|presents?|illustrates?|displays?|depicts?|compares?|summari[sz]es?|gives?|lists?|reports?|outlines?|contains?|captures?|confirms?|is|are|was|were|has|have)\b/i.test(rest);
+}
+
+type LineKind ="image" | "figure" | "table" | "row" | "equation" | "heading" | "text";
+function lineKind(line: string): LineKind {
+  const t = line.trim();
+  if (IMAGE.test(t)) return "image";
+  if (/^\[EQ\]/i.test(t)) return "equation";
+  if (/^\[H[1-3]\]/.test(t)) return "heading";
+  if (FIGURE_CAPTION.test(t) && isCaptionLine(t)) return "figure";
+  if (TABLE_CAPTION.test(t) && isCaptionLine(t)) return "table";
+  if (t.startsWith("|")) return "row";
+  return "text";
+}
+
+/**
+ * The chapter's items as the builder pairs them: every picture with the line under it, every figure
+ * caption with the line over it, every table caption with the line under it, in order. A fix may add and
+ * change sentences, never this: on EC-00010 (10 Dec 2026) a sentence put between a picture and its caption
+ * gave the picture an empty caption and moved every later caption down one picture.
+ */
+export function itemSkeleton(text: string): string[] {
+  const L = text.split("\n").map((l) => l.trim()).filter((l) => l && !LONE_RULE.test(l));
+  const out: string[] = [];
+  const label = (l: string | undefined) => {
+    if (l === undefined) return "end";
+    const k = lineKind(l);
+    if (k === "figure") return `Figure ${FIGURE_CAPTION.exec(l)![1]}`;
+    if (k === "table") return `Table ${TABLE_CAPTION.exec(l)![1]}`;
+    return k === "text" || k === "heading" ? "text" : k;
+  };
+  for (let i = 0; i < L.length; i++) {
+    const k = lineKind(L[i]);
+    if (k === "image") out.push(`image ${L[i].replace(/^\[IMAGE:\s*/i, "").split("|")[0].trim()} > ${label(L[i + 1])}`);
+    else if (k === "figure") out.push(`${label(L[i])} < ${label(L[i - 1])}`);
+    else if (k === "table") out.push(`${label(L[i])} > ${label(L[i + 1])}`);
+    else if (k === "equation") out.push(`equation ${L[i]}`);
+  }
+  return out;
+}
+
+const sameSkeleton = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+export const SKELETON_REFUSAL = "it would separate a table, figure or equation from its caption";
+
+/** Drops the "|---|---|" lines that belong to no table (read back from a piped equation's Word file). */
+export function dropLoneRules(text: string): { text: string; dropped: number } {
+  const lines = text.split("\n");
+  let dropped = 0;
+  const out = lines.filter((l, i) => {
+    if (!LONE_RULE.test(l)) return true;
+    const prev = (lines.slice(0, i).reverse().find((x) => x.trim()) ?? "").trim();
+    const next = (lines.slice(i + 1).find((x) => x.trim()) ?? "").trim();
+    // The rule line of a real table sits between two pipe rows.
+    if (prev.startsWith("|") && !LONE_RULE.test(prev) && next.startsWith("|") && lines[i - 1]?.trim() && lines[i + 1]?.trim()) return true;
+    dropped++;
+    return false;
+  });
+  return { text: out.join("\n").replace(/\n{3,}/g, "\n\n"), dropped };
+}
+
+/**
+ * Puts pictures and their captions back together after an earlier edit split them (EC-00010 Chapter 4):
+ * a bare "Figure 4.5" with no title is the builder's stand-in for a missing caption and goes when the
+ * real titled caption is elsewhere; then, from the first picture with no caption under it, the pictures
+ * and titled captions that follow are paired again in order, but only when they come out one for one
+ * with consecutive numbers before the next heading. A sentence that sat between a picture and its
+ * caption is moved above the picture. Anything less certain is left alone. Healthy text is unchanged.
+ */
+export function repairCaptionPairing(text: string): { text: string; repaired: string[] } {
+  let lines = text.split("\n");
+  const titled = new Set<string>();
+  for (const l of lines) {
+    const m = FIGURE_CAPTION.exec(l.trim());
+    if (m && lineKind(l) === "figure" && m[2].trim()) titled.add(m[1]);
+  }
+  let bare = 0;
+  lines = lines.filter((l) => {
+    const m = FIGURE_CAPTION.exec(l.trim());
+    if (m && !m[2].trim() && titled.has(m[1])) {
+      bare++;
+      return false;
+    }
+    return true;
+  });
+  const repaired: string[] = [];
+  if (bare) repaired.push(`${bare} empty caption line${bare === 1 ? "" : "s"} removed`);
+
+  const nb = () => lines.map((l, i) => ({ l: l.trim(), i })).filter((x) => x.l);
+  for (let guard = 0; guard < 20; guard++) {
+    const rows = nb();
+    const start = rows.findIndex((r, k) => lineKind(r.l) === "image" && lineKind(rows[k + 1]?.l ?? "") !== "figure");
+    if (start === -1) break;
+    const images: number[] = [];
+    const captions: number[] = [];
+    let end = -1;
+    for (let k = start; k < rows.length; k++) {
+      const kind = lineKind(rows[k].l);
+      if (kind === "heading" || kind === "table") break;
+      if (kind === "image") images.push(k);
+      if (kind === "figure") {
+        captions.push(k);
+        if (captions.length === images.length) {
+          end = k;
+          break;
+        }
+      }
+    }
+    const nums = captions.map((k) => FIGURE_CAPTION.exec(rows[k].l)![1]);
+    const consecutive = nums.every((n, j) => j === 0 || (n.split(".")[0] === nums[0].split(".")[0] && Number(n.split(".")[1]) === Number(nums[j - 1].split(".")[1]) + 1));
+    if (end === -1 || images.length < 2 || !consecutive) break;
+    // Rebuild the span: each picture with its caption, a sentence that followed a picture moved above it.
+    const span = rows.slice(start, end + 1);
+    const out: string[] = [];
+    let img = 0;
+    let pendingAbove: string[] = [];
+    let afterImage = false;
+    const flushImage = () => {
+      if (!afterImage) return;
+      out.push(...pendingAbove.flatMap((p) => [p, ""]), rows[images[img]].l, "", rows[captions[img]].l, "");
+      pendingAbove = [];
+      img++;
+      afterImage = false;
+    };
+    for (const r of span) {
+      const kind = lineKind(r.l);
+      if (kind === "image") {
+        flushImage();
+        afterImage = true;
+      } else if (kind === "figure") {
+        // its caption is placed with its picture
+      } else if (afterImage) {
+        pendingAbove.push(r.l);
+      } else {
+        out.push(r.l, "");
+      }
+    }
+    flushImage();
+    const first = rows[start].i;
+    const last = rows[end].i;
+    lines = [...lines.slice(0, first), ...out, ...lines.slice(last + 1)];
+    repaired.push(`Figures ${nums[0]} to ${nums[nums.length - 1]} put back under their pictures`);
+  }
+  return { text: lines.join("\n").replace(/\n{3,}/g, "\n\n"), repaired };
 }
 
 /** The tables and figures ST14 says are never mentioned. */
@@ -332,12 +496,14 @@ export function fixInstructions(failures: QualityItem[], chapter: number, text =
       lines.push(FIX_TEXT.line.absent(absent[1], absent[2], captionsIn(text, absent[1] as "Table" | "Figure")));
       continue;
     }
+    // ST15 names every equation in one finding: one instruction for each, or only the first is fixed.
+    const equations = f.id === "ST15" ? f.locations.map((l) => l.quote).filter((x): x is string => Boolean(x)).map(stripEllipsis) : [];
     if (f.id === "ST15" && /symbols are not defined/.test(f.message)) {
-      lines.push(FIX_TEXT.line.defineSymbols(q));
+      lines.push(...(equations.length ? equations : [q]).map((e) => FIX_TEXT.line.defineSymbols(e)));
       continue;
     }
     if (f.id === "ST15" && /not introduced/.test(f.message)) {
-      lines.push(FIX_TEXT.line.introduceEquation(q));
+      lines.push(...(equations.length ? equations : [q]).map((e) => FIX_TEXT.line.introduceEquation(e)));
       continue;
     }
     lines.push(`[${f.id}] ${f.message}${q ? ` Example: "${q}"` : ""}${f.fix ? ` Fix: ${f.fix}` : ""}`);
@@ -420,7 +586,7 @@ export const FIX_TEXT = {
     absent: (kind: string, num: string, existing: { num: string; caption: string }[]) =>
       `[ST14] The text mentions ${kind} ${num}, but the chapter has no ${kind} ${num}${existing.length ? ` (its ${kind.toLowerCase()}s are: ${existing.slice(0, 40).map((e) => `${e.num} "${e.caption}"`).join("; ")})` : ""}. Change each mention of "${kind} ${num}" to the number of the ${kind.toLowerCase()} it means (match what the sentence describes to a caption), or remove the mention if none fits.`,
     defineSymbols: (equation: string | null) =>
-      `[ST15] The equation${equation ? ` "${equation.slice(0, 140)}"` : ""} is not followed by a definition of its symbols. Directly after the equation's two table lines (its "| … |" row and the "|---|---|" line under it), insert a new paragraph that begins with the word "where" and says what every symbol in it stands for, from what the chapter already explains.`,
+      `[ST15] The equation${equation ? ` "${equation.slice(0, 140)}"` : ""} is not followed by a definition of its symbols. Directly after the equation's own line (the "[EQ] … [/EQ]" or "| … | n.n |" line), insert a new paragraph that begins with the word "where" and says what every symbol in it stands for, from what the chapter already explains. If a paragraph already follows that explains the symbols without starting with "where", change its start so it begins "where", keeping its meaning.`,
     introduceEquation: (equation: string | null) =>
       `[ST15] The equation${equation ? ` "${equation.slice(0, 140)}"` : ""} has no sentence before it. Insert a short sentence just before it saying what relationship it gives.`,
   },
@@ -569,9 +735,38 @@ export function applyFixOps(
   ops: FixOps,
   chapter: number,
 ): { text: string; edits: number; applied: RepairPatch[]; refused: RefusedPatch[]; sectionsAdded: string[]; sectionsRefused: { heading: string; reason: string }[] } {
-  const patched = applyRepairs(text, ops.edits);
-  const withSections = ops.sections.length ? addSections(patched.text, ops.sections, chapter) : { text: patched.text, added: [], refused: [] };
-  return { text: withSections.text, edits: patched.applied.length, applied: patched.applied, refused: patched.refused, sectionsAdded: withSections.added, sectionsRefused: withSections.refused };
+  // One edit at a time, each refused if it moves a table, figure or equation away from its caption.
+  const skeleton = itemSkeleton(text);
+  let current = text;
+  const applied: RepairPatch[] = [];
+  const refused: RefusedPatch[] = [];
+  for (const p of ops.edits) {
+    const one = applyRepairs(current, [p]);
+    if (!one.applied.length) {
+      refused.push(...one.refused);
+      continue;
+    }
+    if (!sameSkeleton(itemSkeleton(one.text), skeleton)) {
+      refused.push({ ...p, reason: SKELETON_REFUSAL });
+      continue;
+    }
+    current = one.text;
+    applied.push(p);
+  }
+  const sectionsAdded: string[] = [];
+  const sectionsRefused: { heading: string; reason: string }[] = [];
+  for (const s of ops.sections) {
+    const one = addSections(current, [s], chapter);
+    sectionsRefused.push(...one.refused);
+    if (!one.added.length) continue;
+    if (!sameSkeleton(itemSkeleton(one.text), skeleton)) {
+      sectionsRefused.push({ heading: s.heading, reason: SKELETON_REFUSAL });
+      continue;
+    }
+    current = one.text;
+    sectionsAdded.push(...one.added);
+  }
+  return { text: current, edits: applied.length, applied, refused, sectionsAdded, sectionsRefused };
 }
 
 /** One applied edit as a short line ("…old…" → "…new…"), for the second call's "already changed" list. */
@@ -692,6 +887,8 @@ export const FIX_VIEW_TEXT = {
     edits: (n: number) => `${n} passage${n === 1 ? "" : "s"} corrected in place (only the points the check named).`,
     section: (heading: string) => `Section added: ${heading}.`,
     introduced: (items: string[]) => `${items.join(", ")} now introduced in the text.`,
+    captions: (what: string[]) => `Captions repaired: ${what.join("; ")}.`,
+    rules: (n: number) => `${n} stray "|---|---|" line${n === 1 ? "" : "s"} removed (left under an equation).`,
   },
   note: (fromVersion: number, lines: string[]) => [`Fixed by EduCraft HQ from upload ${fromVersion}: only the points its check named were changed.`, ...lines].join("\n"),
 } as const;

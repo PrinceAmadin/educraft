@@ -16,8 +16,13 @@
  *
  * `npm run check:upload-fix`.
  */
+import { parseChapter } from "@/lib/assembly/parse-chapter";
 import {
   addSections,
+  dropLoneRules,
+  itemSkeleton,
+  repairCaptionPairing,
+  SKELETON_REFUSAL,
   anyFixable,
   applyFixOps,
   captionPhrase,
@@ -181,7 +186,7 @@ check("the suggested headings satisfy the required-section rules", /system test|
 const absentLine = fixInstructions([item("ST14", "The text refers to Figure 4.31, which does not exist.")], 4, afterHeading)[0];
 check("absent figure: the figures that exist are listed", absentLine.includes('4.28 "The suite passing'), absentLine);
 const eqLine = fixInstructions([item("ST15", "An equation's symbols are not defined after it.", "tf(t) = sum w_f")], 3)[0];
-check("equation: a 'where' paragraph after its table lines", eqLine.includes('begins with the word "where"') && eqLine.includes("|---|---|"), eqLine);
+check("equation: a 'where' paragraph directly after the equation line", eqLine.includes('begins with the word "where"') && eqLine.includes("equation's own line"), eqLine);
 eq("no instruction for what cannot be fixed", fixInstructions([item("ST16", "A placeholder is left.")], 3), []);
 check("generic line keeps the gate's own words", fixInstructions([item("ST13", "Chapter Five cites a source the earlier chapters never used.", "A sentence.")], 5)[0].startsWith("[ST13] Chapter Five cites"));
 
@@ -278,6 +283,63 @@ eq("state: round trip", parseFixState(JSON.stringify(state))?.sourceVersionId, "
 eq("state: junk", parseFixState("{oops"), null);
 eq("state: wrong shape", parseFixState(JSON.stringify({ a: 1 })), null);
 eq("setting key", fixSettingKey("p1", 3), "chapter_fix:p1:3");
+
+// ─── Pictures stay with their captions (EC-00010 Chapter 4, 10 Dec 2026) ──────
+{
+  const healthy = [
+    "[H1] CHAPTER FOUR", "", "[H2] 4.1 Screens", "",
+    "The wizard has four steps.", "",
+    "[IMAGE: a.png | 10x10]", "", "Figure 4.1: Step one (Author, 2026).", "",
+    "[IMAGE: b.png | 10x10]", "", "Figure 4.2: Step two (Author, 2026).", "",
+    "[IMAGE: c.png | 10x10]", "", "Figure 4.3: Step three (Author, 2026).", "",
+    "Table 4.1: Results", "| a | b |", "|---|---|", "| 1 | 2 |", "",
+    "[H2] 4.2 Next", "", "More text.", "",
+  ].join("\n");
+  // A sentence between a picture and its caption is refused; at the end of a paragraph it is applied.
+  const bad = applyFixOps(healthy, { edits: [{ find: "[IMAGE: b.png | 10x10]", replace: "[IMAGE: b.png | 10x10]\n\nFigure 4.2 shows the second step." }], sections: [] }, 4);
+  check("guard: a sentence between a picture and its caption is refused", bad.text === healthy && bad.refused[0]?.reason === SKELETON_REFUSAL);
+  const ok = applyFixOps(healthy, { edits: [{ find: "The wizard has four steps.", replace: "The wizard has four steps, shown in Figures 4.1 to 4.3." }], sections: [] }, 4);
+  check("guard: an ordinary edit still applies", ok.edits === 1 && ok.text.includes("Figures 4.1 to 4.3"));
+  const tbl = applyFixOps(healthy, { edits: [{ find: "Table 4.1: Results\n| a | b |", replace: "Table 4.1: Results\n\nTable 4.1 lists them.\n\n| a | b |" }], sections: [] }, 4);
+  check("guard: text between a table caption and its rows is refused", tbl.edits === 0);
+  const caption = applyFixOps(healthy, { edits: [{ find: "Figure 4.2: Step two (Author, 2026).", replace: "Figure 4.2: The second step (Author, 2026)." }], sections: [] }, 4);
+  check("guard: rewording a caption keeps its place", caption.edits === 1);
+  check("guard: 'Figure 4.2 shows …' is a sentence, not a caption", itemSkeleton("[IMAGE: b.png | 1x1]\n\nFigure 4.2 shows the step.").join() === "image b.png > text");
+  check("guard: a caption without a colon is still a caption", itemSkeleton("[IMAGE: b.png | 1x1]\n\nFigure 4.2 The second step").join() === "image b.png > Figure 4.2,Figure 4.2 < image");
+  check("healthy text: captions untouched", repairCaptionPairing(healthy).text === healthy);
+
+  // What the earlier fix left: empty captions and every later caption one picture down.
+  const damaged = [
+    "[H2] 4.1 Screens", "", "The wizard has four steps.", "",
+    "[IMAGE: a.png | 10x10]", "", "Figure 4.1: Step one (Author, 2026).", "",
+    "[IMAGE: b.png | 10x10]", "", "Figure 4.2", "", "Figure 4.2", "", "Figure 4.2 shows the second step.", "",
+    "[IMAGE: c.png | 10x10]", "", "Figure 4.2: Step two (Author, 2026).", "",
+    "[IMAGE: d.png | 10x10]", "", "Figure 4.3: Step three (Author, 2026).", "",
+    "Figure 4.4: Step four (Author, 2026).", "",
+    "[H2] 4.2 Next", "",
+  ].join("\n");
+  const fixed = repairCaptionPairing(damaged);
+  const L = fixed.text.split("\n").filter((l) => l.trim());
+  const under = (img: string) => L[L.findIndex((l) => l.includes(img)) + 1];
+  check("repair: empty captions removed", !L.includes("Figure 4.2") && fixed.repaired[0] === "2 empty caption lines removed");
+  check("repair: each picture has its own caption again", under("b.png").startsWith("Figure 4.2: Step two") && under("c.png").startsWith("Figure 4.3:") && under("d.png").startsWith("Figure 4.4:"));
+  check("repair: the sentence moves above its picture", L.indexOf("Figure 4.2 shows the second step.") === L.findIndex((l) => l.includes("b.png")) - 1);
+  check("repair: nothing after the heading moves", fixed.text.endsWith("[H2] 4.2 Next\n") || fixed.text.trimEnd().endsWith("[H2] 4.2 Next"));
+  check("repair: a run that does not come out one for one is left alone", repairCaptionPairing("[IMAGE: a.png | 1x1]\n\ntext\n\n[IMAGE: b.png | 1x1]\n\nFigure 4.1: x\n\n[H2] 4.2 y").repaired.length === 0);
+
+  // The rule line under a piped equation is never a paragraph, and is dropped by the fix.
+  const eq = "Given by Equation 3.1.\n\n| y = a + bx | 3.1 |\n|---|---|\n\nwhere y is the output.\n";
+  const blocks = parseChapter(`[H1] CHAPTER THREE\n\n[H2] 3.1 A\n\n${eq}`, 3).blocks;
+  const after = blocks[blocks.findIndex((b) => b.kind === "equation") + 1];
+  check("parser: the lone rule line under an equation is dropped", after?.kind === "paragraph" && after.text.startsWith("where"));
+  check("fix: lone rule lines dropped, a table's own kept", dropLoneRules(eq).dropped === 1 && dropLoneRules("| a | b |\n|---|---|\n| 1 | 2 |").dropped === 0);
+  check("fix: a read-back rule line under [EQ] dropped", dropLoneRules("[EQ] y = x | 3.1 [/EQ]\n\n|---|---|\n\nwhere y").dropped === 1);
+
+  // Every equation ST15 names gets its own instruction.
+  const st15 = fixInstructions([{ id: "ST15", layer: "structural", severity: "MAJOR", status: "FAIL", chapter: 3, message: "An equation's symbols are not defined after it.", locations: [{ chapter: 3, paragraph: null, quote: "tf(t) = x" }, { chapter: 3, paragraph: null, quote: "idf(t) = y" }], fix: null }], 3);
+  check("ST15: one instruction per equation", st15.length === 2 && st15[1].includes("idf(t) = y"));
+  check("ST15: the instruction no longer points past a rule line", !st15[0].includes("|---|---|"));
+}
 
 // ─── Prompt ──────────────────────────────────────────────────────────────────
 check("usage step is upload_fix", UPLOAD_FIX_STEP === "upload_fix");
