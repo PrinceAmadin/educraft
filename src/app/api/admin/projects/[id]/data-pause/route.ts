@@ -14,12 +14,18 @@ import {
   saveAnswers,
   setDataSupplier,
   supplyOnClientsBehalf,
-  dataSupplierOf,
+  supplierSwitchOf,
   verifyDataPause,
 } from "@/lib/services/data-pause";
 import { dataPauseErrorResponse } from "@/lib/services/data-pause-errors";
 import { pauseActionSchema } from "@/lib/validations/data-pause";
 import { nudge } from "@/lib/generation/orchestrator";
+
+/** The switch's state, also under the older key the generation dashboard reads. */
+async function supplierView(projectDbId: string) {
+  const supplier = await supplierSwitchOf(projectDbId);
+  return { supplier, dataByEduCraft: supplier.byEduCraft };
+}
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -33,7 +39,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   try {
     const project = await db.project.findFirst({ where: { OR: [{ id: params.id }, { projectId: params.id }] }, select: { id: true } });
     if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
-    return NextResponse.json({ pauses: await getAdminPauses(project.id), dataByEduCraft: await dataSupplierOf(project.id) }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ pauses: await getAdminPauses(project.id), ...(await supplierView(project.id)) }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return dataPauseErrorResponse("GET /api/admin/projects/[id]/data-pause", error);
   }
@@ -62,7 +68,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       const draft = b.action === "open" ? openDataPause(project.id, b.afterChapter, { userId: guard.actor.userId }) : regenerateDataForm(b.pauseId);
       const projectId = project.id;
       const within = await finishWithinBudget(draft.then(() => nudge(projectId)), "data form");
-      if (!within.finished) return pendingResponse("Claude is still drafting the data form. It shows here when it is ready.", { pauses: await getAdminPauses(project.id), dataByEduCraft: await dataSupplierOf(project.id) });
+      if (!within.finished) return pendingResponse("Claude is still drafting the data form. It shows here when it is ready.", { pauses: await getAdminPauses(project.id), ...(await supplierView(project.id)) });
     } else if (b.action === "cancel") {
       const owned = await db.pipelinePause.count({ where: { id: b.pauseId, projectId: project.id } });
       if (!owned) throw new DataPauseError("Pause not found", 404);
@@ -79,7 +85,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     else await requestMoreFiles(project.id, b.pauseId, b.note || null);
     // D9: a verified, cancelled, reopened or redrafted request is what the report's run was waiting for.
     if (b.action === "verify" || b.action === "cancel" || b.action === "reopen") await nudge(project.id);
-    return NextResponse.json({ pauses: await getAdminPauses(project.id), dataByEduCraft: await dataSupplierOf(project.id) }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ pauses: await getAdminPauses(project.id), ...(await supplierView(project.id)) }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return dataPauseErrorResponse("POST /api/admin/projects/[id]/data-pause", error);
   }

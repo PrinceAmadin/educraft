@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { LuCircleCheck, LuCirclePause, LuFileText, LuLoaderCircle, LuRefreshCw, LuSend, LuWrench, LuX } from "react-icons/lu";
+import { LuCircleCheck, LuCirclePause, LuFileText, LuLoaderCircle, LuRefreshCw, LuSend, LuX } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -124,27 +124,6 @@ export function DataPauseReviewCard({
           {view.preparing && !view.formError ? <LuLoaderCircle className="mt-0.5 size-4 shrink-0 animate-spin text-primary" aria-hidden /> : null}
           {statusLine}
         </p>
-        {isAdmin && view.status === "OPEN" && !view.internal && !view.files.some((f) => f.from === "CLIENT") ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="min-h-10"
-            disabled={busy !== null}
-            onClick={async () => {
-              const ok = await confirm({
-                title: "EduCraft supplies this data?",
-                description:
-                  "The request leaves the client's dashboard, their delivery date stops being paused (the wait was ours), and from now on this report's data pauses are EduCraft's to fill. Add the files here, answer the questions and verify as usual.",
-                confirmLabel: "Yes, we supply it",
-              });
-              if (ok) await act({ action: "set_supplier", byEduCraft: true }, "supplier");
-            }}
-          >
-            {busy === "supplier" ? <LuLoaderCircle className="animate-spin" aria-hidden /> : <LuWrench aria-hidden />}
-            We build this: stop asking the client
-          </Button>
-        ) : null}
         {isAdmin && view.preparing && view.formError ? (
           <Button type="button" variant="outline" size="sm" disabled={busy !== null} onClick={() => void act({ action: "regenerate_form", pauseId: view.id }, "redraft")}>
             <LuRefreshCw aria-hidden />

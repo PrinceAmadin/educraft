@@ -29,6 +29,7 @@ import { deleteStoredFile, readFile } from "@/lib/files/storage";
 import { dataFileKind, extractDataText, roughPdfPages, streamToBytes, MAX_EXTRACTED_TOTAL } from "@/lib/files/extract-text";
 import { fileHref } from "@/lib/files/links";
 import type { AttachmentBlock } from "@/lib/generation/chapter-plan";
+import { dataByEduCraftFor, supplierSwitchState, type SupplierSwitchState } from "@/lib/generation/pause-points";
 import {
   checkChapterAttachments,
   generateDataForm,
@@ -243,20 +244,14 @@ async function draftForm(pauseId: string): Promise<void> {
   }
 }
 
-/**
- * Who supplies the data a report pauses for: the project's own choice, else EduCraft for a
- * Mode 3 build (EduCraft builds the system, so the build specification and the test results
- * are ours, founder 6 Dec 2026), else the client.
- */
-export function dataByEduCraftFor(choice: boolean | null | undefined, mode: number): boolean {
-  return choice ?? mode === 3;
-}
+export { dataByEduCraftFor } from "@/lib/generation/pause-points";
 
 export const DATA_SUPPLIER_TEXT = {
   internalTitle: (chapter: number) => `EduCraft supplies the data for Chapter ${chapter + 1}`,
   internalBody: (code: string, chapter: number) =>
     `${code}: the report has paused after Chapter ${chapter}. EduCraft supplies this data (the client is not asked): add the files on the Report tab, answer the questions, send it on and verify it.`,
   converted: "The client is no longer asked for these files: EduCraft supplies them. Their delivery date is no longer paused.",
+  handedBack: "The client is asked for these files again, and their delivery date waits from now.",
 } as const;
 
 /** EduCraft's own data: the specialist and the COO are told; the client hears nothing. */
@@ -270,25 +265,72 @@ async function announceInternal(pauseId: string, afterChapter: number, code: str
 }
 
 /**
- * Founder/COO: who supplies the data this report pauses for. Turning EduCraft on also takes
- * over any request still waiting on the client: it disappears from their dashboard, the
- * days it froze are NOT added to their date (the wait was ours), and the request line in
- * their feed is replaced by one saying nothing is needed from them.
+ * Founder/COO: the project's "Implementation handled by EduCraft" switch. On takes over any
+ * request still waiting on the client: it disappears from their dashboard, the days it froze
+ * are NOT added to their date (the wait was ours), and the request line in their feed is
+ * replaced by one saying nothing is needed from them. Off hands any request EduCraft has not
+ * yet sent for checking back to the client (the client chose to do it after all): they are
+ * asked as if it had just opened, and their date waits from now. A request already sent for
+ * checking or verified stays as it is either way.
  */
 export async function setDataSupplier(idOrCode: string, byEduCraft: boolean): Promise<{ converted: number }> {
   const project = await projectFor(idOrCode);
   await db.project.update({ where: { id: project.id }, data: { dataByEduCraft: byEduCraft } });
-  if (!byEduCraft) return { converted: 0 };
-  const open = await db.pipelinePause.findMany({ where: { projectId: project.id, status: "OPEN", suppliedByEduCraft: false }, select: { id: true } });
+  const open = await db.pipelinePause.findMany({ where: { projectId: project.id, status: "OPEN", suppliedByEduCraft: !byEduCraft }, select: { id: true } });
   let converted = 0;
-  for (const p of open) if (await makePauseInternal(project.id, p.id)) converted++;
+  for (const p of open) if (await (byEduCraft ? makePauseInternal(project.id, p.id) : makePauseClientFacing(project.id, p.id))) converted++;
   return { converted };
 }
 
 /** Whether EduCraft supplies this project's data (its choice, else the approved mode's default). */
 export async function dataSupplierOf(projectDbId: string): Promise<boolean> {
-  const p = await db.project.findUnique({ where: { id: projectDbId }, select: { dataByEduCraft: true, researchMode: { select: { modeNumber: true } } } });
-  return dataByEduCraftFor(p?.dataByEduCraft, p?.researchMode?.modeNumber ?? 0);
+  return (await supplierSwitchOf(projectDbId)).byEduCraft;
+}
+
+/** What the founder/COO's switch shows (supplierSwitchState: an open request's supplier wins). */
+export async function supplierSwitchOf(projectDbId: string): Promise<SupplierSwitchState> {
+  const p = await db.project.findUnique({
+    where: { id: projectDbId },
+    select: { dataByEduCraft: true, researchMode: { select: { modeNumber: true } }, pauses: { select: { status: true, suppliedByEduCraft: true } } },
+  });
+  return supplierSwitchState(p?.dataByEduCraft, p?.researchMode?.modeNumber ?? 0, p?.pauses ?? []);
+}
+
+/**
+ * One request EduCraft was to supply goes back to the client (see setDataSupplier). Only while
+ * it is OPEN: once sent for checking it is no longer waiting on anyone. A request still being
+ * drafted just changes hands; it is announced to the client when the draft is ready.
+ */
+export async function makePauseClientFacing(projectDbId: string, pauseId: string): Promise<boolean> {
+  const now = new Date();
+  const moved = await db.$transaction(
+    async (tx: Tx) => {
+      const pause = await tx.pipelinePause.findFirst({
+        where: { id: pauseId, projectId: projectDbId, status: "OPEN", suppliedByEduCraft: true },
+        select: { id: true, round: true, formStatus: true, afterChapter: true, project: { select: { projectId: true, worker: { select: { userId: true } } } } },
+      });
+      if (!pause) return null;
+      const ready = pause.formStatus === "READY";
+      const done = await tx.pipelinePause.updateMany({
+        where: { id: pause.id, status: "OPEN", suppliedByEduCraft: true },
+        data: { suppliedByEduCraft: false, clockPausedAt: ready ? now : null },
+      });
+      if (done.count === 0) return null;
+      if (ready) {
+        await tx.project.updateMany({ where: { id: projectDbId, deadlinePausedAt: null }, data: { deadlinePausedAt: now } });
+        // "We have what this step needs" (written when it became ours) is no longer true.
+        await tx.projectUpdate.updateMany({ where: { projectId: projectDbId, dedupeKey: { startsWith: `data-supplied:${pause.id}:` } }, data: { hiddenAt: now } }).catch(() => undefined);
+      }
+      return { ...pause, ready };
+    },
+    { timeout: 20_000, maxWait: 10_000 },
+  );
+  if (!moved) return false;
+  // The client is asked now. A fresh feed line each hand-back: the earlier one was hidden when it became ours.
+  if (moved.ready) {
+    await announceRequest(projectDbId, moved.id, moved.round, moved.project.projectId, moved.project.worker?.userId ?? null, `back:${now.getTime()}`);
+  }
+  return true;
 }
 
 /** One request still waiting on the client becomes EduCraft's (see setDataSupplier). */
@@ -327,14 +369,14 @@ export async function makePauseInternal(projectDbId: string, pauseId: string): P
 }
 
 /** The client hears about the request (bell, push, email, feed); the specialist is told it went out. */
-async function announceRequest(projectDbId: string, pauseId: string, round: number, code: string, workerUserId: string | null) {
+async function announceRequest(projectDbId: string, pauseId: string, round: number, code: string, workerUserId: string | null, dedupeSuffix?: string) {
   const t = DATA_PAUSE_CLIENT_TEXT;
   await recordUpdate(db, {
     projectId: projectDbId,
     kind: "REQUEST",
     title: t.requestFeedTitle,
     body: t.requestFeedBody,
-    dedupeKey: `data-request:${pauseId}:${round}`,
+    dedupeKey: `data-request:${pauseId}:${round}${dedupeSuffix ? `:${dedupeSuffix}` : ""}`,
   }).catch((e) => console.error("[data pause] feed", e));
   await notifyClient(projectDbId, {
     title: t.requestTitle,

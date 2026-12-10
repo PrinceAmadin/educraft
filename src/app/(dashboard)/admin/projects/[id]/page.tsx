@@ -45,7 +45,8 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { ModeCard } from "@/components/projects/mode/ModeCard";
 import { DataPauseReviewCard } from "@/components/worker/DataPauseReviewCard";
-import { getAdminPauses } from "@/lib/services/data-pause";
+import { getAdminPauses, supplierSwitchOf } from "@/lib/services/data-pause";
+import { DataSupplierSwitch } from "@/components/projects/mode/DataSupplierSwitch";
 import { SecondaryDataCard } from "@/components/projects/mode/SecondaryDataCard";
 import { secondaryDataStatus } from "@/lib/services/secondary-data";
 import { GenerationDashboard } from "@/components/generation/GenerationDashboard";
@@ -92,7 +93,7 @@ export default async function ProjectDetailPage({
   const reportProject = isReportTemplate(project.service.intakeFormTemplate);
   // Chapter review: a finished chapter with no AI draft gets one now (normally made when it was written).
   if (reportProject) await ensureChapterDrafts(project.id).catch((error) => console.warn("[chapter review] drafts not checked", error instanceof Error ? error.message : error));
-  const [researchSummary, unreadFromClient, deliverables, ops, expected, modeCard, pauses, secondary, generation, prelims, repriceServices] = await Promise.all([
+  const [researchSummary, unreadFromClient, deliverables, ops, expected, modeCard, pauses, secondary, generation, prelims, repriceServices, supplier] = await Promise.all([
     getResearchSummary(project.id),
     db.projectMessage.count({ where: { projectId: project.id, authorSide: "CLIENT", readAt: null } }),
     listDeliverablesForAdmin(project.id),
@@ -110,6 +111,8 @@ export default async function ProjectDetailPage({
     reportProject ? getPreliminaryPagesView(project.id) : Promise.resolve(null),
     // Super admin only: the services + options the reprice dialog offers.
     session?.user?.role === "SUPER_ADMIN" ? listRepriceServices() : Promise.resolve([]),
+    // Who does the implementation a data pause asks for (the "handled by EduCraft" switch).
+    reportProject ? supplierSwitchOf(project.id) : Promise.resolve(null),
   ]);
   const adminBase = `/api/admin/projects/${encodeURIComponent(project.projectId)}`;
   // The HOG's leg under the cashflow version this project was created under.
@@ -183,9 +186,12 @@ export default async function ProjectDetailPage({
                     editIntakeHref={`/admin/projects/${encodeURIComponent(project.projectId)}/edit-intake`}
                   />
                 ) : null}
+                {supplier?.applies ? (
+                  <DataSupplierSwitch initial={supplier} endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/data-pause`} />
+                ) : null}
                 {pauses.map((p) => (
                   <DataPauseReviewCard
-                    key={`${p.id}-${p.status}-${p.round}-${p.files.length}`}
+                    key={`${p.id}-${p.status}-${p.round}-${p.files.length}-${p.internal}`}
                     initial={p}
                     actionEndpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/data-pause`}
                     uploadEndpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/upload`}

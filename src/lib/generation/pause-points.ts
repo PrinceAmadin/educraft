@@ -26,3 +26,41 @@ export function pauseKind(mode: number, afterChapter: number): PauseKind {
 export function pausesBeforeChapter(mode: number, chapter: number): number[] {
   return pausePointsFor(mode).filter((p) => p < chapter);
 }
+
+/**
+ * Who supplies the data a report pauses for: the project's own choice, else EduCraft for a
+ * Mode 3 build (EduCraft builds the system, so the build specification and the test results
+ * are ours, founder 6 Dec 2026), else the client.
+ */
+export function dataByEduCraftFor(choice: boolean | null | undefined, mode: number): boolean {
+  return choice ?? mode === 3;
+}
+
+export interface SupplierSwitchState {
+  /** The mode pauses for data at all (Modes 2, 3, 4 and 6); the switch shows only then. */
+  applies: boolean;
+  /** On = "Implementation handled by EduCraft": the client is not asked. */
+  byEduCraft: boolean;
+  /** No one has set it on this project: the mode's default is in force. */
+  isDefault: boolean;
+}
+
+/**
+ * The project's "Implementation handled by EduCraft" switch (founder, 10 Dec 2026). It shows
+ * what the client actually experiences: while a request is open or being checked, that
+ * request's supplier wins (a request opened before the setting existed keeps what it was
+ * stamped with until the switch is pressed); with none open, the setting for the next one.
+ */
+export function supplierSwitchState(
+  choice: boolean | null | undefined,
+  mode: number,
+  pauses: readonly { status: string; suppliedByEduCraft: boolean }[],
+): SupplierSwitchState {
+  const live = pauses.filter((p) => p.status === "OPEN" || p.status === "SUBMITTED");
+  const setting = dataByEduCraftFor(choice, mode);
+  return {
+    applies: pausePointsFor(mode).length > 0,
+    byEduCraft: live.length ? live.every((p) => p.suppliedByEduCraft) : setting,
+    isDefault: choice == null,
+  };
+}
