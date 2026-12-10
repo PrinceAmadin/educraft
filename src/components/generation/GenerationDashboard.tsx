@@ -93,7 +93,8 @@ export function GenerationDashboard({
 
   React.useEffect(() => {
     const es = new EventSource(streamUrl);
-    const patch = (n: number, fn: (c: ChapterCardView) => ChapterCardView) => setChapters((cs) => cs.map((c) => (c.chapterNum === n ? fn(c) : c)));
+    // An approved chapter (the AI's draft or an upload) is done: the AI run's events no longer move its card.
+    const patch = (n: number, fn: (c: ChapterCardView) => ChapterCardView) => setChapters((cs) => cs.map((c) => (c.chapterNum === n && !c.approvedBy ? fn(c) : c)));
 
     es.onopen = () => setConnection("live");
     es.onerror = () => setConnection(es.readyState === EventSource.CLOSED ? "offline" : navigator.onLine === false ? "offline" : "reconnecting");
@@ -202,7 +203,7 @@ export function GenerationDashboard({
               Report generation
             </p>
             <h2 id="generation-heading" className="text-lg font-semibold tracking-tight text-foreground">
-              <span className="font-mono tabular-nums">{done}</span> of <span className="font-mono tabular-nums">{chapters.length}</span> chapters written
+              <span className="font-mono tabular-nums">{done}</span> of <span className="font-mono tabular-nums">{chapters.length}</span> chapters {chapters.some((c) => c.approvedBy === "upload") ? "done" : "written"}
             </h2>
           </div>
           <p className="flex items-center gap-2 text-xs text-muted-foreground" role="status" aria-live="polite" data-connection={connection}>

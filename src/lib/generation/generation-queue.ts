@@ -175,11 +175,13 @@ export function projectPhase(opts: {
   /** The project's own chapters (expectedChapters); 1 to chapterCount when left out. */
   chapters?: readonly number[];
   approved?: boolean;
+  /** Chapter review: chapters with an approved version (the AI's draft or an upload) are done whatever their runs say. */
+  approvedChapters?: readonly number[];
 }): Exclude<QueueStatus, "queued"> {
   if (opts.activePause) return "paused";
-  const completed = new Set(opts.runs.filter((r) => r.status === "COMPLETED").map((r) => r.chapterNumber));
+  const completed = new Set([...opts.runs.filter((r) => r.status === "COMPLETED").map((r) => r.chapterNumber), ...(opts.approvedChapters ?? [])]);
   const chapters = opts.chapters?.length ? opts.chapters : Array.from({ length: opts.chapterCount }, (_, i) => i + 1);
-  if (opts.runs.length && chapters.every((n) => completed.has(n))) return "done";
+  if ((opts.runs.length || opts.approvedChapters?.length) && chapters.every((n) => completed.has(n))) return "done";
   if (opts.runs.length) return "generating";
   return "not_ready";
 }

@@ -3,7 +3,7 @@
 import * as React from "react";
 import { LuCircleCheck, LuCircleX, LuClock, LuLoaderCircle, LuRotateCcw, LuTimerOff, LuTriangleAlert } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
-import type { ChapterCardView } from "@/lib/generation/progress-events";
+import { completeChapterLine, type ChapterCardView } from "@/lib/generation/progress-events";
 import { cn } from "@/lib/utils";
 import { ProgressBar } from "./ProgressBar";
 
@@ -40,14 +40,14 @@ export function ChapterStatusCard({ card, retryEndpoint, onRestarted }: { card: 
   const [asking, setAsking] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const chip = CHIP[card.status];
+  const chip = card.approvedBy ? { ...CHIP.complete, label: "Approved" } : CHIP[card.status];
   const Icon = chip.icon;
   const stopped = card.status === "failed" || card.status === "stalled";
   const detail =
     card.status === "generating"
       ? `${card.stage === "outlining" ? "Planning the chapter" : card.partCount ? `Writing part ${card.part} of ${card.partCount}` : "Writing"}${card.retryingAttempt ? ` · retrying (attempt ${card.retryingAttempt})` : ""}`
       : card.status === "complete"
-        ? [card.words ? `${card.words.toLocaleString("en-GB")} words` : null, formatDuration(card.durationSeconds)].filter(Boolean).join(" · ") || "Written"
+        ? completeChapterLine(card, formatDuration)
         : stopped
           ? card.error
           : card.waitingFor;

@@ -30,7 +30,12 @@ import {
   queueStateFrom,
   type QueueMember,
 } from "../src/lib/generation/generation-queue";
+import { chapterApprovals } from "../src/lib/chapter-review";
 import {
+  type ChapterApprovalFact,
+  type ChapterCardView,
+  completeChapterLine,
+  withApprovals,
   CHAPTER_WAIT_TEXT,
   chapterTitle,
   overallPercent,
@@ -270,6 +275,38 @@ check("…never the buttons, who started it, the error on record or the request 
 check("the run is sent again only when what it shows changes", runViewKey(view) === runViewKey({ ...view }) && runViewKey(view) !== runViewKey({ ...view, status: "GENERATING" }) && runViewKey(view) !== runViewKey({ ...view, currentChapter: 4 }));
 check("…a new quality result and the first chapter both count as a change", runViewKey(view) !== runViewKey({ ...view, gateRanAt: "2026-09-28T10:00:00.000Z" }) && runViewKey(view) !== runViewKey({ ...view, generationStarted: false }));
 check("the run carries no cost", !/cost|naira|token/i.test(JSON.stringify(view)));
+
+// ─── Approved chapters are done on the Report tab (10 Dec 2026, founder; EC-00010) ─────
+{
+  const card = (n: number, status: ChapterCardView["status"], over: Partial<ChapterCardView> = {}): ChapterCardView => ({
+    chapterNum: n, title: `Chapter ${n}`, status, stage: null, progressPercent: status === "complete" ? 100 : 0, part: 0, partCount: 0,
+    retryingAttempt: null, words: null, durationSeconds: null, error: null, waitingFor: status === "pending" ? "Not started" : null, ...over,
+  });
+  // The AI wrote Chapters 1-2; every chapter was then uploaded and approved; Chapter 4's AI run had failed.
+  const cards = [card(1, "complete", { words: 3283, durationSeconds: 204 }), card(2, "complete", { words: 6113, durationSeconds: 406 }), card(3, "pending"), card(4, "failed", { error: "Generation stopped", progressPercent: 40 }), card(5, "pending")];
+  const approvals = new Map<number, ChapterApprovalFact>([[1, { by: "ai", words: null }], [2, { by: "upload", words: 6420 }], [3, { by: "upload", words: 5100 }], [4, { by: "upload", words: null }], [5, { by: "upload", words: 2900 }]]);
+  const out = withApprovals(cards, approvals);
+  check("approved: every approved chapter is complete (5 of 5)", out.every((c) => c.status === "complete") && out.filter((c) => c.status === "complete").length === 5, out);
+  check("approved: the whole report is at 100%", overallPercent(out) === 100);
+  check("approved: an approved upload shows the upload's words and no writing time", out[1].words === 6420 && out[1].durationSeconds === null && out[1].approvedBy === "upload");
+  check("approved: an approved AI draft keeps the run's words and time", out[0].words === 3283 && out[0].durationSeconds === 204 && out[0].approvedBy === "ai");
+  check("approved: a failed AI run of an approved chapter shows no error", out[3].error === null && out[3].progressPercent === 100 && out[3].words === null);
+  check("approved: no waiting reason on an approved chapter", out.every((c) => c.waitingFor === null));
+  check("approved: the card line says it was an approved upload", completeChapterLine(out[2], () => null) === "Approved upload · 5,100 words" && completeChapterLine(out[3], () => null) === "Approved upload");
+  check("approved: an approved AI draft says Approved with its words and time", completeChapterLine(out[0], (s) => (s ? `${s} s` : null)) === "Approved · 3,283 words · 204 s");
+  check("approved: a written, unapproved chapter reads as before", completeChapterLine(cards[0], () => null) === "3,283 words" && completeChapterLine(card(1, "complete"), () => null) === "Written");
+  check("approved: no approvals change nothing", JSON.stringify(withApprovals(cards, new Map())) === JSON.stringify(cards));
+  check("approved: approvals finish the phase without a run", projectPhase({ runs: [run(1, "COMPLETED"), run(2, "COMPLETED")], activePause: false, chapterCount: 5, approvedChapters: [3, 4, 5] }) === "done");
+  check("approved: only uploads, no runs at all, is done too", projectPhase({ runs: [], activePause: false, chapterCount: 3, approvedChapters: [1, 2, 3] }) === "done");
+  check("approved: a missing approval keeps it generating", projectPhase({ runs: [run(1, "COMPLETED"), run(2, "COMPLETED")], activePause: false, chapterCount: 5, approvedChapters: [3, 4] }) === "generating");
+  // Who produced the approved version: the AI draft (SYSTEM) or a person's upload, with its read-back words.
+  const v = (id: string, version: number, status: "SUBMITTED" | "RELEASED" | "RETURNED" | "SUPERSEDED", role: string, releaseNo: number | null, words?: number) => ({ id, version, status, submittedByRole: role, releaseNo, releasedAt: null, createdAt: "2026-12-10T10:00:00.000Z", fileName: "c.docx", words });
+  const d = (chapter: number, versions: ReturnType<typeof v>[], archived = false) => ({ kind: "CHAPTER" as const, chapter, archived, changeNote: null, versions });
+  const facts = chapterApprovals([d(1, [v("a", 1, "SUPERSEDED", "SYSTEM", 1)]), d(2, [v("b", 1, "SUPERSEDED", "SYSTEM", 1), v("c", 2, "RELEASED", "ADMIN", 2, 6420)]), d(3, [v("e", 1, "SUBMITTED", "ADMIN", null, 99)]), d(4, [v("f", 1, "RELEASED", "ADMIN", 1, 10)], true)], [1, 2, 3, 4, 5]);
+  check("approvals: an approved AI draft is 'ai', with no words of its own", facts.get(1)?.by === "ai" && facts.get(1)?.words === null);
+  check("approvals: the latest release wins (the upload over the draft), with its words", facts.get(2)?.by === "upload" && facts.get(2)?.words === 6420 && facts.get(2)?.versionId === "c");
+  check("approvals: an upload waiting for the COO is not approved; an archived item never counts", !facts.has(3) && !facts.has(4) && !facts.has(5));
+}
 
 if (failures.length) {
   console.error(`${failures.length} FAILED:\n  - ${failures.join("\n  - ")}`);

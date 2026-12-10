@@ -27,6 +27,8 @@ import { queueStateFor } from "@/lib/services/generation-queue";
 import { getRunView, runViewForWorker, type RunView } from "@/lib/generation/orchestrator-view";
 import { questionnaireReady } from "@/lib/questionnaire/status";
 import { evidenceLayout } from "@/lib/generation/secondary-evidence";
+import { chapterApprovals } from "@/lib/chapter-review";
+import { withApprovals, type ChapterApprovalFact } from "@/lib/generation/progress-events";
 
 const ACTIVE_RUN: GenerationStatus[] = ["PENDING", "OUTLINING", "WRITING"];
 
@@ -190,26 +192,63 @@ export interface GenerationDashboardState {
 export async function generationDashboardFor(projectId: string, audience: "admin" | "worker" = "admin"): Promise<GenerationDashboardState | null> {
   const ctx = await generationContext(projectId);
   if (!ctx) return null;
-  const [runs, pauses, dataset, runView, timing, questionnaire] = await Promise.all([
+  const [runs, pauses, dataset, runView, timing, questionnaire, approvals] = await Promise.all([
     listGenerationSnapshots(projectId),
     listPauseSnapshots(projectId),
     ctx.mode === 5 || ctx.layout?.datasetNeeded ? db.projectFile.count({ where: { projectId, category: "secondary_data", deletedAt: null } }) : Promise.resolve(0),
     getRunView(projectId),
     reportTimingInput(projectId),
     ctx.mode === 2 ? db.questionnaire.findUnique({ where: { projectId: ctx.projectId }, select: { status: true, format: true } }) : Promise.resolve(null),
+    approvedChapters(projectId, ctx.chapters),
   ]);
   const active = pauses.find(isPauseActive) ?? null;
   const words = await completedWords(runs);
-  const phase = projectPhase({ approved: ctx.approved, runs, activePause: Boolean(active), chapterCount: ctx.chapterCount, chapters: ctx.chapters });
+  const phase = projectPhase({ approved: ctx.approved, runs, activePause: Boolean(active), chapterCount: ctx.chapterCount, chapters: ctx.chapters, approvedChapters: [...approvals.keys()] });
   return {
     projectCode: ctx.projectCode,
     mode: ctx.mode,
-    chapters: chapterCards(ctx, runs, { activePauseAfter: active?.afterChapter ?? null, hasSecondaryData: dataset > 0, questionnaireWaiting: !questionnaireReady(questionnaire), words }),
+    // An approved chapter is done however it was produced (the AI's draft or an upload on the Documents tab).
+    chapters: withApprovals(chapterCards(ctx, runs, { activePauseAfter: active?.afterChapter ?? null, hasSecondaryData: dataset > 0, questionnaireWaiting: !questionnaireReady(questionnaire), words }), approvals),
     pause: active ? pauseView(active) : null,
     queue: await queueStateFor(projectId, phase),
     run: runView && audience === "worker" ? runViewForWorker(runView) : runView,
     timing: { ...timing, expected: ctx.chapters.length },
   };
+}
+
+/**
+ * Chapter review: each expected chapter's approved version (the AI's draft or a person's upload), with the
+ * upload's words from its read-back. Read once per page; the progress stream only follows the AI runs.
+ */
+export async function approvedChapters(projectId: string, expected: readonly number[]): Promise<Map<number, ChapterApprovalFact>> {
+  const rows = await db.projectDeliverable.findMany({
+    where: { projectId, kind: "CHAPTER", archivedAt: null, versions: { some: { releaseNo: { not: null } } } },
+    orderBy: { sortOrder: "asc" },
+    select: {
+      kind: true,
+      chapter: true,
+      archivedAt: true,
+      changeNote: true,
+      versions: {
+        where: { file: { deletedAt: null }, releaseNo: { not: null } },
+        select: { id: true, version: true, status: true, submittedByRole: true, releaseNo: true, releasedAt: true, createdAt: true, readback: true, file: { select: { fileName: true } } },
+      },
+    },
+  });
+  const items = rows.map((d) => ({
+    kind: d.kind,
+    chapter: d.chapter,
+    archived: d.archivedAt != null,
+    changeNote: d.changeNote,
+    versions: d.versions.map((v) => ({ ...v, fileName: v.file.fileName, words: readbackWords(v.readback) })),
+  }));
+  return new Map([...chapterApprovals(items, expected)].map(([n, a]) => [n, { by: a.by, words: a.words }]));
+}
+
+/** The word count a read-back stored (summary.words), without loading the reader. */
+function readbackWords(json: unknown): number | null {
+  const words = (json as { summary?: { words?: unknown } | null } | null)?.summary?.words;
+  return typeof words === "number" && Number.isFinite(words) ? words : null;
 }
 
 /** Word counts of finished chapters (read only for completed runs). */

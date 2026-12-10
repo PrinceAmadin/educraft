@@ -59,7 +59,7 @@ import {
   type StartFacts,
 } from "../src/lib/generation/orchestrator-rules";
 import { LANE_SLOTS, MAX_CONCURRENT_GENERATIONS } from "../src/lib/generation/generation-queue";
-import { gateReason, gateReasonChapter } from "../src/lib/generation/orchestrator-rules";
+import { approvedChapterSet, gateReason, gateReasonChapter } from "../src/lib/generation/orchestrator-rules";
 import type { ChapterGateFact } from "../src/lib/quality/chapter-gate";
 import { expectedChapters, runsFromChapterOne } from "../src/lib/deliverables";
 import { readChapterOneStatements, statementsUnreadable } from "../src/lib/generation/chapter-one-statements";
@@ -906,6 +906,29 @@ check("chapterCanStart: nothing after Chapter One starts before it is settled", 
     facts({ mode: 1, maxParallel: 3, run: { ...READ, status: "GENERATING" }, now: at(70), checkpoints: [...written(1), chapter(2, "WRITING", { lockedUntil: at(72), lastStepAt: at(69) }), chapter(3, "WRITING", { lastStepAt: at(60) })] }),
   );
   check("parallel: a quiet chapter is carried on while another writes", kick.kind === "KICK" && (kick as { chapter: number }).chapter === 3, kick);
+}
+
+// ─── Approved uploads are done (10 Dec 2026, founder; the EC-00010 case) ──────
+{
+  const approvedAt = (ns: number[], minute: number) => Object.fromEntries(ns.map((n) => [n, at(minute)]));
+  // The AI wrote Chapters 1-2; the founder uploaded every chapter and the COO approved all five; the report is with QA.
+  const ec10 = { mode: 1, checkpoints: written(1, 2), run: READ, now: at(200), review: { pending: [] as number[], approvedAt: approvedAt([1, 2, 3, 4, 5], 100) } } as const;
+  check("approved uploads: the set holds every approved chapter", same([...approvedChapterSet(facts(ec10))], [1, 2, 3, 4, 5]));
+  for (const maxParallel of [1, 3]) {
+    const tag = maxParallel === 1 ? "sequential" : "parallel";
+    const inQa = decide(facts({ ...ec10, maxParallel, project: { status: "SUBMITTED", hasSpecialist: true }, gate: { ranAt: at(150), lockedUntil: null, passed: true, score: 92, total: 94, autoSubmittedAt: at(151) } }));
+    check(`approved uploads (${tag}): with QA and passed after the approvals, the run is complete, not held for Chapter 3`, inQa.kind === "PASS", inQa);
+    const working = decide(facts({ ...ec10, maxParallel }));
+    check(`approved uploads (${tag}): in progress, nothing is written; the quality check is asked for`, working.kind === "REQUEST_GATE", working);
+    const stale = decide(facts({ ...ec10, maxParallel, gate: { ranAt: at(90), lockedUntil: null, passed: true, score: 92, total: 94, autoSubmittedAt: null } }));
+    check(`approved uploads (${tag}): a gate result older than the uploads' approval is stale`, stale.kind === "REQUEST_GATE", stale);
+    const partly = decide(facts({ mode: 1, maxParallel, checkpoints: written(1, 2), run: READ, now: at(200), review: { pending: [4, 5], approvedAt: approvedAt([1, 2, 3], 100) } }));
+    check(`approved uploads (${tag}): an approved Chapter 3 is skipped, Chapter 4 is next`, partly.kind === "NEED_SLOT" && (partly as { chapter: number }).chapter === 4, partly);
+    const failedThenUploaded = decide(facts({ ...ec10, maxParallel, checkpoints: [...written(1, 2), chapter(3, "FAILED")] }));
+    check(`approved uploads (${tag}): a failed AI run of an approved chapter asks no one`, failedThenUploaded.kind === "REQUEST_GATE", failedThenUploaded);
+  }
+  const unapproved = decide(facts({ mode: 1, checkpoints: written(1, 2), run: READ, now: at(200), review: { pending: [3, 4, 5], approvedAt: approvedAt([1, 2], 100) } }));
+  check("approved uploads: without an approval, Chapter 3 is still written", unapproved.kind === "NEED_SLOT" && (unapproved as { chapter: number }).chapter === 3, unapproved);
 }
 
 // ─── Result ──────────────────────────────────────────────────────────────────

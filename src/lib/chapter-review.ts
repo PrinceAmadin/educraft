@@ -179,6 +179,25 @@ export function reportReview<D extends ReviewDeliverable>(deliverables: readonly
 }
 
 /**
+ * Each expected chapter's approved version and who produced it (10 Dec 2026, founder): the Report tab counts
+ * a chapter as done once it has one, whether the AI's draft was approved or a person's upload. `words` is the
+ * approved upload's word count from its read-back, when known.
+ */
+export function chapterApprovals<V extends ReviewVersion & { words?: number | null }, D extends ReviewDeliverable & { versions: V[] }>(
+  deliverables: readonly D[],
+  expected: readonly number[],
+): Map<number, { by: "ai" | "upload"; words: number | null; versionId: string }> {
+  const out = new Map<number, { by: "ai" | "upload"; words: number | null; versionId: string }>();
+  for (const [n, d] of chapterItems(deliverables, expected)) {
+    const a = approvedVersion(d.versions);
+    if (!a) continue;
+    const upload = !isAiDraft(a);
+    out.set(n, { by: upload ? "upload" : "ai", words: upload && typeof a.words === "number" && a.words > 0 ? a.words : null, versionId: a.id });
+  }
+  return out;
+}
+
+/**
  * A complete document built from approved chapters is stale when any chapter's
  * approved version is no longer the one it was built from. A complete document
  * with no record (uploaded by hand, or built before chapter review) is not judged.

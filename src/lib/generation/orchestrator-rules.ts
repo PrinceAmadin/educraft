@@ -269,6 +269,20 @@ export function decide(f: OrchestratorFacts): Action {
   return (f.maxParallel ?? 1) > 1 ? decideParallel(f) : decideSequential(f);
 }
 
+/**
+ * Chapters with an approved version (10 Dec 2026, founder): the AI's draft or a person's upload, approved on the
+ * Documents tab. Such a chapter is done: it is never written (or flagged as failed) again, whatever its run says.
+ */
+export function approvedChapterSet(f: Pick<OrchestratorFacts, "review" | "chapters">): Set<number> {
+  const at = f.review?.approvedAt ?? {};
+  return new Set(f.chapters.filter((n) => at[n] != null));
+}
+
+/** The finished chapters for the report's staleness: the written ones, plus approved ones no run wrote. */
+function finishedFacts(done: Map<number, ChapterFact>, approved: ReadonlySet<number>): Pick<ChapterFact, "chapter" | "completedAt">[] {
+  return [...done.values(), ...[...approved].filter((n) => !done.has(n)).map((n) => ({ chapter: n, completedAt: null }))];
+}
+
 /** One chapter at a time, in order: the rule before parallel writing, unchanged (maxParallel 1). */
 function decideSequential(f: OrchestratorFacts): Action {
   const mine = f.checkpoints.filter((c) => f.chapters.includes(c.chapter)).sort((a, b) => a.chapter - b.chapter);
@@ -296,8 +310,9 @@ function decideSequential(f: OrchestratorFacts): Action {
 
   if (f.run.status === "STOPPED") return { kind: "WAIT", why: "stopped" };
 
-  // B. A chapter that stopped needs a person.
-  const broken = mine.find((c) => c.status === "FAILED" || c.status === "STALLED");
+  // B. A chapter that stopped needs a person (unless it was approved since, by upload).
+  const approved = approvedChapterSet(f);
+  const broken = mine.find((c) => (c.status === "FAILED" || c.status === "STALLED") && !approved.has(c.chapter));
   if (broken) {
     return {
       kind: "ATTENTION",
@@ -309,7 +324,7 @@ function decideSequential(f: OrchestratorFacts): Action {
   }
 
   const done = new Map(mine.filter((c) => c.status === "COMPLETED").map((c) => [c.chapter, c]));
-  const next = f.chapters.find((n) => !done.has(n));
+  const next = f.chapters.find((n) => !done.has(n) && !approved.has(n));
   const hold = holdFor(f.project.status);
 
   // The chapter's check failed and a fix is due: before Chapter One's statements are read, before a data
@@ -365,12 +380,12 @@ function decideSequential(f: OrchestratorFacts): Action {
     return { kind: "NEED_SLOT", chapter: next };
   }
 
-  return afterAllWritten(f, done, hold);
+  return afterAllWritten(f, finishedFacts(done, approved), hold);
 }
 
 /** D. Every chapter is written: the COO's approvals (chapter review), then the quality gate. */
-function afterAllWritten(f: OrchestratorFacts, done: Map<number, ChapterFact>, hold: HoldReason | null): Action {
-  const latest = latestChange(f, [...done.values()]);
+function afterAllWritten(f: OrchestratorFacts, finished: Pick<ChapterFact, "chapter" | "completedAt">[], hold: HoldReason | null): Action {
+  const latest = latestChange(f, finished);
   const pending = f.review?.pending ?? [];
   const g = f.gate;
   const gateBusy = g.lockedUntil !== null && g.lockedUntil.getTime() > f.now.getTime();
@@ -442,8 +457,9 @@ function decideParallel(f: OrchestratorFacts): Action {
 
   if (f.run.status === "STOPPED") return active.length ? writing() : { kind: "WAIT", why: "stopped" };
 
-  // B. A chapter that stopped needs a person: nothing new starts, the others finish first.
-  const broken = mine.find((c) => c.status === "FAILED" || c.status === "STALLED");
+  // B. A chapter that stopped needs a person: nothing new starts, the others finish first (an approved one is done).
+  const approved = approvedChapterSet(f);
+  const broken = mine.find((c) => (c.status === "FAILED" || c.status === "STALLED") && !approved.has(c.chapter));
   if (broken) {
     if (active.length) return writing();
     return { kind: "ATTENTION", reason: broken.status === "STALLED" ? "CHAPTER_STALLED" : "CHAPTER_FAILED", chapter: broken.chapter, checkpointId: broken.id, detail: broken.errorMessage };
@@ -460,11 +476,11 @@ function decideParallel(f: OrchestratorFacts): Action {
   }
 
   const busy = new Set(active.map((c) => c.chapter));
-  const remaining = f.chapters.filter((n) => !done.has(n) && !busy.has(n));
+  const remaining = f.chapters.filter((n) => !done.has(n) && !busy.has(n) && !approved.has(n));
   if (!remaining.length) {
     if (active.length) return writing();
     if (waiting && policy === "now") return { kind: "CHECKING_CHAPTER", chapter: waiting.chapter };
-    return afterAllWritten(f, done, hold);
+    return afterAllWritten(f, finishedFacts(done, approved), hold);
   }
 
   // C. Chapters still to write.
@@ -478,7 +494,7 @@ function decideParallel(f: OrchestratorFacts): Action {
   }
 
   const pending = new Set(open.map((s) => s.chapter));
-  const settled = (n: number) => done.has(n) && !pending.has(n);
+  const settled = (n: number) => approved.has(n) || (done.has(n) && !pending.has(n));
   const first = f.chapters[0];
   for (const n of remaining) {
     if (!chapterCanStart(n, f.chapters, f.mode, settled, f.datasetNeeded === true)) continue;

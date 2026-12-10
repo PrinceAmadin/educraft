@@ -219,6 +219,57 @@ export interface ChapterCardView {
   error: string | null;
   /** Why a chapter that has not started is waiting, when known. */
   waitingFor: string | null;
+  /**
+   * Chapter review (10 Dec 2026, founder): the chapter has an approved version, the AI's draft or a person's
+   * upload. An approved chapter is done on the Report tab however it was produced. Absent = not approved.
+   */
+  approvedBy?: ChapterApprovedBy | null;
+}
+
+export type ChapterApprovedBy = "ai" | "upload";
+
+/** A chapter's approved version, as the Report tab needs it. */
+export interface ChapterApprovalFact {
+  /** "ai" = the AI draft was approved; "upload" = a person's Word file was. */
+  by: ChapterApprovedBy;
+  /** The approved upload's words (from its read-back); null when unknown or for an AI draft. */
+  words: number | null;
+}
+
+/**
+ * Chapter review on the Report tab (10 Dec 2026, founder: "a chapter counts as done when it has an approved
+ * version, whether the AI wrote it or someone uploaded it"). An approved chapter is complete whatever its
+ * generation run says (none, failed, still pending): the count, the progress, the download and the card all
+ * follow from it. An approved upload shows the upload's words, not the AI draft's, and no writing time.
+ */
+export function withApprovals(cards: readonly ChapterCardView[], approvals: ReadonlyMap<number, ChapterApprovalFact>): ChapterCardView[] {
+  return cards.map((c) => {
+    const a = approvals.get(c.chapterNum);
+    if (!a) return c;
+    const upload = a.by === "upload";
+    return {
+      ...c,
+      status: "complete",
+      stage: null,
+      progressPercent: 100,
+      part: c.partCount,
+      retryingAttempt: null,
+      words: upload ? a.words : (c.words ?? a.words),
+      durationSeconds: upload ? null : c.durationSeconds,
+      error: null,
+      waitingFor: null,
+      approvedBy: a.by,
+    };
+  });
+}
+
+/** The line under a complete chapter. */
+export function completeChapterLine(card: Pick<ChapterCardView, "approvedBy" | "words" | "durationSeconds">, duration: (seconds: number | null) => string | null): string {
+  const words = card.words ? `${card.words.toLocaleString("en-GB")} words` : null;
+  if (card.approvedBy === "upload") return ["Approved upload", words].filter(Boolean).join(" · ");
+  const line = [words, duration(card.durationSeconds)].filter(Boolean).join(" · ");
+  if (card.approvedBy === "ai") return ["Approved", line].filter(Boolean).join(" · ");
+  return line || "Written";
 }
 
 export const CHAPTER_WAIT_TEXT = {
