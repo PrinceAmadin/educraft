@@ -8,6 +8,7 @@ import { DeliverableReviewCard } from "@/components/projects/documents/Deliverab
 import { AddDeliverableForm, ResearchShareControl } from "@/components/projects/documents/DocumentsControls";
 import { formatDate } from "@/lib/utils";
 import { hasPdf } from "@/lib/services/research-files";
+import { currentOwnPages } from "@/lib/services/own-pages";
 import { MIN_MERGE } from "@/lib/chapter-merge";
 import { MergeChaptersControl } from "@/components/documents/MergeChaptersControl";
 import { LuFileArchive } from "react-icons/lu";
@@ -56,6 +57,8 @@ export async function DocumentsTab({
   const withPdf = job?.references.filter(hasPdf).length ?? 0;
   // Chapter review: a report the pipeline writes (its chapters carry a review state).
   const chapterReview = deliverables.some((d) => d.review != null);
+  // The founder's own preliminary and supplementary pages, shown on the complete document.
+  const ownPages = chapterReview ? await currentOwnPages(project.id) : {};
   // Merged download: every chapter of the order is choosable; the route builds approved-only or a working copy.
   const chapterNumbers = [...new Set(active.filter((d) => d.kind === "CHAPTER" && d.chapter != null).map((d) => d.chapter as number))].sort((a, b) => a - b);
   const mergeRuns: number[][] = [];
@@ -112,6 +115,7 @@ export async function DocumentsTab({
               isSuperAdmin={isSuperAdmin}
               contact={contact}
               chapterReview={chapterReview}
+              ownPages={d.kind === "FINAL" ? ownPages : undefined}
             />
           ))}
         </div>

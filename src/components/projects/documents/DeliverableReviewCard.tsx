@@ -31,6 +31,7 @@ import { isFinishedWork } from "@/lib/deliverables";
 import { ReadbackSummary } from "@/components/projects/documents/ReadbackSummary";
 import { fixRunningText } from "@/lib/quality/upload-fix";
 import { ChapterCheckResult } from "@/components/projects/documents/ChapterCheckResult";
+import { OwnPagesSlots, type OwnPagesFileView, type OwnPagesSlotKey } from "@/components/projects/documents/OwnPagesSlots";
 import { cn, formatDate } from "@/lib/utils";
 import { PENDING_NOTICE, isPendingAnswer, pollUntil } from "@/lib/pending-work";
 
@@ -80,6 +81,7 @@ export function DeliverableReviewCard({
   isSuperAdmin,
   contact,
   chapterReview = false,
+  ownPages,
 }: {
   projectCode: string;
   deliverable: DeliverableView;
@@ -89,6 +91,8 @@ export function DeliverableReviewCard({
   contact: ClientContact;
   /** The report is under chapter review: its complete document is built from the approved chapters. */
   chapterReview?: boolean;
+  /** The complete document only: the founder's own preliminary and supplementary pages. */
+  ownPages?: Partial<Record<OwnPagesSlotKey, OwnPagesFileView>>;
 }) {
   const router = useRouter();
   const code = encodeURIComponent(projectCode);
@@ -286,6 +290,7 @@ export function DeliverableReviewCard({
       ) : null}
 
       {isFinal && chapterReview && !d.archived ? <RebuildFromChapters projectCode={projectCode} /> : null}
+      {isFinal && chapterReview && !d.archived ? <OwnPagesSlots projectCode={projectCode} finalDeliverableId={d.id} pages={ownPages ?? {}} /> : null}
 
       {waUrl ? (
         <a

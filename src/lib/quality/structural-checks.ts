@@ -214,7 +214,7 @@ export function runStructuralChecks(input: StructuralInput): CheckResult[] {
     if (w?.needsReview) issues.push({ level: "WARN", message: `The abstract is ${w.abstractWords} words; it should be ${band.min}–${band.max}.`, fix: "Shorten or lengthen it on the Preliminary pages card, or write it again." });
     if (w?.blanks.length) issues.push({ level: "WARN", message: `The acknowledgement or abstract still has blanks: ${w.blanks.join(", ")}.`, fix: "Add the missing details on Edit intake and write the pages again, or fill the blanks in by hand on the Preliminary pages card." });
     if (fillIn.length) issues.push({ level: "WARN", message: `Not collected at intake: ${fillIn.join(", ")}.`, fix: "Add them on the project's Edit intake page before delivery." });
-    push("ST1", issues, { pass: "Cover, title page, declaration, certification, dedication, acknowledgement, abstract and contents are all there.", na: "A chapter-based order has no preliminary pages." }, { na: !p.included });
+    push("ST1", issues, { pass: "Cover, title page, declaration, certification, dedication, acknowledgement, abstract and contents are all there.", na: input.chapterBased ? "A chapter-based order has no preliminary pages." : "The preliminary pages are our own, put in as uploaded (not judged)." }, { na: !p.included });
   }
 
   // ── ST2 chapters complete, titled, numbered ──────────────────────────────

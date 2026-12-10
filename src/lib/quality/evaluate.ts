@@ -107,7 +107,8 @@ export function finishReport(
   const firstText = doc.outside.find((p) => p.text.trim())?.text.trim() ?? "";
   const structural = runStructuralChecks({
     chapters: input.chapters.map((c) => ({ ...c, plan: context.plans.get(c.number) ?? null })),
-    chapterBased: !input.includePrelims,
+    // A full report whose preliminary pages the founder uploaded is still a full report.
+    chapterBased: !input.includePrelims && !input.ownFront,
     degreeLevel: input.degreeLevel ?? "UNDERGRADUATE",
     section: input.section,
     referencingStyle: input.referencingStyle,

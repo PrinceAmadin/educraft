@@ -173,6 +173,11 @@ export interface AssemblyInput {
   /** Full reports get the preliminary pages; a chapter-based order is just its chapters. */
   includePrelims: boolean;
   /**
+   * The founder uploaded the report's preliminary pages (own-pages.ts): HQ writes none of its own and
+   * the uploaded pages are put in front of the built report. The report is still a full report.
+   */
+  ownFront?: boolean;
+  /**
    * D10: the Claude-written preliminary sections, written before the quality
    * gate scores the report (D7b) and editable by hand. When present, the placeholders for Ack, Abstract and the
    * List of Abbreviations are replaced with the stored content. When null or
@@ -340,7 +345,7 @@ export async function loadAssemblyInput(
   const expected = opts.only ? all.filter((n) => opts.only!.includes(n)) : all;
 
   const given = opts.chapterText;
-  const [texts, references, settings, preliminaryRow, annexures] = await Promise.all([
+  const [texts, references, settings, preliminaryRow, annexures, ownFront] = await Promise.all([
     given
       ? Promise.resolve({ chapters: [{ number: given.number, text: given.text }], media: given.media ?? new Map(), builtFrom: null, source: "working-copy" as const })
       : loadChapterTexts(project.id, expected, opts.source ?? "canonical"),
@@ -356,6 +361,8 @@ export async function loadAssemblyInput(
     }),
     // The whole report only (never one chapter on its own): the approved questionnaire as its annexures.
     given || opts.only ? Promise.resolve(null) : import("@/lib/services/questionnaire").then((m) => m.questionnaireForAnnexures(project.id)),
+    // The whole report only: the founder's own preliminary pages replace the ones HQ writes.
+    given || opts.only ? Promise.resolve(false) : import("@/lib/services/own-pages").then((m) => m.hasOwnPreliminaryPages(project.id)),
   ]);
   // Diagrams HQ drew itself ([IMAGE: diagram/<id>.png | …] lines in the AI text): chapter-figures.ts.
   const drawn = await import("@/lib/services/chapter-figures").then((m) => m.loadDiagramMedia(texts.chapters.map((c) => c.text)));
@@ -403,7 +410,8 @@ export async function loadAssemblyInput(
     source: texts.source,
     references,
     ...(annexures ? { annexures } : {}),
-    includePrelims: !chapterBased,
+    includePrelims: !chapterBased && !ownFront,
+    ...(ownFront ? { ownFront: true } : {}),
     preliminary: preliminaryRow
       ? {
           acknowledgement: preliminaryRow.acknowledgement,
@@ -1507,7 +1515,11 @@ export async function assembleReport(
 ): Promise<{ buffer: Buffer; fileName: string; report: AssemblyReport; source: AssemblyInput["source"] }> {
   const input = await loadAssemblyInput(projectDbId, opts);
   const { doc, report } = buildReportDocument(input);
-  const buffer = await finalizeDocx(await Packer.toBuffer(doc), formatFor(input));
+  const built = await finalizeDocx(await Packer.toBuffer(doc), formatFor(input));
+  // The founder's own preliminary and supplementary pages, as uploaded (own-pages.ts).
+  const own = await import("@/lib/services/own-pages").then((m) => m.withOwnPages(projectDbId, built));
+  const buffer = own.buffer;
+  if (own.note) report.notes.push(own.note);
   const workingCopy = input.source === "working-copy";
   return { buffer, fileName: workingCopy ? downloadName([input.title?.trim() || input.projectCode, "(working copy)"], "docx") : reportFileName(input.title, input.projectCode), report, source: input.source };
 }

@@ -157,6 +157,8 @@ export const FILE_CATEGORY_LABELS: Record<string, string> = {
   ch34_data: "Chapter 3/4 data",
   department_outline: "Department outline",
   message_attachment: "Sent in messages",
+  own_prelims: "Our preliminary pages",
+  own_supplementary: "Our supplementary pages",
 };
 
 

@@ -11,6 +11,7 @@
  * pays only for the chapters that changed.
  */
 
+import { OwnPagesServiceError, withOwnPages } from "@/lib/services/own-pages";
 import { Prisma, type ProjectStatus } from "@prisma/client";
 import { db } from "@/lib/db";
 import { failureLines } from "@/lib/quality/chapter-gate";
@@ -199,6 +200,14 @@ async function runLocked(
 
   // ── The free layers: Layer 1, the citation matching, the phrase scan ──
   const prepared = await prepareReport({ input, references, knownCommon: knownCommonCitation, primarySources: brief?.sources });
+  // The founder's own preliminary and supplementary pages go into the document that is recorded, as
+  // uploaded; the checks score the report HQ built. Done before any AI call, so a file that cannot go
+  // in stops the run before it costs anything.
+  const own = await withOwnPages(project.id, prepared.buffer).catch((error: unknown) => {
+    if (error instanceof OwnPagesServiceError) throw new QualityGateError(error.message, error.status, "OWN_PAGES_FAILED");
+    throw error;
+  });
+  if (own.note) prepared.report.notes.push(own.note);
   const { match, paragraphs, scan, template } = prepared;
 
   // ── The AI calls, per chapter, reusing what an unchanged chapter already has ──
@@ -314,7 +323,7 @@ async function runLocked(
     try {
       await submitGeneratedReport({
         projectDbId: project.id,
-        buffer: prepared.buffer,
+        buffer: own.buffer,
         fileName: reportFileName(input.title, project.projectId),
         note: `Quality check: ${score.qualityScore} of ${QUALITY_TOTAL} checks passed.${input.builtFrom ? ` ${CHAPTER_REVIEW_TEXT.finalBuilt}` : ""}`,
         actorUserId: actor.userId,
