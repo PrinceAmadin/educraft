@@ -7,6 +7,7 @@ import { auth } from "@/lib/auth";
 import { clientsReadOnly } from "@/lib/rbac";
 import { getClientDetail } from "@/lib/services/clients";
 import { ClientEmailEditor } from "@/components/clients/ClientEmailEditor";
+import { ClientLoginControl } from "@/components/clients/ClientLoginControl";
 import { ClientNotes } from "@/components/clients/ClientNotes";
 import { ClientProjectHistory } from "@/components/clients/ClientProjectHistory";
 import { formatDate, formatNaira } from "@/lib/utils";
@@ -79,6 +80,18 @@ export default async function ClientDetailPage({ params }: { params: { id: strin
           <Field label="Faculty">{client.faculty || <span className="text-subtle">—</span>}</Field>
           <Field label="Level">{client.level}</Field>
         </dl>
+
+        <div className="mt-4 border-t border-border pt-4">
+          <p className="meta-label">Portal login</p>
+          <div className="mt-1.5">
+            <ClientLoginControl
+              clientId={client.id}
+              email={client.email}
+              login={client.user ? { email: client.user.email, role: client.user.role } : null}
+              readOnly={readOnly}
+            />
+          </div>
+        </div>
       </div>
 
       {/* Stats */}

@@ -118,6 +118,7 @@ export async function listClients(params: {
 const clientDetailInclude = {
   university: true,
   referredBy: { select: { id: true, ambassadorId: true, fullName: true, tier: true } },
+  user: { select: { email: true, role: true } },
   projects: {
     orderBy: { createdAt: "desc" },
     select: {
