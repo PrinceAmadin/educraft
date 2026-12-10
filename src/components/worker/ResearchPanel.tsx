@@ -19,6 +19,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Textarea } from "@/components/ui/textarea";
 import { cn, formatDateTime } from "@/lib/utils";
 import { PHASES, estimateEta, formatEta } from "@/lib/research-eta";
+import { visibleResearchNote } from "@/lib/research-note";
 import { RESEARCH_LOCKED_TOOLTIP } from "@/lib/generation/orchestrator-rules";
 import type { ResearchPanelGenerationState } from "@/lib/generation/research-panel-state";
 import { useRouter } from "next/navigation";
@@ -563,10 +564,10 @@ export function ResearchPanel({ projectCode, generationState = null }: { project
               This run used the old open-access-only rules, which dropped every paywalled paper. Run research
               again to include them.
             </p>
-          ) : job.errorMessage ? (
+          ) : visibleResearchNote(job.errorMessage) ? (
             <p className="flex items-start gap-2 rounded-xl bg-zone p-3 text-sm text-foreground">
               <LuCircleAlert className="mt-0.5 size-4 shrink-0 text-gold" aria-hidden />
-              {job.errorMessage}
+              {visibleResearchNote(job.errorMessage)}
             </p>
           ) : null}
 

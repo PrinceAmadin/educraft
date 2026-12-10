@@ -5,6 +5,7 @@ import { estimateEta, type EtaJob } from "@/lib/research-eta";
 import { RESEARCH_SUBSYSTEM } from "@/lib/services/operations/research-ledger";
 import type { Actor } from "@/lib/services/operations/actor";
 import { hasPdf } from "@/lib/services/research-files";
+import { visibleResearchNote } from "@/lib/research-note";
 
 /**
  * Research approvals for the COO: every research run (pending approval,
@@ -322,7 +323,7 @@ export async function getResearchProgress(id: string): Promise<ResearchProgress>
     return i < current ? "done" : i === current ? "running" : "waiting";
   };
   const stored = !job && (done || failed);
-  const errorMessage = job?.errorMessage ?? log.errorMessage ?? null;
+  const errorMessage = visibleResearchNote(job?.errorMessage ?? log.errorMessage ?? null);
   const steps: ResearchProgress["steps"] = [
     {
       key: "search",

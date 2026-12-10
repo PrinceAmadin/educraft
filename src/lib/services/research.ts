@@ -1103,9 +1103,11 @@ async function advanceCurating(job: Job, ctx: ProjectContext): Promise<AdvanceRe
   const closelyRelated = remaining.length - core;
   const pct = (n: number) => (remaining.length > 0 ? Math.round((n / remaining.length) * 1000) / 10 : 0);
 
+  // What curation took out is not written to the job's note: those papers are
+  // already gone, and the note only made a strong set look weak to workers and
+  // staff (founder, 10 Dec 2026). Each demoted reference keeps its own reason,
+  // and the server log below keeps the counts. Coverage gaps stay visible.
   const notes: string[] = [];
-  if (toDemote.length > 0) notes.push(`Curation demoted ${toDemote.length} reference(s) as redundant or weakly related.`);
-  if (skipped.length > 0) notes.push(`${skipped.length} further flag(s) held back to keep the set at the ${floor}-reference floor.`);
   if (result.gaps.length > 0) notes.push(`Coverage gaps: ${result.gaps.slice(0, 4).join("; ")}.`);
   const existing = job.errorMessage ? job.errorMessage.trim() : "";
   const combined = [existing, notes.join(" ")].filter(Boolean).join(" ") || null;
