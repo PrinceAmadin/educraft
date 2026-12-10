@@ -613,6 +613,7 @@ function ChapterReviewPanel({
               audience="staff"
               checkUrl={checkUrl}
               checkBody={{ subject: "UPLOAD", versionId: upload.id }}
+              fix={{ url: `/api/admin/projects/${code}/chapters/${chapter}/fix`, versionId: upload.id, view: d.fix, canApprove: true }}
             />
           ) : null}
           {upload.formattedFile ? (

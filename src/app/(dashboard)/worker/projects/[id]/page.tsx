@@ -144,6 +144,7 @@ export default async function WorkerAssignmentPage({
       review: d.review,
       chapter: d.chapter,
       aiText: d.aiText,
+      fix: d.fix,
     };
   });
   // The complete report opens for the specialist once every chapter has an approved version.

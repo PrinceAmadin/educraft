@@ -272,7 +272,7 @@ async function evaluateChapter(s: Subject, force: boolean, opts: { ai?: boolean 
       scope: { chapter: s.chapter, subject: s.subject, chapterOneText, earlierCitedIds },
     },
   );
-  return { result: chapterGateResult(checks, score), ai, notes: prepared.report.notes, buffer: prepared.buffer, title: input.title, code };
+  return { result: chapterGateResult(checks, score), ai, notes: prepared.report.notes, buffer: prepared.buffer, title: input.title, code, matched: prepared.match.matched };
 }
 
 async function saveWithRetry<T>(write: () => Promise<T>): Promise<T> {
@@ -488,6 +488,25 @@ export async function requestChapterCheck(projectDbId: string, chapter: number, 
     console.warn(`${TAG} a check could not be asked for; it is asked again later`, error instanceof Error ? error.message : error);
     return false;
   }
+}
+
+// ─── For "Fix these points" (src/lib/services/upload-fix.ts) ─────────────────
+
+/** An upload's read-back text and pictures, as its check reads them (null: not a readable chapter upload). */
+export async function loadUploadSubject(projectDbId: string, chapter: number, versionId: string): Promise<{ text: string; media: AssemblyInput["media"]; deliverableId: string } | null> {
+  const s = await loadSubject(projectDbId, chapter, "UPLOAD", versionId);
+  return s && s.deliverableId ? { text: s.text, media: s.media, deliverableId: s.deliverableId } : null;
+}
+
+/**
+ * The FREE layers of the chapter check on any text (formatting, structure, citation matching, the phrase
+ * scan; no AI, nothing written), with the Word file they built: what a fix is verified against before it
+ * is saved, and the file the fixed version is saved as.
+ */
+export async function freeCheckOfText(projectDbId: string, chapter: number, text: string, media: AssemblyInput["media"]) {
+  const s: Subject = { projectDbId, chapter, subject: "UPLOAD", versionId: null, deliverableId: null, text, media };
+  const e = await evaluateChapter(s, true, { ai: false });
+  return { result: e.result, buffer: e.buffer, matched: e.matched, title: e.title, code: e.code };
 }
 
 // ─── Where a chapter's AI text stands ────────────────────────────────────────

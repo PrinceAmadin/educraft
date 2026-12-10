@@ -27,13 +27,14 @@ import { documentReadyMessage, toWaNumber, waLink } from "@/lib/whatsapp";
 import { recordUpdate } from "@/lib/services/client-updates";
 import { notifyClient, clientProjectPath } from "@/lib/services/client-notify";
 import { notifyOperations, notifyUsers } from "@/lib/services/notifications";
+import { fixView, parseFixState, type UploadFixView } from "@/lib/quality/upload-fix";
 import { chapterGateStep, checkView, failureLines, gateFactFrom, repairsSettingAllowed, REPAIRS_SETTING, rewritePolicy, rewritesAllowed, REWRITES_SETTING, type AiTextView, type CheckView } from "@/lib/quality/chapter-gate";
 import type { QualityItem } from "@/lib/quality/types";
 import { figurePlaceholders } from "@/lib/diagrams/diagram-rules";
 import { deliverIfFinalReleased, transitionProject } from "@/lib/services/projects";
 
 /** A stored file becomes the deliverable's next version (older unreviewed ones are superseded); the deliverable goes IN_REVIEW. */
-async function recordVersion(input: {
+export async function recordVersion(input: {
   projectDbId: string;
   deliverableId: string;
   file: { fileName: string; url: string; size: number; contentType: string; pathname: string };
@@ -43,6 +44,8 @@ async function recordVersion(input: {
   note: string | null;
   /** A complete document built from approved chapters: the chapter version ids (chapter review). */
   builtFrom?: Record<string, string> | null;
+  /** The file's category (default "from_worker"; an admin's own copy is "qa_reviewed"). */
+  category?: string;
 }): Promise<{ versionId: string; fileId: string }> {
   return db
     .$transaction(
@@ -57,7 +60,7 @@ async function recordVersion(input: {
             fileUrl: input.file.url,
             fileSize: input.file.size,
             fileType: input.file.contentType,
-            category: "from_worker",
+            category: input.category ?? "from_worker",
             uploadedBy: input.submittedById,
             uploaderRole: input.submittedByRole,
             storage: "PRIVATE_BLOB",
@@ -271,6 +274,8 @@ export interface DeliverableView {
   review: { state: ChapterReviewState; changeNote: string | null; changeNoteAt: string | null } | null;
   /** Chapter gate: where the chapter's AI text stands (checked before its draft goes to the specialist). */
   aiText: AiTextView | null;
+  /** "Fix these points": the chapter's fix of a failed upload, running or how it ended (null = none). */
+  fix: UploadFixView | null;
 }
 
 function toVersionView(v: Prisma.DeliverableVersionGetPayload<{ select: typeof versionSelect }>, approvals: Map<number, string> | null, checks?: Map<string, CheckView>): VersionView {
@@ -301,7 +306,18 @@ function toVersionView(v: Prisma.DeliverableVersionGetPayload<{ select: typeof v
  * Chapter gate: each reviewed upload's latest check, and where each chapter's AI text stands
  * (the same rule as the orchestrator and the draft: services/chapter-gate.ts).
  */
-async function chapterGateViews(projectDbId: string, rows: LoadedDeliverable[], withCost: boolean): Promise<{ uploads: Map<string, CheckView>; aiText: Map<number, AiTextView> }> {
+async function chapterGateViews(
+  projectDbId: string,
+  rows: LoadedDeliverable[],
+  withCost: boolean,
+): Promise<{ uploads: Map<string, CheckView>; aiText: Map<number, AiTextView>; fixes: Map<number, UploadFixView> }> {
+  const fixes = new Map<number, UploadFixView>();
+  const fixRows = await db.setting.findMany({ where: { key: { startsWith: `chapter_fix:${projectDbId}:` } }, select: { key: true, value: true } }).catch(() => []);
+  for (const r of fixRows) {
+    const chapter = Number(r.key.split(":").pop());
+    const view = fixView(parseFixState(r.value), new Date(), withCost);
+    if (Number.isInteger(chapter) && view) fixes.set(chapter, view);
+  }
   const uploadIds = rows.filter((d) => d.kind === "CHAPTER").flatMap((d) => d.versions.filter((v) => !isAiDraft(v)).map((v) => v.id));
   const [uploadRows, checkpoints, aiRows, project, setting, repairsSetting] = await Promise.all([
     uploadIds.length
@@ -326,7 +342,7 @@ async function chapterGateViews(projectDbId: string, rows: LoadedDeliverable[], 
   for (const r of uploadRows) if (r.versionId && !uploads.has(r.versionId)) uploads.set(r.versionId, checkView(r, withCost));
 
   const aiText = new Map<number, AiTextView>();
-  if (!project) return { uploads, aiText };
+  if (!project) return { uploads, aiText, fixes };
   const now = new Date();
   const policy = rewritePolicy(project.orchestratorRun, project.status);
   const maxRewrites = rewritesAllowed(setting?.value);
@@ -356,7 +372,7 @@ async function chapterGateViews(projectDbId: string, rows: LoadedDeliverable[], 
       ...(withCost && cp.fullOutput ? { figuresToDraw: figurePlaceholders(cp.fullOutput).filter((f) => f.kind === "diagram").length } : {}),
     });
   }
-  return { uploads, aiText };
+  return { uploads, aiText, fixes };
 }
 
 type LoadedDeliverable = Awaited<ReturnType<typeof loadDeliverables>>[number];
@@ -420,6 +436,7 @@ export async function listDeliverablesForAdmin(projectDbId: string): Promise<Del
         ),
     review: reviewOf(d, applies),
     aiText: d.kind === "CHAPTER" && d.chapter != null ? (gate?.aiText.get(d.chapter) ?? null) : null,
+    fix: d.kind === "CHAPTER" && d.chapter != null ? (gate?.fixes.get(d.chapter) ?? null) : null,
   }));
 }
 
@@ -440,6 +457,7 @@ export async function listDeliverablesForWorker(projectDbId: string): Promise<Om
     versions: d.versions.map((v) => toVersionView(v, null, gate?.uploads)),
     review: reviewOf(d, applies),
     aiText: d.kind === "CHAPTER" && d.chapter != null ? (gate?.aiText.get(d.chapter) ?? null) : null,
+    fix: d.kind === "CHAPTER" && d.chapter != null ? (gate?.fixes.get(d.chapter) ?? null) : null,
   }));
 }
 

@@ -10,6 +10,7 @@ import { PrivateFilePicker } from "@/components/files/PrivateFilePicker";
 import { ReadbackSummary } from "@/components/projects/documents/ReadbackSummary";
 import { ChapterCheckResult } from "@/components/projects/documents/ChapterCheckResult";
 import type { AiTextView, CheckView } from "@/lib/quality/chapter-gate";
+import type { UploadFixView } from "@/lib/quality/upload-fix";
 import type { UploadedRef } from "@/lib/files/upload-client";
 import { humanSize } from "@/lib/files/upload-client";
 import { CHAPTER_REVIEW_TEXT, type ChapterReviewState } from "@/lib/chapter-review";
@@ -54,6 +55,8 @@ export interface WorkerDeliverable {
   chapter: number | null;
   /** Chapter gate: the chapter's AI text is being checked or written again before its draft comes. */
   aiText: AiTextView | null;
+  /** "Fix these points": the chapter's fix of a failed upload (running, or how it ended). */
+  fix: UploadFixView | null;
 }
 
 const REVIEW_TONE: Record<ChapterReviewState, string> = {
@@ -235,7 +238,13 @@ function DeliverableRow({ projectCode, deliverable: d }: { projectCode: string; 
           {mine.check?.status === "FAILED" ? <p className="text-sm font-medium text-danger">{t.uploadFailed}</p> : null}
           {mine.check?.status === "PASSED" ? <p className="text-sm text-success">{t.uploadPassed(mine.check.passedCount ?? 0, mine.check.applicable ?? 0)}</p> : null}
           {!mine.check || mine.check.status === "RUNNING" ? <p className="text-sm text-muted-foreground">{t.uploadChecking}</p> : null}
-          <ChapterCheckResult check={mine.check} checking={!mine.check || mine.check.status === "RUNNING"} label="Quality check of your version" audience="specialist" />
+          <ChapterCheckResult
+            check={mine.check}
+            checking={!mine.check || mine.check.status === "RUNNING"}
+            label="Quality check of your version"
+            audience="specialist"
+            fix={d.chapter ? { url: `/api/worker/projects/${code}/chapters/${d.chapter}/fix`, versionId: mine.id, view: d.fix, canApprove: false } : null}
+          />
         </div>
       ) : null}
 

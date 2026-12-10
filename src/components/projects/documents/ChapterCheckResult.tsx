@@ -2,10 +2,11 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { LuCircleAlert, LuCircleCheck, LuLoaderCircle, LuRefreshCw, LuTriangleAlert, LuWorkflow } from "react-icons/lu";
+import { LuCircleAlert, LuCircleCheck, LuLoaderCircle, LuRefreshCw, LuTriangleAlert, LuWandSparkles, LuWorkflow } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import { CHAPTER_REVIEW_TEXT } from "@/lib/chapter-review";
 import type { CheckView } from "@/lib/quality/chapter-gate";
+import { anyFixable, FIX_VIEW_TEXT, type UploadFixView } from "@/lib/quality/upload-fix";
 import { cn } from "@/lib/utils";
 import { PENDING_NOTICE, isPendingAnswer, pollUntil } from "@/lib/pending-work";
 
@@ -23,6 +24,7 @@ export function ChapterCheckResult({
   checkBody,
   figuresUrl,
   figuresToDraw,
+  fix,
 }: {
   check: CheckView | null;
   /** A check is running (or about to): the result is not in yet. */
@@ -36,6 +38,11 @@ export function ChapterCheckResult({
   /** Staff: where "Draw the figures" posts, and how many diagrams HQ can still draw. */
   figuresUrl?: string | null;
   figuresToDraw?: number;
+  /**
+   * "Fix these points" on a failed upload: where it posts, which version it fixes, the chapter's fix
+   * (running, or how it ended) and whether "Approve it when it passes" is offered (staff only).
+   */
+  fix?: { url: string; versionId: string; view: UploadFixView | null; canApprove: boolean } | null;
 }) {
   const router = useRouter();
   const [busy, setBusy] = React.useState(false);
@@ -73,13 +80,41 @@ export function ChapterCheckResult({
   }
   const [error, setError] = React.useState<string | null>(null);
   const [showWarnings, setShowWarnings] = React.useState(false);
+  const [fixing, setFixing] = React.useState(false);
+  const [approveWhenPassed, setApproveWhenPassed] = React.useState(true);
   const t = CHAPTER_REVIEW_TEXT.check;
+  const fixLive = Boolean(fix?.view?.live) || fixing;
+  // The last fix belongs on this card when it started from, or ended on, this version.
+  const lastFix = fix?.view && !fix.view.live && (fix.view.latestVersionId === fix.versionId || fix.view.sourceVersionId === fix.versionId) ? fix.view : null;
 
   React.useEffect(() => {
-    if (!checking) return;
-    const id = window.setInterval(() => router.refresh(), 10_000);
+    if (!checking && !fixLive) return;
+    const id = window.setInterval(() => router.refresh(), fixLive ? 8_000 : 10_000);
     return () => window.clearInterval(id);
-  }, [checking, router]);
+  }, [checking, fixLive, router]);
+
+  React.useEffect(() => {
+    if (fixing && fix?.view?.live) setFixing(false);
+  }, [fixing, fix?.view?.live]);
+
+  async function startFix() {
+    if (!fix) return;
+    setFixing(true);
+    setError(null);
+    try {
+      const res = await fetch(fix.url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ versionId: fix.versionId, ...(fix.canApprove ? { approveIfPassed: approveWhenPassed } : {}) }),
+      });
+      const data = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) throw new Error(data?.error ?? "That didn't go through. Try again.");
+      router.refresh();
+    } catch (err) {
+      setFixing(false);
+      setError(err instanceof Error ? err.message : "That didn't go through. Try again.");
+    }
+  }
 
   async function run(force: boolean) {
     if (!checkUrl) return;
@@ -158,7 +193,50 @@ export function ChapterCheckResult({
         </div>
       ) : null}
 
-      {audience === "staff" && checkUrl && !checking ? (
+      {fixLive ? (
+        <p className="flex items-center gap-2 text-sm font-medium text-primary" role="status" data-upload-fix="running">
+          <LuLoaderCircle className="size-4 shrink-0 animate-spin" aria-hidden />
+          {fix?.view?.live ? (fix.view.stage === "checking" ? FIX_VIEW_TEXT.running.checking : fix.view.stage === "approving" ? FIX_VIEW_TEXT.running.approving : FIX_VIEW_TEXT.running.fixing(fix.view.round)) : FIX_VIEW_TEXT.running.fixing(1)}
+        </p>
+      ) : null}
+
+      {lastFix && lastFix.outcome ? (
+        <div className="space-y-1.5 rounded-xl bg-card p-3 shadow-soft" data-upload-fix={lastFix.outcome}>
+          <p className={cn("flex items-center gap-2 text-sm font-medium", lastFix.outcome === "passed" || lastFix.outcome === "approved" ? "text-success" : lastFix.outcome === "failed" ? "text-gold" : "text-danger")}>
+            {lastFix.outcome === "passed" || lastFix.outcome === "approved" ? <LuCircleCheck className="size-4 shrink-0" aria-hidden /> : <LuCircleAlert className="size-4 shrink-0" aria-hidden />}
+            {FIX_VIEW_TEXT.outcome[lastFix.outcome]}
+            {audience === "staff" && lastFix.costNaira != null ? <span className="font-normal text-muted-foreground"> · <span className="font-mono">₦{lastFix.costNaira.toFixed(2)}</span></span> : null}
+          </p>
+          {lastFix.fixed.length ? (
+            <ul className="list-disc space-y-0.5 pl-5 text-[13px] text-foreground">
+              {lastFix.fixed.map((l, i) => (
+                <li key={i}>{l}</li>
+              ))}
+            </ul>
+          ) : null}
+          {lastFix.error ? <p className="text-[13px] text-muted-foreground">{lastFix.error}</p> : null}
+        </div>
+      ) : null}
+
+      {fix && status === "FAILED" && !fixLive && check && anyFixable(check.failures.map((f) => ({ id: f.id, layer: "structural" as const }))) ? (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <Button type="button" size="sm" className="min-h-10" onClick={() => void startFix()}>
+              <LuWandSparkles aria-hidden />
+              {FIX_VIEW_TEXT.button}
+            </Button>
+            {fix.canApprove ? (
+              <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm text-foreground">
+                <input type="checkbox" className="size-4 accent-primary" checked={approveWhenPassed} onChange={(e) => setApproveWhenPassed(e.target.checked)} />
+                {FIX_VIEW_TEXT.approveToggle}
+              </label>
+            ) : null}
+          </div>
+          <p className="text-xs text-muted-foreground">{audience === "staff" ? FIX_VIEW_TEXT.hint : FIX_VIEW_TEXT.hint.replace(/ About ₦.*$/, "")}</p>
+        </div>
+      ) : null}
+
+      {audience === "staff" && checkUrl && !checking && !fixLive ? (
         <div className="flex flex-wrap items-center gap-2">
           {status === "NONE" || status === "ERROR" || status === "FAILED" ? (
             <Button type="button" size="sm" variant="outline" className="min-h-10" disabled={busy} onClick={() => void run(status !== "NONE")}>
