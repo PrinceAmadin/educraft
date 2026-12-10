@@ -330,3 +330,14 @@ The founder uploads chapters written outside HQ (EC-00010, Chapters 1-5) so they
   - Found and fixed on the way: titles repeating "SECTION A:" (the form printed it twice), and 5-second transaction timeouts on a slow database link (now 20 s, as the data pauses use).
 - **Not verified:** in real Word (WPS was open; Word never started); the staff and client cards in a browser (a local sign-in needs a QA staff login on the shared DB). No Mode 2 project exists yet: EC-00034 gets its questionnaire after the Phase B conversion.
 - Checks: questionnaire 89, quality 163, orchestrator 278, progress 90, dataform 107, dataupload 113, assembly 257, prompts, modes 90, rbac, generation 157, cleanup 62, chapter-gate 77, chapterdocx 256, paper 154, ent 122, nalt, deck 851; tsc on this commit alone.
+
+### A client's phone could not open educraft-hq.com; images were never optimised on Hostinger (10 Dec 2026, founder)
+- **Report:** a client on a Tecno Spark 20 (KJ5, Android 13) could not open the site or her dashboard: the page "keeps on loading but never opens" (founder saw it on a screen share). Her account works on a friend's phone.
+- **Checked, all healthy:**
+  - DNS from every resolver, including the answers MTN / Airtel / Glo subnets get (Google DNS with client subnet).
+  - All 14 Hostinger CDN addresses: 200 with a valid certificate for `/` and `/client/login`; Tecno Phoenix and Opera Mini user agents served normally.
+  - Let's Encrypt YE2 chain sent down to ISRG Root X1 (trusted by Android 7.1+); Google Safe Browsing clean; Hostinger SSL active, redirect on.
+  - JavaScript gzipped and edge-cached; the login page is ~10 KB HTML + ~250 KB JS.
+- **Not explained yet:** her hang. New since Vercel and untestable from the office: the Hostinger CDN serves HTTP/3 (QUIC over UDP, `alt-svc: h3`) and publishes IPv6 addresses; either can stall silently on some mobile networks. Three tests were sent to her (open `/api/health`, switch Wi-Fi/mobile data, try Chrome). If it is the network route, the lever is turning the Hostinger CDN off (`hosting_websites_update-settings cdn:false`, reversible), only with the founder's go-ahead.
+- **Fixed on the way:** `sharp` was never installed, so self-hosted Next 14 returned every `/_next/image` as the original file (a 1.6 MB PNG for a 640 px slot). Vercel did this for us. Added `sharp@^0.33.5` (lockfile carries the `@img/sharp-linux-x64` packages Hostinger's build needs). Live after `c447c7d`: that image is 29 KB WebP; homepage first visit **3.9 MB to 1.4 MB** (images 3 MB to 371 KB). The remaining ~1 MB is JavaScript and fonts.
+- **Also found:** old links (`educraft-hq.vercel.app`, from emails, WhatsApp, home-screen icons installed before 9 Dec) answer "Payment required / DEPLOYMENT_DISABLED". Forwarding them needs a founder decision.
