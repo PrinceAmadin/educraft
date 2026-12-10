@@ -693,10 +693,10 @@ export function IntakeForm({
                   ? "Submitting…"
                   : "Submit project"
                 : isSubmitting
-                ? variablePrice
+                ? variablePrice || plan?.trusted
                   ? "Submitting…"
                   : "Redirecting to Paystack…"
-                : variablePrice
+                : variablePrice || plan?.trusted
                   ? "Submit project"
                   : `Pay ${formatNaira(price.downpaymentAmount)} to submit`}
             </Button>
