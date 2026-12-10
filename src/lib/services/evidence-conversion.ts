@@ -98,7 +98,8 @@ export async function convertToSocioLegal(idOrCode: string, actor: { userId: str
             gateAttempts: 0,
             gateRequestedAt: null,
             gateError: null,
-            nextCheckAt: null,
+            // Looked at on the next tick (null would park the run until something woke it).
+            nextCheckAt: new Date(),
           },
         });
       }
