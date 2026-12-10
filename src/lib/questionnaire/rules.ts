@@ -37,6 +37,26 @@ export const FREQUENCY_SCALE: QuestionnaireScale = {
 export const DEFAULT_INSTRUCTION = "Please tick (✓) the option that applies to you or that you consider most correct. Do not write your name.";
 export const DEFAULT_CLOSING = "THANK YOU FOR YOUR TIME AND CO-OPERATION.";
 
+/**
+ * The same instructions read on a phone: "tick (✓)" becomes "select", and
+ * "Do not write your name" goes (there is nowhere to write it). Printed text
+ * is untouched; the content itself is never rewritten, only what is shown.
+ */
+export function onlineWording(text: string): string {
+  const keepCase = (word: string, repl: string) => (word[0] === word[0].toUpperCase() ? repl[0].toUpperCase() + repl.slice(1) : repl);
+  return text
+    .replace(/\s*Do not write your name[^.]*\.?/gi, "")
+    .replace(/\b(tick)\s*\(\s*✓\s*\)/gi, (_m, w: string) => keepCase(w, "select"))
+    .replace(/\b(ticking)\b/gi, (_m, w: string) => keepCase(w, "selecting"))
+    .replace(/\b(tick)\b/gi, (_m, w: string) => keepCase(w, "select"))
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
+
+export function wordingFor(text: string, format: "PRINTED" | "ONLINE" | "CLIENT_SUPPLIED"): string {
+  return format === "ONLINE" ? onlineWording(text) : text;
+}
+
 const KINDS: QuestionnaireSectionKind[] = ["CHOICE", "LIKERT", "OPEN"];
 
 /** Leading or loaded wording a supervisor strikes out at once. */

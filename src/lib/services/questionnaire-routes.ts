@@ -23,6 +23,7 @@ import {
   saveQuestionnaire,
   startQuestionnaire,
   submitQuestionnaire,
+  switchFormat,
   type QuestionnaireActorInfo,
 } from "@/lib/services/questionnaire";
 import type { QuestionnaireActionInput } from "@/lib/validations/questionnaire";
@@ -61,6 +62,7 @@ export async function questionnaireGet(req: Request, projectDbId: string, tag: s
 export async function questionnairePost(projectDbId: string, actor: QuestionnaireActorInfo, b: QuestionnaireActionInput, tag: string): Promise<NextResponse> {
   try {
     let problems: string[] = [];
+    let holdChanged = false;
     if (b.action === "start") await startQuestionnaire(projectDbId, actor, b.format);
     else if (b.action === "redraft") await redraftQuestionnaire(projectDbId, actor);
     else if (b.action === "save") problems = (await saveQuestionnaire(projectDbId, actor, b.content)).problems;
@@ -70,9 +72,10 @@ export async function questionnairePost(projectDbId: string, actor: Questionnair
     else if (b.action === "approve_send") await approveAndSend(projectDbId, actor);
     else if (b.action === "record") await recordSupervisor(projectDbId, actor, { action: b.answer, note: b.note });
     else if (b.action === "open") await openForm(projectDbId, actor, { targetResponses: b.targetResponses ?? null, closesAt: b.closesAt ? new Date(b.closesAt) : null });
+    else if (b.action === "switch_format") holdChanged = (await switchFormat(projectDbId, actor, b.format)).holdChanged;
     else await closeForm(projectDbId, actor);
     // A settled questionnaire is what Chapter 3 was waiting for.
-    if (b.action === "record" || b.action === "close") await nudge(projectDbId).catch(() => {});
+    if (b.action === "record" || b.action === "close" || holdChanged) await nudge(projectDbId).catch(() => {});
     return NextResponse.json({ card: await getQuestionnaireCard(projectDbId), problems }, { headers: NO_STORE });
   } catch (error) {
     return questionnaireErrorResponse(tag, error);

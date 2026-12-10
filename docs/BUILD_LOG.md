@@ -455,3 +455,17 @@ Founder, EC-00010: "i don't think the HQ system has any prompt for writing Appen
 - **Program code at a data pause:** `.py .js .ts .java .php .ino .c .cpp .sql .txt…` are accepted for purpose `data`, stored and served as `text/plain` only (a `<?php` opening allowed, an HTML page refused); chapters read them as text too.
 - **Verified:** `check:appendices` (106: kinds per mode, carried shapes, CSV/xlsx tables, the format, figure tracing, the evidence refusals, the prompts, the code upload policy, and two fixture reports read back from their XML: six lettered headings after the references, the style, the filled List of Appendices and Table of Contents, LA1-3 pass/NA/fail cases, no new failure). quality 166 (the annexure test now expects Appendix A/B), assembly 266, own-pages 44, questionnaire 89, dataupload 113, dataform 107, chapter-gate 77, chapterdocx 256, nalt 210, paper 154, ent 122, deck 851, upload-fix 122, client-material 73, rbac. Typecheck and lint clean.
 - **Not verified:** no live Claude run yet (the first real report's quality check will write them); not opened in Word 16; the card not clicked in a browser.
+
+### Questionnaire: switch between Printed and Online (10 Dec 2026)
+
+**Why:** EC-00034's questionnaire was drafted Printed (the socio-legal conversion opens it printed), but the supervisor had approved an online questionnaire. The format was fixed at Start; nothing could change it.
+
+**What:** a "Change to online form" / "Change to printed form" button on the questionnaire card (staff: the writer, COO, CEO), with a one-line confirm. The items are the same in both formats, so a switch writes **no new version, makes no Claude call and needs no new supervisor approval**; it only changes what happens after approval.
+- Rules (pure, `canSwitchFormat` / `switchEffects` in `src/lib/questionnaire/status.ts`, `check:questionnaire`): allowed from DRAFT, SUBMITTED, SENT, CORRECTIONS, FINAL, and an open form nobody has answered. Refused: the client's own questionnaire, the same format, while HQ is drafting, a CLOSED form, an open form with answers, and once the report has asked for its data (a `PipelinePause` that is not cancelled).
+- Effects: approved Printed -> Online stops the delivery clock again and holds the report until the form closes; approved or empty-open Online -> Printed switches the link off (token, dates, target cleared), settles the clock and lifts the hold (the orchestrator is nudged when the hold moves). Once the client has seen it, they get a feed entry and a notice in plain words.
+- The online form shows phone wording: `onlineWording` turns "tick" into "select" and drops "Do not write your name", at display time only (`getPublicForm`); the Word file is unchanged.
+- Service `switchFormat` (`services/questionnaire.ts`), route action `switch_format`, card view `switchTo` / `switchRefusal`. Unsaved edits in the editor survive a switch.
+
+**Verified:** `check:questionnaire` 121 (all statuses both ways, every refusal, effects, wording); `check:evidence`, `orchestrator`, `progress`, `dataform` green; lint clean. Live DB: EC-00034 switched Printed -> Online -> Printed -> Online (version 1 kept, same-format and client refused); it is now an **online form** in DRAFT. Not browser-checked.
+
+**Not covered:** switching an approved Printed form to Online after Chapter 3 is already written leaves that chapter saying "printed"; the data-request refusal stops it from then on.

@@ -8,8 +8,8 @@
 import JSZip from "jszip";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { normaliseContent, validateContent, itemCounts, AGREEMENT_SCALE, FREQUENCY_SCALE } from "../src/lib/questionnaire/rules";
-import { canDo, versionToWrite, questionnaireReady, questionnaireStopsClock, clientVisible, QUESTIONNAIRE_RULES } from "../src/lib/questionnaire/status";
+import { normaliseContent, validateContent, itemCounts, AGREEMENT_SCALE, FREQUENCY_SCALE, onlineWording, wordingFor, DEFAULT_INSTRUCTION } from "../src/lib/questionnaire/rules";
+import { canSwitchFormat, switchEffects, SWITCH_REFUSALS, canDo, versionToWrite, questionnaireReady, questionnaireStopsClock, clientVisible, QUESTIONNAIRE_RULES } from "../src/lib/questionnaire/status";
 import { validateResponse, buildDataSheet, dataSheetCsv } from "../src/lib/questionnaire/responses";
 import { questionnairePromptText, QUESTIONNAIRE_CHAPTER_NOTE } from "../src/lib/questionnaire/report-text";
 import { buildQuestionnaireDocx, questionnaireAnnexureBlocks, ANNEXURE_TITLES, questionnaireFileName } from "../src/lib/questionnaire/build-docx";
@@ -199,6 +199,44 @@ async function docxChecks() {
     writeFileSync(file, buf);
     console.log(`Wrote ${file}`);
   }
+}
+
+// ─── Printed ⇄ Online ───────────────────────────────────────────────────────
+{
+  const free = { drafting: false, responses: 0, dataRequested: false };
+  const sw = (status: QuestionnaireStatus, format: QuestionnaireFormat, to: "PRINTED" | "ONLINE", facts = free, actor: "writer" | "approver" | "client" = "approver") => {
+    const r = canSwitchFormat({ status, format }, to, actor, facts);
+    return r.ok ? "ok" : r.reason;
+  };
+  for (const st of ["DRAFT", "SUBMITTED", "SENT", "CORRECTIONS", "FINAL"] as QuestionnaireStatus[]) {
+    eq(`printed ${st} -> online`, sw(st, "PRINTED", "ONLINE"), "ok");
+    eq(`online ${st} -> printed`, sw(st, "ONLINE", "PRINTED"), "ok");
+  }
+  eq("writer may switch", sw("DRAFT", "PRINTED", "ONLINE", free, "writer"), "ok");
+  eq("client may not", sw("DRAFT", "PRINTED", "ONLINE", free, "client"), "You cannot do that with this questionnaire.");
+  eq("client's own refused", sw("FINAL", "CLIENT_SUPPLIED", "ONLINE"), SWITCH_REFUSALS.clientOwn);
+  eq("same format refused", sw("DRAFT", "ONLINE", "ONLINE"), SWITCH_REFUSALS.same("ONLINE"));
+  eq("while drafting refused", sw("DRAFT", "PRINTED", "ONLINE", { ...free, drafting: true }), SWITCH_REFUSALS.drafting);
+  eq("open form, nobody answered -> printed", sw("COLLECTING", "ONLINE", "PRINTED"), "ok");
+  eq("open form with answers refused", sw("COLLECTING", "ONLINE", "PRINTED", { ...free, responses: 3 }), SWITCH_REFUSALS.answered(3));
+  ok("one answer reads singular", SWITCH_REFUSALS.answered(1).startsWith("1 person has"));
+  eq("closed form refused", sw("CLOSED", "ONLINE", "PRINTED"), SWITCH_REFUSALS.closed);
+  eq("data asked for refused", sw("FINAL", "PRINTED", "ONLINE", { ...free, dataRequested: true }), SWITCH_REFUSALS.dataRequested);
+
+  eq("draft: format only", switchEffects({ status: "DRAFT", format: "PRINTED" }, "ONLINE"), { status: "DRAFT", clearLink: false, pauseClock: false, settleClock: false });
+  eq("sent: format only", switchEffects({ status: "SENT", format: "ONLINE" }, "PRINTED"), { status: "SENT", clearLink: true, pauseClock: false, settleClock: false });
+  eq("approved printed -> online: clock waits again", switchEffects({ status: "FINAL", format: "PRINTED" }, "ONLINE"), { status: "FINAL", clearLink: false, pauseClock: true, settleClock: false });
+  eq("approved online -> printed: settled", switchEffects({ status: "FINAL", format: "ONLINE" }, "PRINTED"), { status: "FINAL", clearLink: true, pauseClock: false, settleClock: true });
+  eq("open empty form -> printed: back to approved, link off", switchEffects({ status: "COLLECTING", format: "ONLINE" }, "PRINTED"), { status: "FINAL", clearLink: true, pauseClock: false, settleClock: true });
+  // The hold follows the format: approved printed is ready, approved online is not.
+  eq("hold returns when an approved printed form goes online", [questionnaireReady({ status: "FINAL", format: "PRINTED" }), questionnaireReady({ status: "FINAL", format: "ONLINE" })], [true, false]);
+
+  eq("online wording: default instruction", onlineWording(DEFAULT_INSTRUCTION), "Please select the option that applies to you or that you consider most correct.");
+  eq("online wording: section instruction", onlineWording("Instruction: Please tick (✓) the option that best shows how far you agree."), "Instruction: Please select the option that best shows how far you agree.");
+  eq("online wording: capital Tick", onlineWording("Tick one box."), "Select one box.");
+  eq("online wording: ticking", onlineWording("By ticking a box you agree."), "By selecting a box you agree.");
+  eq("online wording leaves 'ticket' alone", onlineWording("Bring your ticket."), "Bring your ticket.");
+  eq("printed wording untouched", wordingFor(DEFAULT_INSTRUCTION, "PRINTED"), DEFAULT_INSTRUCTION);
 }
 
 docxChecks().then(() => {

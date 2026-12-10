@@ -18,6 +18,7 @@ export const questionnaireActionSchema = z.discriminatedUnion("action", [
     closesAt: z.string().datetime().nullable().optional(),
   }),
   z.object({ action: z.literal("close") }),
+  z.object({ action: z.literal("switch_format"), format: z.enum(["PRINTED", "ONLINE"]) }),
 ]);
 export type QuestionnaireActionInput = z.infer<typeof questionnaireActionSchema>;
 

@@ -9,6 +9,7 @@
  *   returnQuestionnaire    COO/CEO → writer, with a note
  *   approveAndSend         COO/CEO → client (the delivery clock stops)
  *   recordSupervisor       the client (or COO/CEO for them) says approved or sends corrections
+ *   switchFormat           Printed ⇄ Online, same items (no new version, no new approval)
  *   openForm / closeForm   online: collect responses, then build the data sheet
  *   submitPublicResponse   one respondent at /q/<token>
  *
@@ -31,8 +32,8 @@ import { notifyClient } from "@/lib/services/client-notify";
 import { recordUpdate } from "@/lib/services/client-updates";
 import { releaseClock, stopProjectClock } from "@/lib/services/data-pause";
 import { hashDeviceSecret } from "@/lib/pro-bono";
-import { normaliseContent, validateContent } from "@/lib/questionnaire/rules";
-import { canDo, clientVisible, questionnaireReady, questionnaireStopsClock, STATUS_TEXT, versionToWrite, type QuestionnaireAction, type QuestionnaireActor } from "@/lib/questionnaire/status";
+import { normaliseContent, onlineWording, validateContent } from "@/lib/questionnaire/rules";
+import { canDo, canSwitchFormat, clientVisible, switchEffects, type SwitchableFormat, questionnaireReady, questionnaireStopsClock, STATUS_TEXT, versionToWrite, type QuestionnaireAction, type QuestionnaireActor } from "@/lib/questionnaire/status";
 import { buildDataSheet, dataSheetCsv, validateResponse } from "@/lib/questionnaire/responses";
 import { buildQuestionnaireDocx, questionnaireFileName } from "@/lib/questionnaire/build-docx";
 import { draftQuestionnaire, reviseQuestionnaire as reviseWithClaude, type DraftContext } from "@/lib/questionnaire/drafter";
@@ -365,6 +366,68 @@ export async function recordSupervisor(idOrCode: string, actor: QuestionnaireAct
   await notifyOperations({ title: "Questionnaire corrections", message: msg, type: "warning", link: `/admin/projects/${p.projectId}?tab=report` }).catch(() => {});
 }
 
+// ─── Printed ⇄ Online ────────────────────────────────────────────────────────
+
+async function switchFacts(q: { id: string; projectId: string; draftingUntil: Date | null }) {
+  const [responses, pauses] = await Promise.all([
+    db.questionnaireResponse.count({ where: { questionnaireId: q.id } }),
+    db.pipelinePause.count({ where: { projectId: q.projectId, status: { not: "CANCELLED" } } }),
+  ]);
+  return { drafting: Boolean(q.draftingUntil && q.draftingUntil > new Date()), responses, dataRequested: pauses > 0 };
+}
+
+/**
+ * Turns a questionnaire HQ wrote into an online form, or back into a printed
+ * one. The items stay as they are, so the version and the supervisor's
+ * approval stand; only what happens after approval changes (and the delivery
+ * clock and Chapter 3's hold with it). Returns whether the report's hold moved.
+ */
+export async function switchFormat(idOrCode: string, actor: QuestionnaireActorInfo, to: SwitchableFormat): Promise<{ holdChanged: boolean }> {
+  const p = await projectFor(idOrCode);
+  const q = await rowFor(p.id);
+  if (!q) throw new QuestionnaireError(QUESTIONNAIRE_ERRORS.notFound, 404);
+  const check = canSwitchFormat(q, to, actor.kind, await switchFacts(q));
+  if (!check.ok) throw new QuestionnaireError(check.reason, 409);
+  const fx = switchEffects(q, to);
+  const now = new Date();
+  await db.$transaction(async (tx: Tx) => {
+    const moved = await tx.questionnaire.updateMany({
+      where: { id: q.id, format: q.format, status: q.status },
+      data: {
+        format: to,
+        status: fx.status,
+        ...(fx.clearLink ? { publicToken: null, openedAt: null, closesAt: null, targetResponses: null } : {}),
+        ...(fx.pauseClock ? { clockPausedAt: q.clockPausedAt ?? now } : {}),
+      },
+    });
+    if (moved.count === 0) throw new QuestionnaireError("It has moved on. Refresh the page.", 409);
+    // An answer that came in a moment ago keeps the form as it was.
+    if (q.status === "COLLECTING" && (await tx.questionnaireResponse.count({ where: { questionnaireId: q.id } })) > 0) {
+      throw new QuestionnaireError("Someone has just answered the form. Refresh the page.", 409);
+    }
+    if (fx.settleClock) await settleClock(tx, q, now);
+    if (clientVisible(q)) {
+      await recordUpdate(tx, {
+        projectId: p.id,
+        kind: "REQUEST",
+        title: to === "ONLINE" ? CLIENT_TEXT.nowOnlineTitle : CLIENT_TEXT.nowPrintedTitle,
+        body: to === "ONLINE" ? CLIENT_TEXT.nowOnline : CLIENT_TEXT.nowPrinted,
+        dedupeKey: `questionnaire-format:${q.id}:${to}:${now.getTime()}`,
+      });
+    }
+  }, TX);
+  if (fx.pauseClock) await stopProjectClock(p.id, q.clockPausedAt ?? now);
+  if (clientVisible(q)) {
+    await notifyClient(p.id, {
+      title: to === "ONLINE" ? CLIENT_TEXT.nowOnlineTitle : CLIENT_TEXT.nowPrintedTitle,
+      message: to === "ONLINE" ? CLIENT_TEXT.nowOnline : CLIENT_TEXT.nowPrinted,
+      type: "info",
+    }).catch(() => {});
+  }
+  const after = { status: fx.status, format: to as QuestionnaireFormat };
+  return { holdChanged: questionnaireReady(q) !== questionnaireReady(after) };
+}
+
 // ─── Online form ────────────────────────────────────────────────────────────
 
 export async function openForm(idOrCode: string, actor: QuestionnaireActorInfo, opts: { targetResponses: number | null; closesAt: Date | null }): Promise<{ token: string }> {
@@ -496,7 +559,12 @@ export async function getPublicForm(token: string): Promise<PublicFormView> {
   if (q.status !== "COLLECTING" || (q.closesAt && q.closesAt < new Date())) return { state: "closed" };
   const content = await currentContent(q.id, q.currentVersion);
   if (!content) return { state: "missing" };
-  return { state: "open", title: content.title, content };
+  const shown: QuestionnaireContent = {
+    ...content,
+    instruction: onlineWording(content.instruction),
+    sections: content.sections.map((sec) => ({ ...sec, instruction: sec.instruction ? onlineWording(sec.instruction) : sec.instruction })),
+  };
+  return { state: "open", title: content.title, content: shown };
 }
 
 export type PublicSubmitResult = { ok: true } | { ok: false; reason: "missing" | "closed" | "duplicate" | "invalid"; problems?: string[] };
@@ -583,6 +651,9 @@ export interface QuestionnaireCardView {
     publicPath: string | null;
     holdsChapter3: boolean;
     clockStopped: boolean;
+    /** The other format it may switch to now, or why not (null for the client's own). */
+    switchTo: SwitchableFormat | null;
+    switchRefusal: string | null;
   };
 }
 
@@ -600,6 +671,8 @@ export async function getQuestionnaireCard(idOrCode: string): Promise<Questionna
     },
   });
   if (!q) return { eligible, blocker, objectives: brief?.objectives ?? [], questionnaire: null };
+  const switchTo: SwitchableFormat | null = q.format === "PRINTED" ? "ONLINE" : q.format === "ONLINE" ? "PRINTED" : null;
+  const switchCheck = switchTo ? canSwitchFormat(q, switchTo, "approver", await switchFacts(q)) : null;
   return {
     eligible,
     blocker,
@@ -621,6 +694,8 @@ export async function getQuestionnaireCard(idOrCode: string): Promise<Questionna
       publicPath: q.publicToken ? `/q/${q.publicToken}` : null,
       holdsChapter3: !questionnaireReady(q),
       clockStopped: questionnaireStopsClock(q),
+      switchTo,
+      switchRefusal: switchCheck && !switchCheck.ok ? switchCheck.reason : null,
     },
   };
 }

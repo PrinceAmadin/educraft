@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  LuArrowRightLeft,
   LuCircleCheck,
   LuClipboardList,
   LuCopy,
@@ -38,6 +39,8 @@ export function QuestionnaireCard({ initial, endpoint, filesBase, approver = fal
   const [error, setError] = React.useState<string | null>(null);
   const [problems, setProblems] = React.useState<string[]>([]);
   const [format, setFormat] = React.useState<QuestionnaireFormatName>("PRINTED");
+  const [confirmSwitch, setConfirmSwitch] = React.useState(false);
+  const [switched, setSwitched] = React.useState<string | null>(null);
   const q = card.questionnaire;
   const [draft, setDraft] = React.useState<QuestionnaireContent | null>(q?.content ?? null);
   const [dirty, setDirty] = React.useState(false);
@@ -77,7 +80,7 @@ export function QuestionnaireCard({ initial, endpoint, filesBase, approver = fal
       if (body.card) {
         if (action === "save" || action === "revise" || action === "redraft" || action === "start") setDirty(false);
         setCard(body.card);
-        if (action !== "save") setDraft(body.card.questionnaire?.content ?? null);
+        if (action !== "save" && action !== "switch_format") setDraft(body.card.questionnaire?.content ?? null);
       }
       return true;
     } catch {
@@ -112,7 +115,55 @@ export function QuestionnaireCard({ initial, endpoint, filesBase, approver = fal
         </h2>
         <p className="text-sm text-muted-foreground">{q ? q.statusText : STAFF_TEXT.intro}</p>
         {q?.holdsChapter3 ? <p className="text-xs text-muted-foreground">{q.format === "ONLINE" ? STAFF_TEXT.holdsChapter3Online : STAFF_TEXT.holdsChapter3}</p> : null}
+        {switched ? (
+          <p className="flex items-center gap-1.5 text-xs font-medium text-primary">
+            <LuCircleCheck className="size-3.5" aria-hidden />
+            {switched}
+          </p>
+        ) : null}
       </div>
+
+      {q?.switchTo && !q.switchRefusal && !q.drafting ? (
+        confirmSwitch ? (
+          <div className="space-y-3 rounded-xl bg-card p-4 shadow-soft">
+            <p className="text-sm text-foreground">{STAFF_TEXT.switchConfirm(q.switchTo, q.status === "FINAL" || q.status === "COLLECTING")}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                disabled={busy !== null}
+                onClick={async () => {
+                  const to = q.switchTo;
+                  if (!to) return;
+                  if (await act("switch_format", { format: to })) {
+                    setConfirmSwitch(false);
+                    setSwitched(STAFF_TEXT.switchDone(to));
+                  }
+                }}
+              >
+                {busy === "switch_format" ? <LuLoaderCircle className="size-4 animate-spin" aria-hidden /> : <LuArrowRightLeft className="size-4" aria-hidden />}
+                {q.switchTo === "ONLINE" ? STAFF_TEXT.switchToOnline : STAFF_TEXT.switchToPrinted}
+              </Button>
+              <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => setConfirmSwitch(false)}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button
+            variant="outline"
+            size="sm"
+            className="min-h-10"
+            disabled={busy !== null}
+            onClick={() => {
+              setSwitched(null);
+              setConfirmSwitch(true);
+            }}
+          >
+            <LuArrowRightLeft className="size-4" aria-hidden />
+            {q.switchTo === "ONLINE" ? STAFF_TEXT.switchToOnline : STAFF_TEXT.switchToPrinted}
+          </Button>
+        )
+      ) : null}
 
       {!q ? (
         card.blocker ? (

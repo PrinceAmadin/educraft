@@ -45,6 +45,17 @@ export const STAFF_TEXT = {
   responses: (n: number, target: number | null) => (target ? `${n} of ${target} responses` : `${n} responses`),
   formLink: "Form link to share",
   closed: "The form is closed. The responses are on the data request as a data sheet.",
+  switchToOnline: "Change to online form",
+  switchToPrinted: "Change to printed form",
+  switchConfirm: (to: "PRINTED" | "ONLINE", approved: boolean) =>
+    to === "ONLINE"
+      ? approved
+        ? "The questions stay the same and the supervisor's approval stands. Next, open the form and share its link; Chapter 3 waits until the form closes."
+        : "The questions stay the same. Once the supervisor approves it, you open the form and share its link; Chapter 3 waits until the form closes."
+      : approved
+        ? "The questions stay the same and the supervisor's approval stands. The form's link stops working, the client prints the Word file, and Chapter 3 can start."
+        : "The questions stay the same. The client will print the Word file and hand it to respondents.",
+  switchDone: (to: "PRINTED" | "ONLINE") => (to === "ONLINE" ? "It is now an online form." : "It is now a printed questionnaire."),
 } as const;
 
 export const CLIENT_TEXT = {
@@ -63,6 +74,10 @@ export const CLIENT_TEXT = {
   final: "Approved by your supervisor.",
   collecting: "Share this link with your respondents:",
   closedOnline: "The form is closed. Thank you.",
+  nowOnlineTitle: "Your questionnaire is now an online form",
+  nowOnline: "Your respondents will answer it online. Once your supervisor has approved it, you will get a link here to share with them.",
+  nowPrintedTitle: "Your questionnaire is now a printed form",
+  nowPrinted: "Your respondents will answer it on paper. Download it from your project page, print it and hand it to them.",
 } as const;
 
 export const PUBLIC_TEXT = {

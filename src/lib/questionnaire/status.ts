@@ -101,3 +101,69 @@ export const STATUS_TEXT: Record<QuestionnaireStatus, string> = {
   COLLECTING: "Collecting responses",
   CLOSED: "Responses closed",
 };
+
+// ─── Printed ⇄ Online (10 Dec 2026, founder) ────────────────────────────────
+//
+// The items are the same whichever way respondents answer, so a switch writes
+// no new version and needs no new supervisor approval. It only changes what
+// happens after the supervisor approves: Printed is settled there; Online is
+// opened, collected and closed. A form that people have already answered, or
+// whose data has been asked for, keeps its format.
+
+export type SwitchableFormat = "PRINTED" | "ONLINE";
+
+export interface SwitchFacts {
+  /** HQ is writing a version right now. */
+  drafting: boolean;
+  /** Answers already given on the online form. */
+  responses: number;
+  /** The report has asked for its data (a data request that is not cancelled). */
+  dataRequested: boolean;
+}
+
+export const SWITCH_REFUSALS = {
+  clientOwn: "This study uses the client's own questionnaire, so there is nothing to switch.",
+  same: (to: SwitchableFormat) => (to === "ONLINE" ? "It is already an online form." : "It is already a printed questionnaire."),
+  drafting: "It is being written right now. Wait a minute.",
+  closed: "The form is closed and its answers are the study's data, so it stays an online form.",
+  answered: (n: number) => `${n} ${n === 1 ? "person has" : "people have"} already answered the form. Close it to keep their answers as the data; it cannot become a printed questionnaire now.`,
+  dataRequested: "The report has already asked for its data, so the way it is collected can no longer change.",
+} as const;
+
+export function canSwitchFormat(
+  q: { status: QuestionnaireStatus; format: QuestionnaireFormat },
+  to: SwitchableFormat,
+  actor: QuestionnaireActor,
+  facts: SwitchFacts,
+): { ok: true } | { ok: false; reason: string } {
+  if (q.format === "CLIENT_SUPPLIED") return { ok: false, reason: SWITCH_REFUSALS.clientOwn };
+  if (actor === "client") return { ok: false, reason: QUESTIONNAIRE_REFUSALS.actor };
+  if (q.format === to) return { ok: false, reason: SWITCH_REFUSALS.same(to) };
+  if (facts.drafting) return { ok: false, reason: SWITCH_REFUSALS.drafting };
+  if (q.status === "CLOSED") return { ok: false, reason: SWITCH_REFUSALS.closed };
+  if (q.status === "COLLECTING" && facts.responses > 0) return { ok: false, reason: SWITCH_REFUSALS.answered(facts.responses) };
+  if (facts.dataRequested) return { ok: false, reason: SWITCH_REFUSALS.dataRequested };
+  return { ok: true };
+}
+
+export interface SwitchEffects {
+  /** The status after the switch (an open form with no answers goes back to approved). */
+  status: QuestionnaireStatus;
+  /** Switch the public link off. */
+  clearLink: boolean;
+  /** An approved questionnaire becomes an online form to collect: the delivery clock waits again. */
+  pauseClock: boolean;
+  /** An approved online form becomes printed: settled now, the clock moves on. */
+  settleClock: boolean;
+}
+
+/** What a switch the rules allow does. Pure. */
+export function switchEffects(q: { status: QuestionnaireStatus; format: QuestionnaireFormat }, to: SwitchableFormat): SwitchEffects {
+  const approved = q.status === "FINAL" || q.status === "COLLECTING";
+  return {
+    status: q.status === "COLLECTING" ? "FINAL" : q.status,
+    clearLink: q.format === "ONLINE",
+    pauseClock: to === "ONLINE" && q.status === "FINAL",
+    settleClock: to === "PRINTED" && approved,
+  };
+}
