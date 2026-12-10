@@ -12,7 +12,7 @@ export const DATA_SUPPLIER_SWITCH_TEXT = {
   label: "Implementation handled by EduCraft",
   on: "On: we build the implementation, so the client is never asked for the build or data files. Your specialist adds them on this tab, and the client's delivery date does not wait.",
   off: "Off: the client supplies the implementation files. When the report pauses for them, the client is asked on their dashboard and their delivery date waits.",
-  isDefault: "Not set on this project yet: this is the mode's default.",
+  isDefault: "Not set on this project yet: the client is assumed until you switch it on.",
   confirmOnTitle: "Handle the implementation ourselves?",
   confirmOn:
     "The client stops being asked for these files. A request waiting on them leaves their dashboard, and their delivery date stops waiting (the wait was ours). Add the files on this tab and verify as usual.",
@@ -25,7 +25,7 @@ export const DATA_SUPPLIER_SWITCH_TEXT = {
 
 /**
  * Founder/COO, Report tab: who does the implementation a data pause asks for. The client is
- * assumed by default (EduCraft for a Mode 3 build); turning it on stops the client being asked,
+ * assumed by default, in every mode; turning it on stops the client being asked,
  * and turning it off again hands an open request back to them.
  */
 export function DataSupplierSwitch({ initial, endpoint }: { initial: SupplierSwitchState; endpoint: string }) {

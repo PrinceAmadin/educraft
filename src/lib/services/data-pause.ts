@@ -282,7 +282,7 @@ export async function setDataSupplier(idOrCode: string, byEduCraft: boolean): Pr
   return { converted };
 }
 
-/** Whether EduCraft supplies this project's data (its choice, else the approved mode's default). */
+/** Whether EduCraft supplies this project's data (its choice, else the client). */
 export async function dataSupplierOf(projectDbId: string): Promise<boolean> {
   return (await supplierSwitchOf(projectDbId)).byEduCraft;
 }

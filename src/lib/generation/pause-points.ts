@@ -28,12 +28,12 @@ export function pausesBeforeChapter(mode: number, chapter: number): number[] {
 }
 
 /**
- * Who supplies the data a report pauses for: the project's own choice, else EduCraft for a
- * Mode 3 build (EduCraft builds the system, so the build specification and the test results
- * are ours, founder 6 Dec 2026), else the client.
+ * Who supplies the data a report pauses for: the project's own choice (the "Implementation
+ * handled by EduCraft" switch), else the client, in every mode (founder, 10 Dec 2026; from
+ * 6 to 10 Dec a Mode 3 build defaulted to EduCraft). `mode` is kept for the callers.
  */
-export function dataByEduCraftFor(choice: boolean | null | undefined, mode: number): boolean {
-  return choice ?? mode === 3;
+export function dataByEduCraftFor(choice: boolean | null | undefined, _mode?: number): boolean {
+  return choice ?? false;
 }
 
 export interface SupplierSwitchState {
@@ -41,7 +41,7 @@ export interface SupplierSwitchState {
   applies: boolean;
   /** On = "Implementation handled by EduCraft": the client is not asked. */
   byEduCraft: boolean;
-  /** No one has set it on this project: the mode's default is in force. */
+  /** No one has set it on this project: the default (the client) is in force. */
   isDefault: boolean;
 }
 

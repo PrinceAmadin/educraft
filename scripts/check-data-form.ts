@@ -79,14 +79,14 @@ async function main() {
   check("mode 1: Chapter 5 needs nothing", pausesBeforeChapter(1, 5).length === 0);
 
   // ─── Who does the implementation: the "handled by EduCraft" switch ────────
-  check("supplier: unset Mode 3 build is EduCraft's", dataByEduCraftFor(null, 3) === true);
-  check("supplier: unset Modes 2, 4 and 6 are the client's", [2, 4, 6].every((m) => dataByEduCraftFor(undefined, m) === false));
+  check("supplier: unset is the client's in every mode, Mode 3 included", [1, 2, 3, 4, 5, 6].every((m) => dataByEduCraftFor(null, m) === false && dataByEduCraftFor(undefined, m) === false));
   check("supplier: the project's choice beats the mode default both ways", dataByEduCraftFor(false, 3) === false && dataByEduCraftFor(true, 2) === true);
   check("switch: shows only for modes that pause", supplierSwitchState(null, 1, []).applies === false && supplierSwitchState(null, 5, []).applies === false && [2, 3, 4, 6].every((m) => supplierSwitchState(null, m, []).applies));
+  check("switch: unset Mode 3 with nothing open shows Off (the client)", supplierSwitchState(null, 3, []).byEduCraft === false);
   check("switch: no request open -> the setting for the next one", supplierSwitchState(true, 2, []).byEduCraft === true && supplierSwitchState(null, 2, []).byEduCraft === false);
   check("switch: unset is marked as the default", supplierSwitchState(null, 3, []).isDefault && !supplierSwitchState(false, 3, []).isDefault);
-  // EC-00010: a Mode 3 request opened before the 6 Dec default, still with the client -> the switch shows Off.
-  check("switch: an open request still with the client shows Off even when the default says EduCraft", supplierSwitchState(null, 3, [{ status: "OPEN", suppliedByEduCraft: false }]).byEduCraft === false);
+  // An open request still with the client shows Off even when the project is set to EduCraft (until pressed again).
+  check("switch: an open request still with the client shows Off even when the project is set to EduCraft", supplierSwitchState(true, 3, [{ status: "OPEN", suppliedByEduCraft: false }]).byEduCraft === false);
   check("switch: an open request of ours shows On even when the setting says client", supplierSwitchState(false, 2, [{ status: "SUBMITTED", suppliedByEduCraft: true }]).byEduCraft === true);
   check("switch: verified and cancelled requests are ignored", supplierSwitchState(true, 3, [{ status: "RESUMED", suppliedByEduCraft: false }, { status: "CANCELLED", suppliedByEduCraft: false }]).byEduCraft === true);
   check("switch: two live requests, one with the client -> Off (pressing On takes both)", supplierSwitchState(true, 3, [{ status: "SUBMITTED", suppliedByEduCraft: true }, { status: "OPEN", suppliedByEduCraft: false }]).byEduCraft === false);
