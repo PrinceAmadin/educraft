@@ -757,7 +757,7 @@ check("slots: one project counts once in its own lane, however many things hold 
   check("gate: once its data request exists, Chapter Three is not rewritten (its blanks would come back)", barredByPause.kind === "WAIT_FOR_DATA", barredByPause);
   const mode5 = decide(facts({ mode: 5, checkpoints: three, run: READ, now: at(40), chapterGate: [gate(1, {}, passed), gate(2, {}, passed), gate(3, {}, failed)] }));
   check("gate: Mode 5 Chapter Three is rewritten before the dataset is fetched", mode5.kind === "REWRITE_CHAPTER" && mode5.chapter === 3, mode5);
-  const mode5Barred = decide(facts({ mode: 5, checkpoints: three, run: READ, now: at(40), hasDataset: true, chapterGate: [gate(1, {}, passed), gate(2, {}, passed), gate(3, { barred: "the Mode 5 dataset was built from this chapter" }, failed)] }));
+  const mode5Barred = decide(facts({ mode: 5, checkpoints: three, run: READ, now: at(40), hasDataset: true, chapterGate: [gate(1, {}, passed), gate(2, {}, passed), gate(3, { barred: "the published dataset was built from this chapter" }, failed)] }));
   check("gate: with its dataset stored, Mode 5 Chapter Three is handed over, and Chapter Four comes next", mode5Barred.kind === "NEED_SLOT" && mode5Barred.chapter === 4, mode5Barred);
 
   // Stopped and held runs: checks still happen, rewrites do not.

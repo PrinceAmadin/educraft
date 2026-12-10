@@ -26,6 +26,7 @@ import {
 import { queueStateFor } from "@/lib/services/generation-queue";
 import { getRunView, runViewForWorker, type RunView } from "@/lib/generation/orchestrator-view";
 import { questionnaireReady } from "@/lib/questionnaire/status";
+import { evidenceLayout } from "@/lib/generation/secondary-evidence";
 
 const ACTIVE_RUN: GenerationStatus[] = ["PENDING", "OUTLINING", "WRITING"];
 
@@ -83,6 +84,8 @@ export interface ProjectGenerationContext {
   mode: number | null;
   approved: boolean;
   thematic: { chapter3: string | null; chapter4: string | null };
+  /** Modes 2 and 6 with secondary evidence (secondary-evidence.ts). */
+  layout: { datasetNeeded: boolean; questionnaireFrom: number };
 }
 
 /** The facts the dashboard needs that rarely change (read once per stream / page). */
@@ -95,7 +98,7 @@ export async function generationContext(projectId: string): Promise<ProjectGener
       chapterCount: true,
       additionalData: true,
       service: { select: { intakeFormTemplate: true, serviceCode: true } },
-      researchMode: { select: { modeNumber: true, isLocked: true, thematicTitleChapter3: true, thematicTitleChapter4: true } },
+      researchMode: { select: { modeNumber: true, isLocked: true, thematicTitleChapter3: true, thematicTitleChapter4: true, department: true, sectionOverride: true, secondaryEvidence: true } },
     },
   });
   if (!p || !isReportTemplate(p.service.intakeFormTemplate)) return null;
@@ -108,6 +111,7 @@ export async function generationContext(projectId: string): Promise<ProjectGener
     mode: p.researchMode?.isLocked ? p.researchMode.modeNumber : null,
     approved: Boolean(p.researchMode?.isLocked),
     thematic: { chapter3: p.researchMode?.thematicTitleChapter3 ?? null, chapter4: p.researchMode?.thematicTitleChapter4 ?? null },
+    layout: evidenceLayout(p.researchMode?.isLocked ? p.researchMode : null),
   };
 }
 
@@ -127,7 +131,7 @@ export function chapterCards(ctx: ProjectGenerationContext, runs: GenerationSnap
       words: null,
       durationSeconds: null,
       error: null,
-      waitingFor: waitingReason(n, { activePauseAfter: opts.activePauseAfter, mode: ctx.mode, hasSecondaryData: opts.hasSecondaryData, questionnaireWaiting: opts.questionnaireWaiting }),
+      waitingFor: waitingReason(n, { activePauseAfter: opts.activePauseAfter, mode: ctx.mode, hasSecondaryData: opts.hasSecondaryData, questionnaireWaiting: opts.questionnaireWaiting, questionnaireFrom: ctx.layout?.questionnaireFrom, datasetNeeded: ctx.layout?.datasetNeeded }),
     };
     if (!run) return base;
     if (run.status === "COMPLETED") {
@@ -189,7 +193,7 @@ export async function generationDashboardFor(projectId: string, audience: "admin
   const [runs, pauses, dataset, runView, timing, questionnaire] = await Promise.all([
     listGenerationSnapshots(projectId),
     listPauseSnapshots(projectId),
-    ctx.mode === 5 ? db.projectFile.count({ where: { projectId, category: "secondary_data", deletedAt: null } }) : Promise.resolve(0),
+    ctx.mode === 5 || ctx.layout?.datasetNeeded ? db.projectFile.count({ where: { projectId, category: "secondary_data", deletedAt: null } }) : Promise.resolve(0),
     getRunView(projectId),
     reportTimingInput(projectId),
     ctx.mode === 2 ? db.questionnaire.findUnique({ where: { projectId: ctx.projectId }, select: { status: true, format: true } }) : Promise.resolve(null),

@@ -112,7 +112,8 @@
     "check:cart": "tsx scripts/check-cart.ts",
     "check:express": "tsx scripts/check-express.ts",
     "express:seed": "dotenv -e .env.local -- tsx scripts/seed-express-schedules.ts",
-    "pricing:seed-rules": "dotenv -e .env.local -- tsx scripts/seed-pricing-rules.ts"
+    "pricing:seed-rules": "dotenv -e .env.local -- tsx scripts/seed-pricing-rules.ts",
+    "check:evidence": "tsx scripts/check-evidence.ts"
   },
   "prisma": {
     "seed": "dotenv -e .env.local -- tsx prisma/seed.ts"

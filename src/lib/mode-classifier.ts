@@ -36,6 +36,7 @@ import {
   type CitationPlacement,
   type ReferencingStyleKey,
 } from "./generation/referencing";
+import { EVIDENCE_TEXT, SECONDARY_EVIDENCE_MODES, isSecondaryEvidence, isSocioLegal, type SecondaryEvidence } from "./generation/secondary-evidence";
 
 export type ModeCode = "THEMATIC" | "SURVEY" | "BUILD" | "LAB" | "API_DATA" | "QUALITATIVE";
 
@@ -503,6 +504,8 @@ export interface ModeDecision {
   citationPlacement?: CitationPlacement | null;
   thematicTitles?: { chapter3?: string | null; chapter4?: string | null } | null;
   samples?: { nonHuman?: boolean | null; description?: string | null } | null;
+  /** Modes 2 and 6 only: the secondary evidence used beside the primary data (secondary-evidence.ts). */
+  secondaryEvidence?: SecondaryEvidence | null;
 }
 
 export type ValidDecision = {
@@ -568,6 +571,11 @@ export function validateModeDecision(d: ModeDecision): ValidDecision | { ok: fal
     }
   }
 
+  const evidence = d.secondaryEvidence ?? "NONE";
+  if (!isSecondaryEvidence(evidence)) problems.push("Pick whether the study also uses secondary evidence.");
+  else if (evidence !== "NONE" && isModeNumber(d.modeNumber) && !SECONDARY_EVIDENCE_MODES.includes(d.modeNumber)) problems.push(EVIDENCE_TEXT.onlyModes);
+  else if (section && isModeNumber(d.modeNumber) && isSocioLegal(section, d.modeNumber, evidence) && !d.thematicTitles?.chapter3?.trim()) problems.push(EVIDENCE_TEXT.needsTitle);
+
   if (d.modeNumber === 1) {
     const t3 = d.thematicTitles?.chapter3?.trim();
     const t4 = d.thematicTitles?.chapter4?.trim();
@@ -612,6 +620,9 @@ export function validateModeDraft(d: ModeDecision): string[] {
   }
   if (!isReferencingStyleKey(d.referencingStyle) || d.referencingStyle === "CHICAGO") problems.push("Pick a referencing style from the list.");
   if (d.citationPlacement != null && !CITATION_PLACEMENTS.includes(d.citationPlacement)) problems.push("Pick a citation placement from the list.");
+  const evidence = d.secondaryEvidence ?? "NONE";
+  if (!isSecondaryEvidence(evidence)) problems.push("Pick whether the study also uses secondary evidence.");
+  else if (evidence !== "NONE" && isModeNumber(d.modeNumber) && !SECONDARY_EVIDENCE_MODES.includes(d.modeNumber)) problems.push(EVIDENCE_TEXT.onlyModes);
   return problems;
 }
 

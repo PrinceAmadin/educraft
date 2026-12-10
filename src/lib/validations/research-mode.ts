@@ -25,6 +25,8 @@ export const modeDecisionSchema = z.object({
       description: z.string().trim().max(300).nullish(),
     })
     .nullish(),
+  /** Modes 2 and 6: "also use secondary evidence" (the rules are checked by validateModeDecision). */
+  secondaryEvidence: z.enum(["NONE", "DOCUMENTS", "DATASET"]).nullish(),
   notes: z.string().trim().max(1000, "Keep the note under 1,000 characters").nullish(),
   /** The aim as edited on the card (one sentence; the rules are checked by validateAim). */
   aim: z.string().max(600).nullish(),

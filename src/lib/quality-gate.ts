@@ -569,8 +569,8 @@ export async function regenerateChapterForQuality(
     db.generationCheckpoint.findUnique({ where: { projectId_chapterNumber: { projectId: project.id, chapterNumber: chapter } }, select: { briefText: true } }),
     db.projectFile.count({ where: { projectId: project.id, category: SECONDARY_DATA_CATEGORY, deletedAt: null } }),
   ]);
-  if (settings.mode === 5 && chapter === 3 && dataset > 0) {
-    throw new QualityGateError("Chapter 3 of a Mode 5 report cannot be re-generated once its secondary data has been fetched: the dataset was read from it.", 409, "DEPENDENT_DATASET");
+  if (chapter === 3 && dataset > 0) {
+    throw new QualityGateError("Chapter 3 cannot be re-generated once its published dataset has been fetched: the dataset was read from it.", 409, "DEPENDENT_DATASET");
   }
   const warning = pausePointsFor(settings.mode).includes(chapter)
     ? `The client's data request was drafted from Chapter ${chapter}. Check that the new chapter still matches the data they sent.`

@@ -47,6 +47,8 @@ import {
   type ThematicSuggestion,
 } from "@/lib/client-material/rules";
 import { CLIENT_FILE_WHERE, DOSSIER_SELECT } from "@/lib/services/client-material";
+import { resolveSection } from "@/lib/generation/department-map";
+import { EVIDENCE_TEXT, evidenceFor, isSocioLegal, sectionOf, type SecondaryEvidence } from "@/lib/generation/secondary-evidence";
 
 type Tx = Prisma.TransactionClient;
 
@@ -99,6 +101,7 @@ function currentDecision(project: CardProject, c: ModeClassification): ModeDecis
       citationPlacement: (saved.citationPlacement as CitationPlacement | null) ?? null,
       thematicTitles: { chapter3: saved.thematicTitleChapter3, chapter4: saved.thematicTitleChapter4 },
       samples: { nonHuman: saved.nonHumanSamples, description: saved.samplesDescription },
+      secondaryEvidence: saved.secondaryEvidence,
     };
   }
   return {
@@ -111,6 +114,7 @@ function currentDecision(project: CardProject, c: ModeClassification): ModeDecis
     citationPlacement: null,
     thematicTitles: { chapter3: null, chapter4: null },
     samples: { nonHuman: null, description: null },
+    secondaryEvidence: "NONE",
   };
 }
 
@@ -170,6 +174,8 @@ export interface ModeCard {
   canApprove: boolean;
   canChange: boolean;
   canReopen: boolean;
+  /** B2: a locked doctrinal Law report can become a socio-legal survey (founder only; the route re-checks everything). */
+  canConvertSocioLegal: boolean;
 }
 
 function buildCard(project: CardProject, briefCost: number): ModeCard {
@@ -269,6 +275,7 @@ function buildCard(project: CardProject, briefCost: number): ModeCard {
     canApprove: reportProject && !isLocked && blockers.length === 0,
     canChange: !isLocked,
     canReopen: Boolean(saved?.isLocked) && !generationStarted,
+    canConvertSocioLegal: Boolean(saved?.isLocked) && saved?.modeNumber === 1 && generationStarted && (saved ? sectionOf(saved) : null) === "LAW_DOCTRINAL",
   };
 }
 
@@ -309,7 +316,8 @@ const lockProject = lockProjectRow;
 function describe(decision: ModeDecision, section: SectionKey | null): string {
   const mode = isModeNumber(decision.modeNumber) ? modeTitle(decision.modeNumber) : "no mode";
   const style = REFERENCING_STYLE_CHOICES.find((s) => s.value === decision.referencingStyle)?.label ?? decision.referencingStyle;
-  return [`${decision.department}`, mode, section ? `${sectionLabel(section)} section` : "section to pick", style].join(", ");
+  const evidence = isModeNumber(decision.modeNumber) ? EVIDENCE_TEXT.describe(evidenceFor(decision.modeNumber, decision.secondaryEvidence)) : "";
+  return [`${decision.department}`, mode, ...(evidence ? [evidence] : []), section ? `${sectionLabel(section)} section` : "section to pick", style].join(", ");
 }
 
 /** The columns a decision writes, and the signals as they stand now. */
@@ -322,7 +330,18 @@ function rowData(project: CardProject, decision: ModeDecision, mode: ResearchMod
     dataRequirements: project.dataRequirements,
   });
   const clean = (s: string | null | undefined) => (s?.trim() ? s.trim() : null);
+  const secondaryEvidence = evidenceFor(mode, decision.secondaryEvidence);
+  // A socio-legal Law survey (documents) names its Chapter 3, the legal framework, as a thematic report does.
+  const entry = getDepartmentModeDefault(decision.department).entry;
+  let section: SectionKey | null = null;
+  try {
+    section = entry ? resolveSection(entry, mode, decision.section ?? null) : null;
+  } catch {
+    section = null;
+  }
+  const socioLegal = isSocioLegal(section, mode, secondaryEvidence);
   return {
+    secondaryEvidence,
     modeNumber: mode,
     modeName: MODE_CODES[mode],
     department: getDepartmentModeDefault(decision.department).matched ?? decision.department,
@@ -330,7 +349,7 @@ function rowData(project: CardProject, decision: ModeDecision, mode: ResearchMod
     referencingStyle: decision.referencingStyle,
     customStyleText: decision.referencingStyle === "CUSTOM" ? clean(decision.customStyleText) : null,
     citationPlacement: decision.citationPlacement ?? null,
-    thematicTitleChapter3: mode === 1 ? clean(decision.thematicTitles?.chapter3) : null,
+    thematicTitleChapter3: mode === 1 || socioLegal ? clean(decision.thematicTitles?.chapter3) : null,
     thematicTitleChapter4: mode === 1 ? clean(decision.thematicTitles?.chapter4) : null,
     nonHumanSamples: decision.samples?.nonHuman ?? null,
     samplesDescription: clean(decision.samples?.description),
@@ -448,6 +467,8 @@ export interface ApprovedModeSettings {
   citationPlacement: CitationPlacement | null;
   thematicTitles: { chapter3: string | null; chapter4: string | null };
   samples: { nonHuman: boolean | null; description: string | null };
+  /** Modes 2 and 6: the secondary evidence beside the primary data (NONE for every other mode). */
+  secondaryEvidence: SecondaryEvidence;
 }
 
 function settingsFrom(row: ResearchMode): ApprovedModeSettings {
@@ -461,6 +482,7 @@ function settingsFrom(row: ResearchMode): ApprovedModeSettings {
     citationPlacement: (row.citationPlacement as CitationPlacement | null) ?? null,
     thematicTitles: { chapter3: row.thematicTitleChapter3, chapter4: row.thematicTitleChapter4 },
     samples: { nonHuman: row.nonHumanSamples, description: row.samplesDescription },
+    secondaryEvidence: evidenceFor(row.modeNumber, row.secondaryEvidence),
   };
 }
 

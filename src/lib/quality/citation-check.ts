@@ -9,6 +9,7 @@
  */
 
 import { parseChapter } from "@/lib/assembly/parse-chapter";
+import { usesDataset } from "@/lib/generation/secondary-evidence";
 import { analyseChapterNotes, entryFor, resolveNotes, type NoteEntry } from "@/lib/assembly/endnotes";
 import { citationsIn, nameKey, referencesForCitation, type CitableReference } from "@/lib/assembly/text-rules";
 import { plainText, splitSentences } from "./prose";
@@ -98,6 +99,8 @@ export function matchCitations(input: {
   chapters: { number: number; text: string }[];
   references: GateReference[];
   mode: number | null;
+  /** Modes 2 and 6: the secondary-evidence add-on (a published dataset cites its source as Mode 5 does). */
+  secondaryEvidence?: unknown;
   knownCommon: (author: string, year: string) => { work: string } | null;
   primarySources?: PrimarySourceRef[];
   /** Set for a note-style placement (MODE_A, MODE_B, MODE_C). Davis/Yamane WARN is then skipped. */
@@ -117,7 +120,7 @@ export function matchCitations(input: {
       matched.push({ use, refs });
       continue;
     }
-    if (input.mode === 5 && DATA_SOURCE.test(use.author.trim())) continue;
+    if (input.mode !== null && usesDataset(input.mode, input.secondaryEvidence) && DATA_SOURCE.test(use.author.trim())) continue;
     const key = nameKey(use.author);
     if (key.length >= 3 && sourceText.some((t) => t.includes(key))) continue;
     const known = input.knownCommon(use.author, use.year);

@@ -220,7 +220,7 @@ async function evaluateChapter(s: Subject, force: boolean, opts: { ai?: boolean 
   let earlierCitedIds: string[] = [];
   if (s.chapter === 5) {
     const earlier = await canonicalChapters(s.projectDbId, [1, 2, 3, 4]);
-    const m = matchCitations({ chapters: earlier, references, mode: input.mode, knownCommon: knownCommonCitation, primarySources: brief?.sources, noteStyle: noteStyleFor(input), placement: input.citationPlacement });
+    const m = matchCitations({ chapters: earlier, references, mode: input.mode, secondaryEvidence: input.secondaryEvidence, knownCommon: knownCommonCitation, primarySources: brief?.sources, noteStyle: noteStyleFor(input), placement: input.citationPlacement });
     earlierCitedIds = [...new Set(m.matched.flatMap((x) => x.refs.map((r) => r.id)))];
   }
 

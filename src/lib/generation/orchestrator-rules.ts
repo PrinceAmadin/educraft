@@ -162,11 +162,23 @@ export interface OrchestratorFacts {
    * form has closed). False holds Chapter 3 onwards. Absent, or no questionnaire, never holds.
    */
   questionnaireReady?: boolean;
+  /** The first chapter the questionnaire holds (3; 4 in a socio-legal Law study, whose Chapter 3 is the legal framework). */
+  questionnaireFrom?: number;
+  /**
+   * Modes 2 and 6 with a published dataset (secondary-evidence.ts): the dataset is fetched after
+   * Chapter 3, as in Mode 5. Mode 5 always needs it; absent means no.
+   */
+  datasetNeeded?: boolean;
+}
+
+/** A dataset is fetched before chapter `n` (Chapter 4 on) in Mode 5, and in Modes 2 and 6 with the dataset add-on. */
+export function needsDataset(f: Pick<OrchestratorFacts, "mode" | "datasetNeeded">): boolean {
+  return f.mode === 5 || f.datasetNeeded === true;
 }
 
 /** Chapter 3 describes the instrument and Chapter 4 analyses its answers: neither starts before it is settled. */
-export function waitsForQuestionnaire(f: Pick<OrchestratorFacts, "mode" | "questionnaireReady">, chapter: number): boolean {
-  return f.mode === 2 && chapter >= 3 && f.questionnaireReady === false;
+export function waitsForQuestionnaire(f: Pick<OrchestratorFacts, "mode" | "questionnaireReady" | "questionnaireFrom">, chapter: number): boolean {
+  return f.mode === 2 && chapter >= (f.questionnaireFrom ?? 3) && f.questionnaireReady === false;
 }
 
 export interface ReviewFact {
@@ -346,7 +358,7 @@ function decideSequential(f: OrchestratorFacts): Action {
       return { kind: "OPEN_PAUSE", afterChapter: point };
     }
 
-    if (f.mode === 5 && next >= 4 && !f.hasDataset) {
+    if (needsDataset(f) && next >= 4 && !f.hasDataset) {
       if (f.run.fetchAttempts >= MAX_FETCH_ATTEMPTS) return { kind: "ATTENTION", reason: "DATA_FETCH_FAILED", chapter: next, checkpointId: null, detail: null };
       return { kind: "FETCH_DATA" };
     }
@@ -391,14 +403,14 @@ function afterAllWritten(f: OrchestratorFacts, done: Map<number, ChapterFact>, h
  * Chapters 4 and 5 wait for Chapters 1-3 (the dataset is read from Chapter 3), and the last chapter, the
  * conclusion, waits for all the others. "Settled" = written and its own check finished.
  */
-export function chapterCanStart(n: number, chapters: readonly number[], mode: number | null, settled: (n: number) => boolean): boolean {
+export function chapterCanStart(n: number, chapters: readonly number[], mode: number | null, settled: (n: number) => boolean, datasetNeeded = false): boolean {
   const first = chapters[0];
   if (n === first) return true;
   const upTo = (k: number) => chapters.filter((c) => c <= k && c !== n).every(settled);
   if (!settled(first)) return false;
   if (chapters.length > 1 && n === chapters[chapters.length - 1] && !upTo(n)) return false;
   if (mode !== null) for (const point of pausesBeforeChapter(mode, n)) if (!upTo(point)) return false;
-  if (mode === 5 && n >= 4 && !upTo(3)) return false;
+  if ((mode === 5 || datasetNeeded) && n >= 4 && !upTo(3)) return false;
   return true;
 }
 
@@ -469,7 +481,7 @@ function decideParallel(f: OrchestratorFacts): Action {
   const settled = (n: number) => done.has(n) && !pending.has(n);
   const first = f.chapters[0];
   for (const n of remaining) {
-    if (!chapterCanStart(n, f.chapters, f.mode, settled)) continue;
+    if (!chapterCanStart(n, f.chapters, f.mode, settled, f.datasetNeeded === true)) continue;
     const one = done.get(first);
     if (n !== first && one) {
       const stale = !f.run.statementsReadAt || (one.completedAt !== null && one.completedAt.getTime() > f.run.statementsReadAt.getTime());
@@ -492,7 +504,7 @@ function decideParallel(f: OrchestratorFacts): Action {
         break;
       }
     }
-    if (!blocked && f.mode === 5 && n >= 4 && !f.hasDataset) {
+    if (!blocked && needsDataset(f) && n >= 4 && !f.hasDataset) {
       blocked = f.run.fetchAttempts >= MAX_FETCH_ATTEMPTS ? { kind: "ATTENTION", reason: "DATA_FETCH_FAILED", chapter: n, checkpointId: null, detail: null } : { kind: "FETCH_DATA" };
     }
     if (blocked) {
@@ -668,14 +680,14 @@ export function laneHolders(holders: { projectId: string; lane: GenerationLane }
 export type SequenceStep = { kind: "chapter"; chapter: number } | { kind: "pause"; afterChapter: number } | { kind: "fetch" } | { kind: "gate" };
 
 /** What a report goes through, in order, for its mode and its chapters. */
-export function sequenceFor(mode: number, chapters: readonly number[]): SequenceStep[] {
+export function sequenceFor(mode: number, chapters: readonly number[], opts: { datasetNeeded?: boolean } = {}): SequenceStep[] {
   const out: SequenceStep[] = [];
   const pauses = new Set(pausePointsFor(mode));
   chapters.forEach((n, i) => {
     out.push({ kind: "chapter", chapter: n });
     const more = i < chapters.length - 1;
     if (more && pauses.has(n)) out.push({ kind: "pause", afterChapter: n });
-    if (more && mode === 5 && n === 3) out.push({ kind: "fetch" });
+    if (more && (mode === 5 || opts.datasetNeeded) && n === 3) out.push({ kind: "fetch" });
   });
   out.push({ kind: "gate" });
   return out;
@@ -829,7 +841,7 @@ export const ORCHESTRATOR_TEXT = {
     NOT_IN_PROGRESS: "The project is not in progress (it needs a specialist who has accepted it). Generation carries on by itself when it is.",
     IN_QA: "The report is with QA. Nothing is written while it is there.",
     RESEARCH_RUNNING: "The research is running again. Generation starts when it finishes.",
-    QUESTIONNAIRE: "Chapters 1 and 2 are written. Chapter 3 starts once the supervisor has approved the questionnaire (or, for an online form, once it closes). See the questionnaire card.",
+    QUESTIONNAIRE: "The chapters before the questionnaire is needed are written. The next one starts once the supervisor has approved the questionnaire (or, for an online form, once it closes). See the questionnaire card.",
   } satisfies Record<HoldReason, string>,
   attention: {
     CHAPTER_FAILED: (chapter: number | null) => `${chapterName(chapter)} stopped after several failed attempts. The parts already written are kept.`,

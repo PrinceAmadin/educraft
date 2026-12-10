@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { LuCircleCheck, LuLock, LuLockOpen, LuTriangleAlert, LuInfo } from "react-icons/lu";
+import { LuArrowRightLeft, LuCircleCheck, LuLock, LuLockOpen, LuTriangleAlert, LuInfo } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -26,6 +26,15 @@ import {
   type ModeDecision,
 } from "@/lib/mode-classifier";
 import { INTAKE_MODE_LABEL } from "@/lib/constants";
+import {
+  EVIDENCE_CHOICES,
+  EVIDENCE_TEXT,
+  SECONDARY_EVIDENCE,
+  SECONDARY_EVIDENCE_MODES,
+  isSecondaryEvidence,
+  isSocioLegal,
+  type SecondaryEvidence,
+} from "@/lib/generation/secondary-evidence";
 import { validateAim, validateObjectives } from "@/lib/generation/objectives-rules";
 import { objectivesCheckKey } from "@/lib/generation/objectives-check-rules";
 import { sourceKindForDepartment } from "@/lib/research/source-policy";
@@ -65,6 +74,8 @@ type Form = {
   customStyleText: string;
   chapter3: string;
   chapter4: string;
+  /** Modes 2 and 6: "also use secondary evidence" (secondary-evidence.ts). */
+  evidence: SecondaryEvidence;
   notes: string;
   /** The aim as edited (every report states one, since 30 Sept 2026). */
   aim: string;
@@ -103,6 +114,7 @@ function formFromDecision(card: ModeCardData): Form {
     customStyleText: d.customStyleText ?? "",
     chapter3: d.thematicTitles?.chapter3 ?? "",
     chapter4: d.thematicTitles?.chapter4 ?? "",
+    evidence: isSecondaryEvidence(d.secondaryEvidence) ? d.secondaryEvidence : "NONE",
     notes: card.approval?.notes ?? "",
     ...briefForm(card),
   };
@@ -122,7 +134,14 @@ function decisionFrom(form: Form, card?: ModeCardData): Decision {
     section: form.section || null,
     referencingStyle: form.referencingStyle,
     customStyleText: form.referencingStyle === "CUSTOM" ? form.customStyleText : null,
-    thematicTitles: form.modeNumber === 1 ? { chapter3: form.chapter3, chapter4: form.chapter4 } : null,
+    thematicTitles:
+      form.modeNumber === 1
+        ? { chapter3: form.chapter3, chapter4: form.chapter4 }
+        : // A socio-legal Law survey names its Chapter 3 (the server keeps it only for that layout).
+          form.evidence === "DOCUMENTS"
+          ? { chapter3: form.chapter3, chapter4: null }
+          : null,
+    secondaryEvidence: SECONDARY_EVIDENCE_MODES.includes(form.modeNumber) ? form.evidence : "NONE",
     notes: form.notes.trim() || null,
   };
 }
@@ -139,7 +158,7 @@ function modeLine(n: ResearchModeNumber): string {
  * the chapter titles. Approving locks it; it can be reopened only until the first
  * chapter is generated. The rules shown live are the ones the server enforces.
  */
-export function ModeCard({ initial }: { initial: ModeCardData }) {
+export function ModeCard({ initial, founder = false }: { initial: ModeCardData; founder?: boolean }) {
   const router = useRouter();
   const confirm = useConfirm();
   const [card, setCard] = React.useState(initial);
@@ -150,6 +169,9 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
   // "Drafting… about a minute" says a run has started; it goes once the poll sees the run finish.
   const runningNotice = React.useRef<string | null>(null);
   const [reopenOpen, setReopenOpen] = React.useState(false);
+  const [convertOpen, setConvertOpen] = React.useState(false);
+  const [converting, setConverting] = React.useState(false);
+  const [convertError, setConvertError] = React.useState<string | null>(null);
   const [reason, setReason] = React.useState("");
   /** A report approved without an aim: the aim being written for it (starts as the suggestion). */
   const [lockedAim, setLockedAim] = React.useState(initial.brief?.draftedAim ?? "");
@@ -166,6 +188,8 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
   const mode = isModeNumber(form.modeNumber) ? form.modeNumber : null;
   const sectionOptions = mode ? sectionOptionsFor(entry, mode) : [];
   const ownSection = mode ? defaultSectionFor(entry, mode) : null;
+  const evidenceOffered = mode !== null && SECONDARY_EVIDENCE_MODES.includes(mode);
+  const socioLegal = mode !== null && isSocioLegal((form.section || ownSection) ?? null, mode, form.evidence);
   const validation = validateModeDecision(decisionFrom(form));
   const locked = card.isLocked;
   // D3b: the brief's own blockers (not ready, stopped, department changed) and the objectives as typed.
@@ -662,6 +686,22 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
                 ))}
               </Select>
             </Field>
+            {evidenceOffered ? (
+              <Field label={EVIDENCE_TEXT.question} htmlFor="mode-evidence" hint={EVIDENCE_CHOICES[form.evidence].hint}>
+                <Select id="mode-evidence" value={form.evidence} onChange={(e) => set("evidence", e.target.value as SecondaryEvidence)}>
+                  {SECONDARY_EVIDENCE.map((v) => (
+                    <option key={v} value={v}>
+                      {EVIDENCE_CHOICES[v].label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            ) : null}
+            {socioLegal ? (
+              <Field label={EVIDENCE_TEXT.socioLegalTitle} htmlFor="mode-ch3-legal" required className="sm:col-span-2">
+                <Input id="mode-ch3-legal" value={form.chapter3} maxLength={200} onChange={(e) => set("chapter3", e.target.value)} />
+              </Field>
+            ) : null}
             {form.referencingStyle === "CUSTOM" ? (
               <Field label="The supervisor's format" htmlFor="mode-custom-style" required className="sm:col-span-2">
                 <Textarea id="mode-custom-style" rows={3} value={form.customStyleText} onChange={(e) => set("customStyleText", e.target.value)} />
@@ -756,6 +796,11 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
                 <LuLockOpen aria-hidden />
                 Reopen
               </Button>
+            ) : founder && card.canConvertSocioLegal ? (
+              <Button type="button" variant="outline" onClick={() => setConvertOpen(true)} disabled={busy !== null}>
+                <LuArrowRightLeft aria-hidden />
+                Convert to socio-legal survey
+              </Button>
             ) : (
               <p className="text-sm text-muted-foreground">Chapters have been generated with this mode, so it can no longer change.</p>
             )
@@ -777,6 +822,52 @@ export function ModeCard({ initial }: { initial: ModeCardData }) {
           )}
         </FormActions>
       </form>
+
+      <Dialog open={convertOpen} onOpenChange={(open) => !converting && setConvertOpen(open)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Convert to a socio-legal survey?</DialogTitle>
+            <DialogDescription>
+              The report becomes Mode 2 (questionnaire) with documents. Chapters 2 and 3 are kept, and Chapter 3 becomes the legal and regulatory framework. Chapter 1 is
+              rewritten now with a research methodology section; Chapters 4 and 5 are written again once the questionnaire&apos;s data is in. Every current draft is kept as
+              an earlier version. HQ starts drafting a printed questionnaire for you to check before it goes to the client.
+            </DialogDescription>
+          </DialogHeader>
+          {convertError ? (
+            <p role="alert" className="text-sm text-danger">
+              {convertError}
+            </p>
+          ) : null}
+          <FormActions>
+            <Button type="button" variant="outline" onClick={() => setConvertOpen(false)} disabled={converting}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={converting}
+              onClick={async () => {
+                setConverting(true);
+                setConvertError(null);
+                try {
+                  const res = await fetch(`/api/admin/projects/${card.projectId}/convert-socio-legal`, { method: "POST" });
+                  const data = (await res.json().catch(() => ({}))) as { error?: string; note?: string | null };
+                  if (!res.ok) {
+                    setConvertError(data.error ?? "The report could not be converted.");
+                    return;
+                  }
+                  setConvertOpen(false);
+                  setMessage(data.note ?? "Converted. Chapter 1 is being rewritten and the questionnaire is being drafted.");
+                  router.refresh();
+                } finally {
+                  setConverting(false);
+                }
+              }}
+            >
+              {converting ? "Converting…" : "Convert"}
+            </Button>
+          </FormActions>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={reopenOpen} onOpenChange={setReopenOpen}>
         <DialogContent>

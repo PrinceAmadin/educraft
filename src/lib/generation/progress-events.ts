@@ -195,6 +195,8 @@ export function chapterTitle(mode: number | null, chapter: number, thematic: { c
     if (chapter === 4 && thematic.chapter4?.trim()) return thematic.chapter4.trim();
     return ["Introduction", "Literature review", "First thematic chapter", "Second thematic chapter", "Conclusion"][chapter - 1] ?? `Chapter ${chapter}`;
   }
+  // Outside Mode 1 a Chapter 3 title is stored only for a socio-legal Law study (its legal framework).
+  if (chapter === 3 && thematic.chapter3?.trim()) return thematic.chapter3.trim();
   return (STANDARD_TITLES[mode ?? 2] ?? STANDARD_TITLES[2])[chapter - 1] ?? `Chapter ${chapter}`;
 }
 
@@ -226,11 +228,14 @@ export const CHAPTER_WAIT_TEXT = {
   notStarted: "Not started",
 } as const;
 
-/** Why chapter `n` is waiting: an active pause before it, or (Mode 5) the dataset. */
-export function waitingReason(n: number, opts: { activePauseAfter: number | null; mode: number | null; hasSecondaryData: boolean; questionnaireWaiting?: boolean }): string {
-  if (opts.mode === 2 && n >= 3 && opts.questionnaireWaiting) return CHAPTER_WAIT_TEXT.questionnaire;
+/** Why chapter `n` is waiting: the questionnaire, an active pause before it, or a published dataset (Mode 5, or the add-on). */
+export function waitingReason(
+  n: number,
+  opts: { activePauseAfter: number | null; mode: number | null; hasSecondaryData: boolean; questionnaireWaiting?: boolean; questionnaireFrom?: number; datasetNeeded?: boolean },
+): string {
+  if (opts.mode === 2 && n >= (opts.questionnaireFrom ?? 3) && opts.questionnaireWaiting) return CHAPTER_WAIT_TEXT.questionnaire;
   if (opts.activePauseAfter !== null && opts.activePauseAfter < n) return CHAPTER_WAIT_TEXT.pause(opts.activePauseAfter);
-  if (opts.mode === 5 && n >= 4 && !opts.hasSecondaryData) return CHAPTER_WAIT_TEXT.secondaryData;
+  if ((opts.mode === 5 || opts.datasetNeeded) && n >= 4 && !opts.hasSecondaryData) return CHAPTER_WAIT_TEXT.secondaryData;
   return CHAPTER_WAIT_TEXT.notStarted;
 }
 

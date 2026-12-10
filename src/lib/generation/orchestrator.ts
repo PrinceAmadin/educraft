@@ -93,6 +93,7 @@ import { importClientChapter } from "./client-chapter";
 import { confirmedClientFacts } from "@/lib/services/client-material";
 import { clientChapterFiles, readStoredFiles } from "@/lib/client-material/rules";
 import { questionnaireReady } from "@/lib/questionnaire/status";
+import { evidenceLayout } from "./secondary-evidence";
 
 export { GENERATION_PAUSED_SETTING, currentRunner, generationPaused, getRunView, runViewKey, schedulerQuiet, type RunView } from "./orchestrator-view";
 
@@ -206,7 +207,7 @@ const PROJECT_FACTS = {
   additionalData: true,
   service: { select: { serviceCode: true, intakeFormTemplate: true } },
   worker: { select: { userId: true } },
-  researchMode: { select: { modeNumber: true, isLocked: true } },
+  researchMode: { select: { modeNumber: true, isLocked: true, department: true, sectionOverride: true, secondaryEvidence: true } },
   researchJob: { select: { status: true } },
   qaReview: { select: { qualityRunAt: true, qualityRunLockedUntil: true, qualityPassed: true, qualityScore: true, qualityTotal: true, autoSubmittedAt: true } },
   generationCheckpoints: {
@@ -253,6 +254,8 @@ function factsFrom(run: OrchestratorRun, p: ProjectFacts, now: Date, maxRewrites
     chapters,
   );
   const mode = p.researchMode?.isLocked ? p.researchMode.modeNumber : null;
+  // Modes 2 and 6 with secondary evidence: a dataset to fetch, or a socio-legal Law layout.
+  const layout = evidenceLayout(p.researchMode?.isLocked ? p.researchMode : null);
   const hasDataset = p._count.files > 0;
   // Chapter gate: every written chapter nobody has uploaded a version of yet, with the check of its current text.
   const reviewed = new Set(p.deliverables.filter((d) => d.archivedAt == null && d.versions.some((v) => !isAiDraft(v))).map((d) => d.chapter));
@@ -314,6 +317,8 @@ function factsFrom(run: OrchestratorRun, p: ProjectFacts, now: Date, maxRewrites
     hasDataset,
     clientChapters,
     questionnaireReady: questionnaireReady(p.questionnaire),
+    questionnaireFrom: layout.questionnaireFrom,
+    datasetNeeded: layout.datasetNeeded,
     research: { state: researchState(p.researchJob), kept: p._count.references },
     gate: {
       ranAt: p.qaReview?.qualityRunAt ?? null,

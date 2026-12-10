@@ -10,6 +10,7 @@ import { getApprovedModeSettings } from "@/lib/services/research-mode";
 import { getApprovedBrief, type ApprovedBrief } from "@/lib/research/source-stage-actions";
 import { pauseDataForChapter } from "@/lib/services/data-pause";
 import { secondaryDataForChapter } from "@/lib/services/secondary-data";
+import { evidenceLayout, questionnaireChapters } from "./secondary-evidence";
 import type { ChapterNumber, ChapterPromptInput, PromptPrimarySources, PromptReference } from "./prompt-loader";
 
 /** The approved sources in the loader's shape (null for departments with no source stage). */
@@ -90,6 +91,7 @@ export async function approvedChapterInput(projectIdOrCode: string, chapter: Cha
     citationPlacement: settings.citationPlacement,
     thematicTitles: settings.thematicTitles,
     samples: settings.samples,
+    secondaryEvidence: settings.secondaryEvidence,
     fromEarlierChapters: {
       aim: brief.aim,
       objectives: brief.objectives,
@@ -101,10 +103,11 @@ export async function approvedChapterInput(projectIdOrCode: string, chapter: Cha
     // D3c: the worker's data from the pauses before this chapter (empty when the chapter needs none).
     workerData: await pauseDataForChapter(db, project.id, settings.mode, chapter),
     // D5: Mode 5 Chapters 4 and 5 get the dataset fetched for Chapter 3's model.
-    secondaryData: await secondaryDataForChapter(db, project.id, settings.mode, chapter),
-    // Mode 2 (9 Dec 2026): the questionnaire HQ wrote, once the supervisor approved it, for Chapters 1, 3 and 4.
+    secondaryData: await secondaryDataForChapter(db, project.id, settings.mode, chapter, settings.secondaryEvidence),
+    // Mode 2 (9 Dec 2026): the questionnaire HQ wrote, once the supervisor approved it, for Chapters 1, 3 and 4
+    // (1 and 4 in a socio-legal Law study, whose Chapter 3 is the legal framework).
     questionnaire:
-      settings.mode === 2 && (chapter === 1 || chapter === 3 || chapter === 4)
+      settings.mode === 2 && questionnaireChapters(evidenceLayout({ modeNumber: settings.mode, ...settings }).socioLegal).includes(chapter)
         ? await (await import("@/lib/services/questionnaire")).questionnaireForChapters(project.id, brief.objectives ?? [])
         : undefined,
   };

@@ -148,7 +148,7 @@ export type ChapterGateStep =
 
 export const REWRITE_BAR_TEXT = {
   pause: (n: number) => `a data request after Chapter ${n} already exists, and a new text would bring its blanks back`,
-  dataset: "the Mode 5 dataset was built from this chapter",
+  dataset: "the published dataset was built from this chapter",
   client: "it is the client's own chapter: only the COO's Rework rewrites it, from the client's text",
 } as const;
 
@@ -156,7 +156,8 @@ export const REWRITE_BAR_TEXT = {
 export function rewriteBar(f: { chapter: number; mode: number | null; pauses: { afterChapter: number; status: string }[]; hasDataset: boolean; fromClient?: boolean }): string | null {
   if (f.fromClient) return REWRITE_BAR_TEXT.client;
   if (f.pauses.some((p) => p.afterChapter === f.chapter && p.status !== "CANCELLED")) return REWRITE_BAR_TEXT.pause(f.chapter);
-  if (f.mode === 5 && f.chapter === 3 && f.hasDataset) return REWRITE_BAR_TEXT.dataset;
+  // A fetched dataset exists only where one is used (Mode 5, or Modes 2 and 6 with the dataset add-on).
+  if (f.chapter === 3 && f.hasDataset) return REWRITE_BAR_TEXT.dataset;
   return null;
 }
 

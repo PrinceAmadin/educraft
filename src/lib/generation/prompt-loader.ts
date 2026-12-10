@@ -72,6 +72,7 @@ export type { CitationPlacement, ReferencingStyleKey } from "./referencing";
 
 import type { DegreeLevel } from "@/lib/degree-level";
 import { QUESTIONNAIRE_CHAPTER_NOTE } from "@/lib/questionnaire/report-text";
+import { chapterShape, evidenceFor, evidenceNotes, isSocioLegal, questionnaireChapters, usesDataset, type SecondaryEvidence } from "./secondary-evidence";
 
 const PROMPTS_ROOT = path.join(process.cwd(), "prompts");
 
@@ -141,6 +142,11 @@ export interface ChapterPromptInput {
    * Absent for a client's own questionnaire, which arrives with the data instead.
    */
   questionnaire?: string;
+  /**
+   * Modes 2 and 6 (10 Dec 2026): "also use secondary evidence" (secondary-evidence.ts). DOCUMENTS in a Law
+   * survey is socio-legal: Chapter 3 is written as a doctrinal chapter (the legal framework).
+   */
+  secondaryEvidence?: SecondaryEvidence;
 }
 
 export interface PromptSecondaryData {
@@ -962,11 +968,20 @@ export async function loadChapterPrompt(input: ChapterPromptInput): Promise<Asse
     throw new PromptAssemblyError(`Department "${input.department}" is not in the department table. The COO must record the department on the card.`);
   }
   const entry: DepartmentEntry = match.entry;
-  const section = resolveSection(entry, input.mode, input.sectionOverride);
-  const template: "A" | "B" = templateForMode(input.mode);
+  const baseSection = resolveSection(entry, input.mode, input.sectionOverride);
+  const baseTemplate: "A" | "B" = templateForMode(input.mode);
+  // A socio-legal Law survey writes its Chapter 3 (the legal framework) as a doctrinal, thematic chapter.
+  const shape = chapterShape(chapter, input.mode, baseSection, input.secondaryEvidence);
+  const shapeMode = shape.mode as ResearchModeNumber;
+  const section = shape.section;
+  const template: "A" | "B" = templateForMode(shapeMode);
+  const socioLegal = isSocioLegal(baseSection, input.mode, input.secondaryEvidence);
 
+  if (shape.doctrinalChapter && !input.thematicTitles?.chapter3?.trim()) {
+    throw new PromptAssemblyError("Enter the Chapter 3 title (the legal and regulatory framework) on the COO card first.");
+  }
   // B5: a thematic report is blocked until both thematic titles are on the card, whichever chapter is asked for.
-  if (template === "B") {
+  if (template === "B" && !shape.doctrinalChapter) {
     const titles = input.thematicTitles ?? {};
     const missing = [!titles.chapter3?.trim() && "Chapter 3", !titles.chapter4?.trim() && "Chapter 4"].filter(Boolean);
     if (missing.length) throw new PromptAssemblyError(`Enter the thematic chapter titles on the COO card first (missing: ${missing.join(", ")}).`);
@@ -975,7 +990,8 @@ export async function loadChapterPrompt(input: ChapterPromptInput): Promise<Asse
   const fileChapter: FileChapter = chapter;
   const file = lib.chapters.get(fileChapter)!;
   const style = styleLabel(input.project.referencingStyle, input.project.customStyleText);
-  const placement = resolveCitationPlacement(input.project.referencingStyle, template, section, input.citationPlacement);
+  // The report's own placement in every chapter (a socio-legal Chapter 3 does not switch to footnotes on its own).
+  const placement = resolveCitationPlacement(input.project.referencingStyle, baseTemplate, baseSection, input.citationPlacement);
   const { blocks: deptBlocks, fallbackNotes } = resolveBlocks(lib, planBlocks(chapter, template, section));
   const combinedResults = Boolean(entry.pureScience) && section === "MEDICAL_SCIENCE" && input.mode === 4;
   /** The project block: the same for every chapter of the project. */
@@ -989,19 +1005,19 @@ export async function loadChapterPrompt(input: ChapterPromptInput): Promise<Asse
   // 1. Mode instructions: the chapter's all-modes rules, then its block for the approved mode.
   //    A thematic Chapter 4 skips the Chapter 4 cardinal rules (founder-confirmed): they govern data chapters
   //    (results per objective, tables first), while its thematic block makes a "Table 4.1" a hard reject.
-  const modeTitle = `MODE INSTRUCTIONS — CHAPTER ${chapter}, MODE ${input.mode} (${MODE_NAMES[input.mode].toUpperCase()})`;
+  const modeTitle = `MODE INSTRUCTIONS — CHAPTER ${chapter}, MODE ${shapeMode} (${MODE_NAMES[shapeMode].toUpperCase()})`;
   const allModes = chapter === 4 && template === "B" ? [] : file.allModesRules.flat();
   const extras = file.headerExtras.flatMap((g) => {
     if (!g.byMode) return [g.paragraphs.join("\n\n")];
-    const forMode = g.byMode.get(input.mode);
+    const forMode = g.byMode.get(shapeMode);
     return forMode ? [[...g.paragraphs, ...forMode].join("\n\n")] : [];
   });
   if (allModes.length) used.push(`ch${fileChapter}:(ALL MODES) rules`);
-  used.push(`ch${fileChapter}:MODE ${input.mode}`);
+  used.push(`ch${fileChapter}:MODE ${shapeMode}`);
   if (extras.length) used.push(`ch${fileChapter}:header extras`);
   parts.push({
     title: modeTitle,
-    text: render(modeTitle, [...allModes, ...file.routingIntro, ...file.modeBlocks.get(hostModeFor(input.mode))!, ...extras, LOADER_TEXT.modePrecedence]),
+    text: render(modeTitle, [...allModes, ...file.routingIntro, ...file.modeBlocks.get(hostModeFor(shapeMode))!, ...extras, LOADER_TEXT.modePrecedence]),
   });
 
   // 2. Shared section of this chapter's file.
@@ -1026,6 +1042,12 @@ export async function loadChapterPrompt(input: ChapterPromptInput): Promise<Asse
   if (combinedResults && chapter === 5) notes.push(LOADER_TEXT.combinedResultsCh5);
   if (section === "LAW_NON_DOCTRINAL" && chapter === 4) notes.push(LOADER_TEXT.lawNonDoctrinalCh4);
   if (section === "LAW_NON_DOCTRINAL" && chapter === 5) notes.push(LOADER_TEXT.lawNonDoctrinalCh5);
+  // Modes 2 and 6: "also use secondary evidence" (documents, a dataset, or the socio-legal Law layout).
+  const evidence = evidenceNotes(chapter, input.mode, baseSection, input.secondaryEvidence);
+  if (evidence.length) {
+    notes.push(...evidence);
+    used.push(socioLegal ? "evidence:socio-legal" : `evidence:${evidenceFor(input.mode, input.secondaryEvidence).toLowerCase()}`);
+  }
   // Every report states one aim: where this department's Chapter One list has no aim heading, the
   // objectives section becomes "Aim and Objectives of the Study" (departments that list one keep theirs).
   if (chapter === 1 && input.fromEarlierChapters?.aim && !deptBlocks.some((b) => b.paragraphs.some(listsAimHeading))) notes.push(LOADER_TEXT.aimSection);
@@ -1034,7 +1056,7 @@ export async function loadChapterPrompt(input: ChapterPromptInput): Promise<Asse
   // (the D9 test on a Mode 2 report saw "362 sent, 329 usable" written into Chapter 3 before any data
   // existed). The client's own data reaches Chapter 4 onwards; the specialist fills these placeholders in
   // when verifying the pause (verifyDataPause), which writes the values into this chapter's text.
-  if (pausePointsFor(input.mode).some((p) => p === chapter) && !input.workerData?.length) {
+  if (!shape.doctrinalChapter && pausePointsFor(input.mode).some((p) => p === chapter) && !input.workerData?.length) {
     notes.push(LOADER_TEXT.countsBeforePause(input.mode, chapter));
   }
   // Endnote styles: the prompt files show note numbers as ¹ and defer MODE B's notes to "the document end",
@@ -1153,20 +1175,20 @@ export async function loadChapterPrompt(input: ChapterPromptInput): Promise<Asse
     used.push(`d3c:data from ${input.workerData.length} pause${input.workerData.length === 1 ? "" : "s"}`);
   }
 
-  // Mode 2: the approved questionnaire, Chapters 1, 3 and 4 only.
+  // Mode 2: the approved questionnaire, Chapters 1, 3 and 4 only (1 and 4 in a socio-legal Law study).
   if (input.questionnaire) {
-    if (input.mode !== 2 || (chapter !== 1 && chapter !== 3 && chapter !== 4)) {
-      throw new PromptAssemblyError("The questionnaire goes into Chapters 1, 3 and 4 of Mode 2 projects only.");
+    if (input.mode !== 2 || !questionnaireChapters(socioLegal).includes(chapter)) {
+      throw new PromptAssemblyError(`The questionnaire goes into Chapters ${questionnaireChapters(socioLegal).join(", ")} of Mode 2 projects only.`);
     }
     const title = "THE STUDY'S QUESTIONNAIRE";
-    parts.push({ title, text: render(title, [QUESTIONNAIRE_CHAPTER_NOTE[chapter], neutralize(input.questionnaire)]) });
+    parts.push({ title, text: render(title, [QUESTIONNAIRE_CHAPTER_NOTE[chapter as 1 | 3 | 4], neutralize(input.questionnaire)]) });
     used.push("mode2:approved questionnaire");
   }
 
-  // D5: the fetched dataset, Mode 5 Chapters 4 and 5 only.
+  // D5: the fetched dataset, Chapters 4 and 5 of Mode 5 (and of Modes 2 and 6 with the dataset add-on) only.
   if (input.secondaryData) {
-    if (input.mode !== 5 || (chapter !== 4 && chapter !== 5)) {
-      throw new PromptAssemblyError("Secondary data goes into Chapters 4 and 5 of Mode 5 projects only.");
+    if (!usesDataset(input.mode, input.secondaryEvidence) || (chapter !== 4 && chapter !== 5)) {
+      throw new PromptAssemblyError("Secondary data goes into Chapters 4 and 5 of Mode 5 projects (or Mode 2 and 6 projects with a published dataset) only.");
     }
     const title = "THE PROJECT'S SECONDARY DATA";
     parts.push({ title, text: render(title, secondaryDataPart(input.secondaryData, chapter)) });
@@ -1356,7 +1378,8 @@ function placeholderValues(
       return title;
     },
     CHAPTER_FOUR_TITLE: () =>
-      ctx.template === "B"
+      // A socio-legal Chapter 3 is thematic, but its Chapter 4 is the questionnaire's: no thematic title.
+      ctx.template === "B" && titles.chapter4?.trim()
         ? neutralize(required(titles.chapter4, "The Chapter 4 title (entered on the COO card)").toUpperCase())
         : LOADER_TEXT.chapterFourTitleTemplateA,
   };

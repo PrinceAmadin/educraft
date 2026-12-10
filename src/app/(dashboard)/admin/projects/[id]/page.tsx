@@ -227,7 +227,7 @@ export default async function ProjectDetailPage({
                     generationStarted={generation.run.generationStarted}
                   />
                 ) : null}
-                <ModeCard initial={modeCard} />
+                <ModeCard initial={modeCard} founder={isSuperAdmin} />
               </div>
             ),
           },

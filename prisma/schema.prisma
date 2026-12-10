@@ -1892,6 +1892,13 @@ model AiUsageLog {
 // thematic titles). Approving locks it. It can be reopened only until the
 // first chapter is generated; after that it never changes. No chapter is
 // generated without an approved, locked row.
+/// The secondary evidence a Mode 2 or 6 study uses beside its own primary data.
+enum SecondaryEvidence {
+  NONE
+  DOCUMENTS
+  DATASET
+}
+
 model ResearchMode {
   id        String  @id @default(cuid())
   projectId String  @unique
@@ -1919,6 +1926,10 @@ model ResearchMode {
   /// Overrides the department's non-human-samples flag (lab sciences); null = the department's.
   nonHumanSamples       Boolean?
   samplesDescription    String?
+  /// Modes 2 and 6 only (10 Dec 2026): the secondary evidence used beside the primary data.
+  /// DOCUMENTS: laws, policies, reports (Law: cases and statutes, Chapter 3 becomes the legal
+  /// framework). DATASET: a published dataset fetched as in Mode 5. Rules: src/lib/generation/secondary-evidence.ts.
+  secondaryEvidence     SecondaryEvidence @default(NONE)
 
   // The signals as they stood when the COO decided.
   recommendedMode    Int?

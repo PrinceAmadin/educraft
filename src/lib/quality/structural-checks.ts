@@ -40,6 +40,8 @@ export interface StructuralInput {
   pureScience: boolean;
   template: "A" | "B";
   thematicTitles: { chapter3: string | null; chapter4: string | null };
+  /** A socio-legal Law survey (secondary-evidence.ts): Chapter 3 is the legal framework under its approved title. */
+  socioLegal?: boolean;
   /** The approved aim (null only on a report approved before aims were asked for). */
   aim?: string | null;
   objectives: string[];
@@ -187,7 +189,7 @@ export function runStructuralChecks(input: StructuralInput): CheckResult[] {
   };
   const push = (id: string, issues: QualityIssue[], summary: { pass: string; fail?: string; na?: string } | string, opts: { na?: boolean } = {}) =>
     out.push(result(base(id), opts.na ? [] : issues, summary, opts));
-  const sectionCtx: SectionContext = { mode: input.mode, pureScience: input.pureScience, hasHypotheses: false, hasAim: Boolean(input.aim?.trim()) };
+  const sectionCtx: SectionContext = { mode: input.mode, pureScience: input.pureScience, hasHypotheses: false, hasAim: Boolean(input.aim?.trim()), socioLegal: input.socioLegal === true };
 
   // ── ST1 preliminary pages ────────────────────────────────────────────────
   {
@@ -226,7 +228,7 @@ export function runStructuralChecks(input: StructuralInput): CheckResult[] {
     for (const c of chapters) {
       const title = c.title ?? "";
       const approved = c.number === 3 ? input.thematicTitles.chapter3 : c.number === 4 ? input.thematicTitles.chapter4 : null;
-      if (input.template === "B" && approved && title && !sameWords(title, approved)) {
+      if ((input.template === "B" || (input.socioLegal && c.number === 3)) && approved && title && !sameWords(title, approved)) {
         issues.push({ level: "FAIL", message: `Chapter ${WORDS[c.number]} is titled "${title}", not the approved "${approved}".`, chapter: c.number, fix: "Use the approved thematic title." });
       }
       if (combined && c.number === 4 && title && !/results and discussion/i.test(title)) issues.push({ level: "FAIL", message: `Chapter Four should be titled RESULTS AND DISCUSSION for this department, not "${title}".`, chapter: 4 });

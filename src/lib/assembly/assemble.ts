@@ -85,6 +85,7 @@ import {
 import { BLACK, FONT, PAGE, SINGLE, SIZE, STYLE, TEXT_WIDTH, reportStyles } from "./styles";
 import { ANNEXURE_TITLES, questionnaireAnnexureBlocks } from "@/lib/questionnaire/build-docx";
 import type { QuestionnaireContent } from "@/lib/questionnaire/types";
+import type { SecondaryEvidence } from "@/lib/generation/secondary-evidence";
 import {
   FYP_PROFILE,
   PUBLICATION_COLUMN_WIDTH,
@@ -148,6 +149,8 @@ export interface AssemblyInput {
   referencingStyle: string;
   citationPlacement: string | null;
   thematicTitles: { chapter3: string | null; chapter4: string | null };
+  /** Modes 2 and 6: "also use secondary evidence" (a socio-legal Law survey is checked with its own layout). */
+  secondaryEvidence?: SecondaryEvidence;
   /** Finished chapters, in order: the COO-approved uploads read back, or (a working copy) the AI text. */
   chapters: { number: number; text: string }[];
   /** Pictures the approved chapters use, by the key in their [IMAGE: key | WxH] lines. */
@@ -393,6 +396,7 @@ export async function loadAssemblyInput(
     referencingStyle: settings?.referencingStyle ?? "APA_7TH",
     citationPlacement: effectivePlacement(settings?.referencingStyle, settings?.mode, section, settings?.citationPlacement),
     thematicTitles: settings?.thematicTitles ?? { chapter3: null, chapter4: null },
+    secondaryEvidence: settings?.secondaryEvidence ?? "NONE",
     chapters: texts.chapters.map((c) => ({ number: c.number, text: c.text })),
     media,
     builtFrom: texts.builtFrom,

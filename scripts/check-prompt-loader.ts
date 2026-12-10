@@ -606,8 +606,8 @@ async function main() {
   lacks("D5 Ch5: not the Chapter 4 table rule", eco5.text, LOADER_TEXT.secondaryDataPlaceholder);
   lacks("D5: no missing line when nothing is missing", eco5.text, "These variables or years are not in the dataset");
   lacks("D5: a Mode 5 chapter without a dataset has no data part", (await loadChapterPrompt(input({ chapter: 4, department: "Economics", mode: 5 }))).text, "THE PROJECT'S SECONDARY DATA");
-  await refuses("D5: a dataset outside Mode 5 is refused", () => loadChapterPrompt(input({ chapter: 4, department: "Marketing", mode: 2, secondaryData: DATASET })), /Chapters 4 and 5 of Mode 5 projects only/);
-  await refuses("D5: a dataset in Chapter 3 is refused", () => loadChapterPrompt(input({ chapter: 3, department: "Economics", mode: 5, secondaryData: DATASET })), /Chapters 4 and 5 of Mode 5 projects only/);
+  await refuses("D5: a dataset outside Mode 5 is refused", () => loadChapterPrompt(input({ chapter: 4, department: "Marketing", mode: 2, secondaryData: DATASET })), /Chapters 4 and 5 of Mode 5 projects \(or Mode 2 and 6 projects with a published dataset\) only/);
+  await refuses("D5: a dataset in Chapter 3 is refused", () => loadChapterPrompt(input({ chapter: 3, department: "Economics", mode: 5, secondaryData: DATASET })), /Chapters 4 and 5 of Mode 5 projects \(or Mode 2 and 6 projects with a published dataset\) only/);
 
   // ── D9: the references at the top, in a block every chapter of the project shares ──
   {

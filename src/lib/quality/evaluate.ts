@@ -14,6 +14,7 @@ import { writtenBlanks } from "@/lib/assembly/text-rules";
 import { countWords } from "@/lib/generation/chapter-plan";
 import { scoreQuality, type QualityScore } from "./score";
 import { runStructuralChecks, type ChapterScope, type TraceabilityResult } from "./structural-checks";
+import { isSocioLegal } from "@/lib/generation/secondary-evidence";
 import type { CheckResult, QualityIssue } from "./types";
 import { mergeVoiceFindings, scanVoice, voiceCheck, type VoiceFinding } from "./voice-scan";
 
@@ -53,7 +54,7 @@ export async function prepareReport(args: {
   // (Author, Year), except Chicago notes-bibliography which the intake sets to MODE_C. The gate reads
   // it from the assembled report to stay in step with what the assembler actually produced.
   const noteStyle = noteStyleFor(input);
-  const match = matchCitations({ chapters: input.chapters, references: args.references, mode: input.mode, knownCommon: args.knownCommon, primarySources: args.primarySources, noteStyle, placement: input.citationPlacement });
+  const match = matchCitations({ chapters: input.chapters, references: args.references, mode: input.mode, secondaryEvidence: input.secondaryEvidence, knownCommon: args.knownCommon, primarySources: args.primarySources, noteStyle, placement: input.citationPlacement });
   const paragraphs = proseParagraphs(input.chapters);
   // D7b: the phrase scan also reads the acknowledgement and the abstract (the AI voice review stays per chapter).
   const prelimScan = input.includePrelims ? prelimProse(input.preliminary).flatMap((page) => scanVoice(page).filter((f) => f.rule !== "thin")) : [];
@@ -114,6 +115,7 @@ export function finishReport(
     pureScience: context.pureScience,
     template: prepared.template,
     thematicTitles: input.thematicTitles,
+    socioLegal: isSocioLegal(input.section, input.mode, input.secondaryEvidence),
     aim: context.aim ?? null,
     objectives: context.objectives,
     supervisorToc: context.supervisorToc,

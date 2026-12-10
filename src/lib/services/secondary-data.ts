@@ -45,6 +45,7 @@ import type { RequestLogEntry } from "@/lib/data-fetchers/timed-fetch";
 import { lockProjectRow } from "@/lib/generation/generation-state";
 import type { PromptSecondaryData } from "@/lib/generation/prompt-loader";
 import { getApprovedModeSettings } from "@/lib/services/research-mode";
+import { usesDataset } from "@/lib/generation/secondary-evidence";
 import { ModeNotApprovedError } from "@/lib/services/mode-errors";
 import { loadChapterTexts } from "@/lib/services/chapter-texts";
 
@@ -221,8 +222,9 @@ export function promptSecondaryData(data: StoredSecondaryData): PromptSecondaryD
   };
 }
 
-export async function secondaryDataForChapter(client: Tx | typeof db, projectDbId: string, mode: number, chapter: number): Promise<PromptSecondaryData | undefined> {
-  if (mode !== 5 || chapter < 4) return undefined;
+export async function secondaryDataForChapter(client: Tx | typeof db, projectDbId: string, mode: number, chapter: number, evidence?: unknown): Promise<PromptSecondaryData | undefined> {
+  // Mode 5, and Modes 2 and 6 with the dataset add-on (secondary-evidence.ts).
+  if (!usesDataset(mode, evidence) || chapter < 4) return undefined;
   const latest = await latestSecondaryData(projectDbId, client);
   return latest ? promptSecondaryData(latest.data) : undefined;
 }
@@ -284,7 +286,7 @@ export interface SecondaryDataStatus {
 
 export async function secondaryDataStatus(projectDbId: string, projectCode: string): Promise<SecondaryDataStatus> {
   const [mode, checkpoints, latest, reading] = await Promise.all([
-    db.researchMode.findUnique({ where: { projectId: projectDbId }, select: { modeNumber: true, isLocked: true, department: true } }),
+    db.researchMode.findUnique({ where: { projectId: projectDbId }, select: { modeNumber: true, isLocked: true, department: true, secondaryEvidence: true } }),
     db.generationCheckpoint.findMany({ where: { projectId: projectDbId, chapterNumber: { in: [3, 4] } }, select: { chapterNumber: true, status: true } }),
     latestSecondaryData(projectDbId),
     savedModelReading(projectDbId),
@@ -300,7 +302,7 @@ export async function secondaryDataStatus(projectDbId: string, projectCode: stri
         }
       : null,
     routing: mode?.isLocked ? routingView(mode.department) : null,
-    eligible: Boolean(mode?.isLocked && mode.modeNumber === 5),
+    eligible: Boolean(mode?.isLocked && usesDataset(mode.modeNumber, mode.secondaryEvidence)),
     mode: mode?.isLocked ? mode.modeNumber : null,
     chapterThreeReady: checkpoints.some((c) => c.chapterNumber === 3 && c.status === "COMPLETED"),
     chapterFourStarted: checkpoints.some((c) => c.chapterNumber === 4),
@@ -373,7 +375,9 @@ async function prepareModel(projectDbId: string): Promise<{
     if (error instanceof ModeNotApprovedError) throw new SecondaryDataError(error.message, 409, "MODE_NOT_APPROVED");
     throw error;
   }
-  if (settings.mode !== 5) throw new SecondaryDataError(`Secondary data is fetched for Mode 5 (secondary data) projects only. This project was approved in Mode ${settings.mode}.`, 409, "NOT_MODE_5");
+  if (!usesDataset(settings.mode, settings.secondaryEvidence)) {
+    throw new SecondaryDataError(`A published dataset is fetched for Mode 5 projects, and for Mode 2 or 6 projects approved with a published dataset. This project was approved in Mode ${settings.mode} without one.`, 409, "NOT_MODE_5");
+  }
   const route = routeDepartment(settings.department);
   const routing: StoredRouting = { ...route, offeredKeysHash: offeredKeysHash(route) };
 

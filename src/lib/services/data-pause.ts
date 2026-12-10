@@ -57,6 +57,7 @@ import { notifyClient } from "@/lib/services/client-notify";
 import { recordUpdate } from "@/lib/services/client-updates";
 import { DATA_PAUSE_CLIENT_TEXT } from "@/lib/client-updates";
 import { chapterTextHash } from "@/lib/quality/chapter-hash";
+import { evidenceLayout } from "@/lib/generation/secondary-evidence";
 
 export { MAX_ATTACHED_BYTES, MAX_IMAGE_BYTES, MAX_PDF_PAGES } from "@/lib/generation/dynamic-data-form";
 
@@ -186,11 +187,14 @@ async function draftForm(pauseId: string): Promise<void> {
   });
   const code = pause.project.projectId;
   try {
+    // A socio-legal Law survey's methodology is in Chapter One (its Chapter 3 is the legal framework): read both.
+    const row = await db.researchMode.findUnique({ where: { projectId: pause.projectId }, select: { modeNumber: true, department: true, sectionOverride: true, secondaryEvidence: true } });
+    const readsChapterOne = pause.kind === "SPECIFICATION" || evidenceLayout(row).socioLegal;
     const [settings, brief, chapters, variant] = await Promise.all([
       getApprovedModeSettings(pause.projectId),
       getApprovedBrief(db, pause.projectId),
       db.generationCheckpoint.findMany({
-        where: { projectId: pause.projectId, status: "COMPLETED", chapterNumber: { in: pause.kind === "SPECIFICATION" ? [1, pause.afterChapter] : [pause.afterChapter] } },
+        where: { projectId: pause.projectId, status: "COMPLETED", chapterNumber: { in: readsChapterOne ? [1, pause.afterChapter] : [pause.afterChapter] } },
         orderBy: { chapterNumber: "asc" },
         select: { chapterNumber: true, fullOutput: true },
       }),

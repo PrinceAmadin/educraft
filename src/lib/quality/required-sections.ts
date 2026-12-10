@@ -31,6 +31,11 @@ export interface SectionContext {
    * has none (the loader's aim note). One combined heading satisfies both the aim and the objectives.
    */
   hasAim?: boolean;
+  /**
+   * A socio-legal Law survey (Mode 2 with documents, secondary-evidence.ts): Chapter One adds RESEARCH
+   * METHODOLOGY (both methods) and Chapter Three is the legal framework, a thematic chapter.
+   */
+  socioLegal?: boolean;
 }
 
 /** THEMATIC: a Template B thematic chapter, judged by its approved title and at least three sections. */
@@ -186,7 +191,9 @@ export function requiredSectionsAsListed(section: SectionKey, chapter: number, c
         case "LAW_DOCTRINAL":
           return [BACKGROUND, PROBLEM, OBJECTIVES, RQ, SCOPE, SIGNIFICANCE, METHODOLOGY_BRIEF, SYNOPSIS];
         case "LAW_NON_DOCTRINAL":
-          return [BACKGROUND, PROBLEM, OBJECTIVES, RQ_OR_HYP, SCOPE, SIGNIFICANCE, SYNOPSIS];
+          return ctx.socioLegal
+            ? [BACKGROUND, PROBLEM, OBJECTIVES, RQ_OR_HYP, SCOPE, SIGNIFICANCE, METHODOLOGY_BRIEF, SYNOPSIS]
+            : [BACKGROUND, PROBLEM, OBJECTIVES, RQ_OR_HYP, SCOPE, SIGNIFICANCE, SYNOPSIS];
         case "HUMANITIES":
           return [BACKGROUND, OBJECTIVES, SIGNIFICANCE, SCOPE, METHODOLOGY_BRIEF, LITERATURE_BRIEF];
         case "EDUCATION":
@@ -249,6 +256,7 @@ export function requiredSectionsAsListed(section: SectionKey, chapter: number, c
         case "EDUCATION":
           return [RESEARCH_DESIGN, AREA, POPULATION, SAMPLING, INSTRUMENT, VALIDITY, RELIABILITY, DATA_COLLECTION, DATA_ANALYSIS];
         case "LAW_NON_DOCTRINAL":
+          if (ctx.socioLegal) return "THEMATIC";
           return [RESEARCH_DESIGN, POPULATION, SAMPLING, INSTRUMENT, VALIDITY_RELIABILITY, DATA_COLLECTION, DATA_ANALYSIS, ETHICS];
         case "HUMANITIES":
         case "LAW_DOCTRINAL":
