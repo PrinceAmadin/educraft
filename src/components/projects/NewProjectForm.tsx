@@ -34,6 +34,7 @@ import { computePrice, computeSplit } from "@/lib/pricing";
 import { expressQuote, parseSchedule } from "@/lib/express";
 import { ExpressPicker } from "@/components/intake/ExpressPicker";
 import { MAX_REPORT_CHAPTERS } from "@/lib/deliverables";
+import { DEFAULT_SHARES, INSTALMENT_TEXT, MIN_SHARE, dueOf, planAmounts } from "@/lib/finance/instalment-rules";
 import type { AllocatableAmbassador } from "@/lib/services/ambassador-commission";
 import { cn, formatNaira } from "@/lib/utils";
 
@@ -96,6 +97,17 @@ function priceFor(
   });
 }
 
+/** What is wrong with a plan typed on the form (null = fine, or no plan). The server checks again. */
+function planProblem(shares: number[] | null | undefined, minFirst: number): string | null {
+  if (!shares || shares.length === 0) return null;
+  const sum = shares.reduce((a, b) => a + (Number.isFinite(b) ? b : 0), 0);
+  if (!shares.every((n) => Number.isInteger(n))) return INSTALMENT_TEXT.rules.whole;
+  if (sum !== 100) return INSTALMENT_TEXT.rules.sum(sum);
+  if ((shares[0] ?? 0) < minFirst) return INSTALMENT_TEXT.rules.firstTooSmall(minFirst);
+  if (shares.some((n) => n < MIN_SHARE)) return INSTALMENT_TEXT.rules.tooSmall(MIN_SHARE);
+  return null;
+}
+
 // ── Root ─────────────────────────────────────────────────────
 
 export function NewProjectForm({
@@ -103,6 +115,7 @@ export function NewProjectForm({
   services,
   ambassadors,
   workersPercent,
+  minFirstShare,
   canProBono = false,
 }: {
   universities: UniversityOption[];
@@ -110,6 +123,8 @@ export function NewProjectForm({
   ambassadors: AllocatableAmbassador[];
   /** The Workers row of the cashflow structure in force (40 in v1), for the split preview. */
   workersPercent: number;
+  /** The smallest first part an instalment plan may have under the structure in force. */
+  minFirstShare: number;
   /** Super admin only: offers the "pro bono" switch on the service step. */
   canProBono?: boolean;
 }) {
@@ -143,6 +158,7 @@ export function NewProjectForm({
       expressDays: null,
       proBono: false,
       proBonoReason: "",
+      paymentShares: null,
       projectTitle: "",
       matricNumber: "",
       supervisorName: "",
@@ -200,7 +216,15 @@ export function NewProjectForm({
   async function next() {
     setSubmitError(null);
     const ok = await trigger(stepFields(), { shouldFocus: true });
-    if (ok) setStep((s) => Math.min(s + 1, STEPS.length - 1));
+    if (!ok) return;
+    if (step === 1 && !getValues("proBono")) {
+      const problem = planProblem(getValues("paymentShares"), minFirstShare);
+      if (problem) {
+        setSubmitError(problem);
+        return;
+      }
+    }
+    setStep((s) => Math.min(s + 1, STEPS.length - 1));
   }
 
   function back() {
@@ -214,7 +238,7 @@ export function NewProjectForm({
       const res = await fetch("/api/admin/projects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+        body: JSON.stringify({ ...data, paymentShares: data.proBono ? null : (data.paymentShares ?? null) }),
       });
       const body = (await res.json().catch(() => null)) as
         | { projectId?: string; error?: string }
@@ -229,11 +253,14 @@ export function NewProjectForm({
     }
   };
 
+  // Only the Create project button sends the form. Something on an earlier step
+  // that no longer validates is named here, rather than the click doing nothing.
+  const onInvalid = () => setSubmitError("Something on an earlier step needs fixing. Go back and check the fields marked in red.");
   const isSubmitting = form.formState.isSubmitting;
 
   return (
     <FormProvider {...form}>
-      <form onSubmit={handleSubmit(onSubmit)} noValidate className="max-w-3xl space-y-9">
+      <form onSubmit={(e) => e.preventDefault()} noValidate className="max-w-3xl space-y-9">
         <Stepper step={step} />
 
         {/* Each step sits on the page; its heading organises it. */}
@@ -242,7 +269,13 @@ export function NewProjectForm({
             <ClientStep universities={universities} clientMode={clientMode} setValue={setValue} />
           )}
           {step === 1 && (
-            <ServiceStep services={services} ambassadors={ambassadors} canProBono={canProBono} workersPercent={workersPercent} />
+            <ServiceStep
+              services={services}
+              ambassadors={ambassadors}
+              canProBono={canProBono}
+              workersPercent={workersPercent}
+              minFirstShare={minFirstShare}
+            />
           )}
           {step === 2 && <DetailsStep service={service} />}
           {step === 3 && (
@@ -268,11 +301,11 @@ export function NewProjectForm({
             Back
           </Button>
           {step < STEPS.length - 1 ? (
-            <Button type="button" onClick={next}>
+            <Button key="continue" type="button" onClick={next}>
               Continue
             </Button>
           ) : (
-            <Button type="submit" disabled={isSubmitting}>
+            <Button key="create" type="button" onClick={handleSubmit(onSubmit, onInvalid)} disabled={isSubmitting}>
               {isSubmitting ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
               {isSubmitting ? "Creating…" : "Create project"}
             </Button>
@@ -555,11 +588,13 @@ function ServiceStep({
   ambassadors,
   canProBono,
   workersPercent,
+  minFirstShare,
 }: {
   services: ServiceOption[];
   ambassadors: AllocatableAmbassador[];
   canProBono: boolean;
   workersPercent: number;
+  minFirstShare: number;
 }) {
   const {
     register,
@@ -576,6 +611,7 @@ function ServiceStep({
   const { setValue } = useFormContext<CreateProjectInput>();
 
   const price = priceFor(service, variantId, expressDays, override as number | string | undefined);
+  const shares = watch("paymentShares") ?? null;
 
   return (
     <div className="space-y-5">
@@ -679,12 +715,19 @@ function ServiceStep({
           ) : null}
           <div className="my-2 h-px bg-border" />
           <PriceRow label="Total" value={price.total} strong />
-          <PriceRow label="Downpayment" value={price.downpaymentAmount} muted />
-          <PriceRow label="Balance (55%)" value={price.balanceAmount} muted />
+          <PaymentRows price={price} shares={shares} downpaymentPercentage={service?.downpaymentPercentage ?? 45} />
           {price.overridden ? (
             <p className="mt-2 text-xs text-gold">Manual price override in effect.</p>
           ) : null}
         </div>
+      ) : null}
+
+      {price && !proBono && service ? (
+        <PaymentTermsSection
+          payable={price.payable}
+          downpaymentPercentage={service.downpaymentPercentage}
+          minFirstShare={minFirstShare}
+        />
       ) : null}
 
       {price && !proBono ? <AmbassadorSection ambassadors={ambassadors} total={price.total} workersPercent={workersPercent} /> : null}
@@ -761,6 +804,115 @@ function AmbassadorSection({
             onChange={(v) => setValue("notifyAmbassador", v)}
             downpaymentVerified={false}
           />
+        </>
+      ) : null}
+    </section>
+  );
+}
+
+/** Standard downpayment + balance, or the instalment parts, under the total. */
+function PaymentRows({
+  price,
+  shares,
+  downpaymentPercentage,
+}: {
+  price: { payable: number; downpaymentAmount: number; balanceAmount: number };
+  shares: number[] | null;
+  downpaymentPercentage: number;
+}) {
+  if (shares && shares.length) {
+    const parts = planAmounts(price.payable, shares);
+    return (
+      <>
+        {parts.map((amount, i) => (
+          <PriceRow key={i} label={`Part ${i + 1} (${shares[i]}%), ${INSTALMENT_TEXT.dueLabel[dueOf(i + 1, shares.length)]}`} value={amount} muted />
+        ))}
+      </>
+    );
+  }
+  return (
+    <>
+      <PriceRow label={`Downpayment (${downpaymentPercentage}%)`} value={price.downpaymentAmount} muted />
+      <PriceRow label={`Balance (${100 - downpaymentPercentage}%)`} value={price.balanceAmount} muted />
+    </>
+  );
+}
+
+/**
+ * How the client pays: the standard downpayment + balance, or an instalment
+ * plan in 2 or 3 parts (the same rules as a payment plan link).
+ */
+function PaymentTermsSection({
+  payable,
+  downpaymentPercentage,
+  minFirstShare,
+}: {
+  payable: number;
+  downpaymentPercentage: number;
+  minFirstShare: number;
+}) {
+  const { watch, setValue } = useFormContext<CreateProjectInput>();
+  const shares = watch("paymentShares") ?? null;
+  const count = shares?.length ?? 0;
+  const problem = planProblem(shares, minFirstShare);
+
+  const setShares = (next: number[] | null) => setValue("paymentShares", next, { shouldDirty: true });
+  const setPart = (i: number, value: string) => {
+    if (!shares) return;
+    const n = Math.round(Number(value));
+    setShares(shares.map((s, j) => (j === i ? (Number.isFinite(n) ? n : 0) : s)));
+  };
+  const amounts = shares && !problem ? planAmounts(payable, shares) : null;
+
+  return (
+    <section className="space-y-4 pt-5">
+      <div>
+        <h3 className="text-[15px] font-semibold text-foreground">Payment terms</h3>
+        <p className="mt-0.5 text-sm text-muted-foreground">
+          The standard downpayment and balance, or an instalment plan for a client who pays in parts.
+        </p>
+      </div>
+
+      <div role="group" aria-label="Payment terms" className="flex w-full gap-1 rounded-xl bg-zone p-1 sm:inline-flex sm:w-auto">
+        <ModeButton active={count === 0} onClick={() => setShares(null)}>
+          Standard ({downpaymentPercentage}/{100 - downpaymentPercentage})
+        </ModeButton>
+        <ModeButton active={count === 2} onClick={() => setShares([50, 50])}>
+          2 parts
+        </ModeButton>
+        <ModeButton active={count === 3} onClick={() => setShares([...DEFAULT_SHARES])}>
+          3 parts
+        </ModeButton>
+      </div>
+
+      {shares && count > 0 ? (
+        <>
+          <div className="grid grid-cols-3 gap-3">
+            {shares.map((s, i) => (
+              <Field key={`${count}-${i}`} label={`Part ${i + 1} (%)`} htmlFor={`plan-part-${i}`}>
+                <Input
+                  id={`plan-part-${i}`}
+                  type="number"
+                  inputMode="numeric"
+                  min={MIN_SHARE}
+                  max={100}
+                  value={String(s)}
+                  onChange={(e) => setPart(i, e.target.value)}
+                />
+              </Field>
+            ))}
+          </div>
+          <p role={problem ? "alert" : undefined} className={cn("text-sm", problem ? "text-danger" : "text-muted-foreground")}>
+            {problem ?? `The client pays ${INSTALMENT_TEXT.summary(shares)}.`}
+          </p>
+          {amounts ? (
+            <p className="font-mono text-xs tabular-nums text-muted-foreground">
+              {amounts.map((a, i) => `Part ${i + 1}: ${formatNaira(a)}`).join(" · ")}
+            </p>
+          ) : null}
+          <p className="text-xs text-muted-foreground">
+            The first part can be no smaller than {minFirstShare}%: it has to cover what the order owes out the moment it is paid.
+          </p>
         </>
       ) : null}
     </section>
@@ -1039,6 +1191,12 @@ function ReviewStep({
       <ReviewGroup title="Service">
         <ReviewRow label="Service" value={service?.serviceName ?? "—"} />
         {variant ? <ReviewRow label="Variant" value={variant.name} /> : null}
+        {proBono ? null : (
+          <ReviewRow
+            label="Payment terms"
+            value={values.paymentShares?.length ? `${values.paymentShares.length} parts: ${INSTALMENT_TEXT.summary(values.paymentShares)}` : "Standard downpayment + balance"}
+          />
+        )}
         <ReviewRow
           label="Delivery"
           value={values.expressDays != null && (price?.expressSurcharge ?? 0) > 0 ? `Express, ${values.expressDays} days (+${formatNaira(price?.expressSurcharge ?? 0)})` : "Standard"}
@@ -1059,8 +1217,7 @@ function ReviewStep({
         <div className="rounded-2xl bg-zone p-4 text-sm">
           <PriceRow label="Total price" value={price.total} strong />
           {price.expressSurcharge > 0 ? <PriceRow label="Of which express fee" value={price.expressSurcharge} muted /> : null}
-          <PriceRow label="Downpayment" value={price.downpaymentAmount} muted />
-          <PriceRow label="Balance (55%)" value={price.balanceAmount} muted />
+          <PaymentRows price={price} shares={values.paymentShares ?? null} downpaymentPercentage={service?.downpaymentPercentage ?? 45} />
           {ambassadorRate != null ? (
             <>
               <div className="my-2 h-px bg-border" />

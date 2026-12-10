@@ -1,6 +1,6 @@
 import { Prisma, type ProjectStatus } from "@prisma/client";
 import { balancePaidSoFar, nextBalanceCharge } from "@/lib/services/finance/instalments";
-import { balanceComplete, INSTALMENT_TEXT } from "@/lib/finance/instalment-rules";
+import { balanceComplete, INSTALMENT_TEXT, legsForPlan, planProblems } from "@/lib/finance/instalment-rules";
 import { FINISHED_STATUSES } from "@/lib/project-display";
 import { FINISHED_WORK_WHERE } from "@/lib/deliverables";
 import { waitUntil } from "@/lib/background";
@@ -1580,6 +1580,18 @@ export async function createProjectManual(
     downpaymentPercentage: service.downpaymentPercentage,
   });
 
+  // An instalment plan picked on the form (2 or 3 parts), held to the same
+  // rules as a plan link: the first part becomes the downpayment leg and the
+  // later parts add up to the balance leg (src/lib/finance/instalment-rules.ts).
+  const planShares = !input.proBono && input.paymentShares?.length ? input.paymentShares : null;
+  if (planShares) {
+    const problems = planProblems(planShares, structure);
+    if (problems.length) throw new TransitionError(problems[0]);
+  }
+  const legs = planShares
+    ? legsForPlan(price.payable, { shares: planShares })
+    : { downpaymentAmount: price.downpaymentAmount, balanceAmount: price.balanceAmount };
+
   // Ambassador allocation: picked on the form (any rate the admin sets, or
   // their tier rate), else a referral code for a brand-new client, else none.
   let ambassadorId: string | null = null;
@@ -1719,8 +1731,9 @@ export async function createProjectManual(
           ? { ...proBonoFinancials(), proBonoReason: input.proBonoReason?.trim() || null }
           : {
               price: price.total,
-              downpaymentAmount: price.downpaymentAmount,
-              balanceAmount: price.balanceAmount,
+              downpaymentAmount: legs.downpaymentAmount,
+              balanceAmount: legs.balanceAmount,
+              ...(planShares ? { paymentPlan: { shares: planShares } as Prisma.InputJsonValue } : {}),
               downpaymentStatus: "Unpaid",
               balanceStatus: "Unpaid",
               ambassadorId,

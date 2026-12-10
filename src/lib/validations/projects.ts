@@ -154,6 +154,8 @@ export const createProjectSchema = z
     /** Free job: no price, no payment. Super admin only (enforced in the route). */
     proBono: z.boolean().default(false),
     proBonoReason: z.string().trim().max(300).optional().or(z.literal("")),
+    /** Instalment plan: 2 or 3 whole percentages adding to 100. Null = the standard downpayment + balance. Rules checked in the service. */
+    paymentShares: z.array(z.number().int().min(1).max(100)).min(2).max(3).nullable().optional(),
 
     projectTitle: z.string().trim().min(3, "Enter a project title").max(300),
 

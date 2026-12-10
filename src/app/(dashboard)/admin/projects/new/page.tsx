@@ -7,6 +7,7 @@ import { NewProjectForm } from "@/components/projects/NewProjectForm";
 import { listAllocatableAmbassadors } from "@/lib/services/ambassador-commission";
 import { getActiveCashflow } from "@/lib/services/cashflow";
 import { workersPercent } from "@/lib/finance/commission-config";
+import { minFirstShare } from "@/lib/finance/instalment-rules";
 
 export const metadata: Metadata = { title: "New project" };
 export const dynamic = "force-dynamic";
@@ -67,6 +68,7 @@ export default async function NewProjectPage() {
         services={services}
         ambassadors={ambassadors}
         workersPercent={workersPercent(active.structure)}
+        minFirstShare={minFirstShare(active.structure)}
         canProBono={session?.user?.role === "SUPER_ADMIN"}
       />
     </div>
