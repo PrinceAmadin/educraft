@@ -4,7 +4,7 @@ import { startExpressClock } from "@/lib/services/express";
 import { expressPriceFields } from "@/lib/express";
 import { recordConversion } from "@/lib/services/ambassador-platform/referrals";
 import { reconcileProjectPayouts } from "@/lib/services/finance/payouts-engine";
-import { deliverIfFinalReleased, nextId } from "@/lib/services/projects";
+import { nextId } from "@/lib/services/projects";
 import { notifyFinance, notifyOperations, notifyRole, notifyUsers } from "@/lib/services/notifications";
 import { monthKeyOf, syncProjectBuckets } from "@/lib/services/finance/buckets";
 import { emailPendingCommission } from "@/lib/services/ambassador-commission";
@@ -649,8 +649,12 @@ async function creditProjectPayment(
     });
   }
   if (leg === "downpayment") await emailPendingCommission(project.id);
-  // Balance in and the complete document already released: that is delivery.
-  if (advance === "BALANCE_VERIFIED") await deliverIfFinalReleased(project.id);
+  // Balance in: the balance hold ends, the finished work is released and the project delivered
+  // (src/lib/balance-hold.ts). Paystack has no person behind it, so no reviewer is recorded.
+  if (advance === "BALANCE_VERIFIED") {
+    const { afterBalanceCleared } = await import("@/lib/services/balance-hold");
+    await afterBalanceCleared(project.id, null);
+  }
 
   return { status: "confirmed" };
 }

@@ -610,6 +610,7 @@ export async function getClientDocuments(projectDbId: string): Promise<ClientDoc
       status: true,
       downpaymentStatus: true,
       balanceStatus: true,
+      deliveredOnTrustAt: true,
       deliverables: {
         where: { archivedAt: null, clientHidden: false },
         orderBy: { sortOrder: "asc" },

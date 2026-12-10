@@ -189,7 +189,8 @@ export function summarizeBoard(board: readonly BoardProject[], expected: Expecte
         });
         break;
       case "approved":
-        alerts.push({ label: "waiting", count: rows.filter(late).length, tone: "amber" });
+        // The balance hold waits for the client and never alerts; a paid project not yet delivered does.
+        alerts.push({ label: "to deliver", count: rows.filter((p) => p.status === "BALANCE_VERIFIED" && late(p)).length, tone: "amber" });
         break;
       case "delivered":
         alerts.push({
@@ -335,8 +336,9 @@ export function actionsForBoard(board: readonly BoardProject[], expected: Expect
         }
         break;
       case "APPROVED":
-        if (age.tone !== "normal" && p.balanceStatus !== "Verified") {
-          push("balance", "routine", `AWAITING BALANCE — approved ${daysAgo(age.hours)}`, { label: "Payments", href: `${href}?tab=financials` });
+        // The balance hold waits for the client: nothing to do until they say they paid.
+        if (p.balanceStatus === "Paid") {
+          push("balance", "routine", "BALANCE MARKED PAID — awaiting finance verification", { label: "Financials", href: `${href}?tab=financials` });
         }
         break;
       case "BALANCE_VERIFIED":

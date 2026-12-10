@@ -121,7 +121,7 @@ export default async function ProjectsListPage({ searchParams }: { searchParams:
 
       <div className="space-y-5">
         <h2 className="text-[15px] font-semibold text-foreground">
-          {view === "finished" ? "Finished projects" : view === "active" ? "Active projects" : view === "topics" ? "Topic packages" : "All projects"}
+          {view === "finished" ? "Finished projects" : view === "active" ? "Active projects" : view === "balance" ? "Waiting for balance" : view === "topics" ? "Topic packages" : "All projects"}
           <span className="ml-2 font-mono text-[13px] font-normal tabular-nums text-muted-foreground">{total}</span>
         </h2>
         {/* Delivered work kept apart from the work that needs a hand (founder, 5 Dec 2026). A status or
@@ -144,8 +144,10 @@ export default async function ProjectsListPage({ searchParams }: { searchParams:
             }}
             tabs={[
               { id: "active", label: "Active", count: counts.active },
+              // The balance hold: finished work waiting only for the client's balance, not active (founder, 10 Dec 2026).
+              { id: "balance", label: "Waiting for balance", count: counts.balance },
               { id: "finished", label: "Finished", count: counts.finished },
-              { id: "all", label: "All", count: counts.active + counts.finished },
+              { id: "all", label: "All", count: counts.active + counts.balance + counts.finished },
               // Topic packages are deposits, not work in progress: their own tab, never in the others (founder, 7 Dec 2026).
               { id: "topics", label: "Topic packages", count: counts.topics },
             ]}

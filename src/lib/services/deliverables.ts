@@ -408,7 +408,7 @@ export async function listDeliverablesForAdmin(projectDbId: string): Promise<Del
   const [project, rows, applies] = await Promise.all([
     db.project.findUnique({
       where: { id: projectDbId },
-      select: { status: true, downpaymentStatus: true, balanceStatus: true },
+      select: { status: true, downpaymentStatus: true, balanceStatus: true, deliveredOnTrustAt: true },
     }),
     loadDeliverables(projectDbId, { forWorker: false }),
     chapterReviewApplies(projectDbId),
@@ -692,7 +692,8 @@ export async function reviewVersion(input: {
   /** "approve" is a reviewed chapter's release: the same action. */
   decision: "release" | "return" | "approve";
   note?: string | null;
-  adminUserId: string;
+  /** Null when the system releases on its own (the balance hold's delivery, src/lib/services/balance-hold.ts). */
+  adminUserId: string | null;
   /** The read-back the COO looked at (chapter review): approval is refused if the file was read again since. */
   readbackHash?: string | null;
   /** Chapter gate: the founder approves a chapter whose check failed, with this written reason. */
@@ -729,6 +730,7 @@ export async function reviewVersion(input: {
               status: true,
               downpaymentStatus: true,
               balanceStatus: true,
+              deliveredOnTrustAt: true,
               degreeLevel: true,
               worker: { select: { id: true, userId: true } },
             },
@@ -800,7 +802,7 @@ export async function reviewVersion(input: {
     if (override && check?.status === "FAILED") {
       // Kept with the chapter and on the project's timeline: the chapter reached the report without passing its check.
       await db.projectNote.create({
-        data: { projectId: project.id, kind: "QA", content: `${deliverable.title} approved without passing its quality check. Reason: ${override}`, authorType: "EXEC", authorId: input.adminUserId, authorName: "Founder" },
+        data: { projectId: project.id, kind: "QA", content: `${deliverable.title} approved without passing its quality check. Reason: ${override}`, authorType: "EXEC", authorId: input.adminUserId ?? "system", authorName: "Founder" },
       }).catch((error) => console.warn("[chapter gate] the override was not noted", error instanceof Error ? error.message : error));
     }
   }

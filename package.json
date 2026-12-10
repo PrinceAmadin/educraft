@@ -66,6 +66,7 @@
     "check:topics": "tsx scripts/check-topics.ts",
     "check:topic-change": "tsx scripts/check-topic-change.ts",
     "check:trust-start": "tsx scripts/check-trust-start.ts",
+    "check:balance-hold": "tsx scripts/check-balance-hold.ts",
     "check:corrections": "tsx scripts/check-corrections.ts",
     "check:login-codes": "tsx scripts/check-login-codes.ts",
     "check:prelim": "tsx scripts/check-preliminary-pages.ts",

@@ -96,7 +96,7 @@ export async function fileForClient(scope: ClientScope, code: string, fileId: st
     select: {
       ...fileSelect,
       messageId: true,
-      project: { select: { projectId: true, status: true, downpaymentStatus: true, balanceStatus: true } },
+      project: { select: { projectId: true, status: true, downpaymentStatus: true, balanceStatus: true, deliveredOnTrustAt: true } },
       version: {
         select: {
           releaseNo: true,

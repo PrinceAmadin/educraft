@@ -60,7 +60,11 @@ export interface TransitionCandidate {
   recallOpen?: boolean;
   /** The CEO let the work start before the downpayment (src/lib/trust.ts): the first step opens without it. */
   startedOnTrust?: boolean;
+  /** The CEO or COO delivered it from the balance hold with the balance still owed (src/lib/balance-hold.ts). */
+  deliveredOnTrust?: boolean;
 }
+
+export const DELIVER_WITHOUT_BALANCE_REFUSAL = "Only the CEO or COO can deliver before the balance is paid, from the balance hold.";
 
 export const RECALL_CLOSED_MESSAGE = `Only a report the quality check sent to QA can be recalled, within ${RECALL_WINDOW_MINUTES} minutes and before a reviewer starts.`;
 
@@ -136,12 +140,25 @@ export const TRANSITIONS: Partial<Record<ProjectStatus, TransitionRule[]>> = {
     { to: "REVISION_NEEDED", action: "Request revision", requiresNote: true },
   ],
   REVISION_NEEDED: [{ to: "SUBMITTED", action: "Mark resubmitted" }],
+  // APPROVED is the balance hold (src/lib/balance-hold.ts): the work is done, the client's balance is not.
   APPROVED: [
     {
       to: "BALANCE_VERIFIED",
       action: "Verify balance",
       external: true,
       guard: (p) => (p.balanceStatus === "Verified" ? null : "Balance is not verified yet"),
+    },
+    {
+      // The CEO or COO delivers by hand, the balance still owed (services/balance-hold.ts deliverWithoutBalance).
+      to: "DELIVERED",
+      action: "Deliver without the balance",
+      external: true,
+      guard: (p) =>
+        !p.deliveredOnTrust
+          ? DELIVER_WITHOUT_BALANCE_REFUSAL
+          : p.finalAwaitingRelease
+            ? "Release the complete document to the client first (Documents tab)."
+            : null,
     },
   ],
   BALANCE_VERIFIED: [
@@ -223,6 +240,8 @@ export function toCandidate(project: {
   qaReview?: { autoSubmittedAt: Date | null; recallWindowExpiresAt: Date | null; recalledAt: Date | null } | null;
   /** The CEO started this order before payment (src/lib/trust.ts). */
   startedOnTrustAt?: Date | null;
+  /** Delivered from the balance hold with the balance still owed (src/lib/balance-hold.ts). */
+  deliveredOnTrustAt?: Date | null;
 }): TransitionCandidate {
   const hasRequirementDetail =
     Boolean(project.specialInstructions?.trim()) ||
@@ -247,6 +266,7 @@ export function toCandidate(project: {
     activeDataPause: (project._count?.pauses ?? 0) > 0,
     recallOpen: project.qaReview ? recallState({ status: project.status, ...project.qaReview }) === "OPEN" : false,
     startedOnTrust: !!project.startedOnTrustAt,
+    deliveredOnTrust: !!project.deliveredOnTrustAt,
   };
 }
 

@@ -41,7 +41,9 @@ export const PIPELINE_STAGES: readonly PipelineStage[] = [
     alertLabel: "overdue",
   },
   { key: "qa", label: "QA review", short: "QA", statuses: ["SUBMITTED", "IN_QA_REVIEW"], alertLabel: "over 24h" },
-  { key: "approved", label: "Approved", short: "Approved", statuses: ["APPROVED", "BALANCE_VERIFIED"], alertLabel: "waiting" },
+  // APPROVED is the balance hold (src/lib/balance-hold.ts): it waits for the client, so it never alerts;
+  // a balance verified but not delivered does.
+  { key: "approved", label: "Waiting for balance", short: "Balance", statuses: ["APPROVED", "BALANCE_VERIFIED"], alertLabel: "to deliver" },
   { key: "delivered", label: "Delivered", short: "Delivered", statuses: ["DELIVERED"], alertLabel: "past 7 days" },
   { key: "corrections", label: "Corrections", short: "Corrections", statuses: ["SUPERVISOR_CORRECTIONS"], alertLabel: "round 3" },
 ];
@@ -77,7 +79,7 @@ export const DEFAULT_EXPECTED_HOURS: Record<ProjectStatus, number | null> = {
   SUBMITTED: 24,
   IN_QA_REVIEW: 24,
   REVISION_NEEDED: 72,
-  APPROVED: 24,
+  APPROVED: null, // the balance hold: the client decides when, nothing is late
   BALANCE_VERIFIED: 24,
   DELIVERED: 168,
   SUPERVISOR_CORRECTIONS: 168,
@@ -97,7 +99,6 @@ export const EDITABLE_EXPECTATIONS: readonly { status: ProjectStatus; label: str
   { status: "SUBMITTED", label: "Submitted → QA review", hint: "A reviewer picks it up" },
   { status: "IN_QA_REVIEW", label: "QA review → approved", hint: "The human QA review" },
   { status: "REVISION_NEEDED", label: "Revision → resubmitted", hint: "The worker fixes and resubmits" },
-  { status: "APPROVED", label: "Approved → balance verified", hint: "The client pays the balance" },
   { status: "BALANCE_VERIFIED", label: "Balance verified → delivered", hint: "The complete document is released" },
   { status: "DELIVERED", label: "Delivered → completed", hint: "No corrections come back" },
   { status: "SUPERVISOR_CORRECTIONS", label: "Corrections → re-delivered", hint: "One round of supervisor corrections" },
@@ -115,6 +116,8 @@ export type ExpectedHours = Record<ProjectStatus, number | null>;
 export function resolveExpectedHours(overrides: Partial<Record<string, string | null>>): ExpectedHours {
   const out: ExpectedHours = { ...DEFAULT_EXPECTED_HOURS };
   for (const status of Object.keys(out) as ProjectStatus[]) {
+    // The balance hold has no expected time: an old saved value never makes a waiting project late.
+    if (status === "APPROVED") continue;
     const raw = overrides[expectationSettingKey(status)];
     if (raw == null || raw === "") continue;
     const n = Number(raw);

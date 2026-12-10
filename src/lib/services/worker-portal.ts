@@ -1,5 +1,6 @@
 import { Prisma, type ProjectStatus } from "@prisma/client";
 import { FINISHED_STATUSES, deadlineView } from "@/lib/project-display";
+import { NOT_ACTIVE_WORK_STATUSES } from "@/lib/balance-hold";
 import { db } from "@/lib/db";
 import { NOT_OWED, isPaid } from "@/lib/finance/payout-status";
 import { WORKER_FILE_WHERE } from "@/lib/services/file-access";
@@ -188,8 +189,9 @@ export async function listWorkerProjects(
   view: WorkerProjectView = "active",
 ): Promise<{ rows: WorkerAssignmentRow[]; counts: Record<WorkerProjectView, number> }> {
   // Defence slides added to a report are worked on the report itself, so they are not a row here.
-  const finishedWhere = { workerId, status: { in: [...FINISHED_STATUSES] }, ...NOT_SUB_ORDER };
-  const activeWhere = { workerId, status: { notIn: [...FINISHED_STATUSES] }, ...NOT_SUB_ORDER };
+  // The balance hold (src/lib/balance-hold.ts): the specialist's part is done, so it reads as finished for them.
+  const finishedWhere = { workerId, status: { in: [...FINISHED_STATUSES, ...NOT_ACTIVE_WORK_STATUSES] }, ...NOT_SUB_ORDER };
+  const activeWhere = { workerId, status: { notIn: [...FINISHED_STATUSES, ...NOT_ACTIVE_WORK_STATUSES] }, ...NOT_SUB_ORDER };
   const [projects, active, finished] = await Promise.all([
     db.project.findMany({
       where: view === "finished" ? finishedWhere : activeWhere,

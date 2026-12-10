@@ -62,10 +62,11 @@ export const STATUS_META: Record<ProjectStatus, StatusMeta> = {
     short: "Revision",
     badge: "border-transparent bg-orange-500/15 text-orange-600 dark:text-orange-400",
   },
+  // The balance hold (src/lib/balance-hold.ts): approved, waiting only for the client's balance.
   APPROVED: {
-    label: "Approved",
-    short: "Approved",
-    badge: "border-transparent bg-success/15 text-success",
+    label: "Waiting for balance",
+    short: "Balance due",
+    badge: "border-transparent bg-gold/15 text-gold",
   },
   BALANCE_VERIFIED: {
     label: "Balance Verified",

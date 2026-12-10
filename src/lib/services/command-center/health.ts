@@ -2,6 +2,7 @@ import type { Prisma, ProjectStatus } from "@prisma/client";
 import { db } from "@/lib/db";
 import { ANNUAL_REVENUE_TARGET } from "@/lib/constants";
 import { CLOSED_STATUSES } from "@/lib/status";
+import { BALANCE_HOLD_STATUS } from "@/lib/balance-hold";
 import { WORKER_ACTIVE_STATUSES } from "@/lib/worker-metrics";
 import { formatNaira } from "@/lib/utils";
 import { getRevenueHistory } from "@/lib/services/finance/dashboard";
@@ -108,6 +109,8 @@ const AWAITING = "Awaiting data";
 function activeAtWhere(t: Date): Prisma.ProjectWhereInput {
   return {
     createdAt: { lte: t },
+    // The balance hold is not active work (src/lib/balance-hold.ts): a project waiting for its balance since T.
+    AND: [{ NOT: { status: BALANCE_HOLD_STATUS, balanceHoldSince: { lte: t } } }],
     NOT: {
       status: { in: CLOSED },
       OR: [

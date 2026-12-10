@@ -34,7 +34,7 @@ export function shiftedDeadlines(
  * says it is stopped, whatever stopped it; the status says what to call it.
  * A project paused while still IN_PROGRESS is waiting on its data files.
  */
-export type PauseReason = "CLIENT_INPUT" | "HOLD" | "DISPUTE" | "DATA";
+export type PauseReason = "CLIENT_INPUT" | "HOLD" | "DISPUTE" | "DATA" | "BALANCE";
 
 export interface ClockPause {
   /** When the clock stopped. */
@@ -54,6 +54,8 @@ export const PAUSE_TEXT: Record<PauseReason, string> = {
   HOLD: "Put on hold by EduCraft",
   DISPUTE: "Held while we look into a dispute",
   DATA: "Waiting for the client's data files",
+  // The balance hold (src/lib/balance-hold.ts): the work is done, only the balance is outstanding.
+  BALANCE: "Waiting for the client's balance",
 };
 
 /**
@@ -61,12 +63,13 @@ export const PAUSE_TEXT: Record<PauseReason, string> = {
  * held before the clock was wired up has no `deadlinePausedAt`, and it must
  * still never read as late for standing still.
  */
-const HELD_STATUSES = new Set(["ON_HOLD", "DISPUTED"]);
+const HELD_STATUSES = new Set(["ON_HOLD", "DISPUTED", "APPROVED"]);
 
 function reasonFor(status: string): PauseReason {
   if (status === "AWAITING_CLIENT_INPUT") return "CLIENT_INPUT";
   if (status === "ON_HOLD") return "HOLD";
   if (status === "DISPUTED") return "DISPUTE";
+  if (status === "APPROVED") return "BALANCE";
   return "DATA";
 }
 

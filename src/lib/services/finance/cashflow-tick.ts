@@ -85,6 +85,13 @@ export async function runCashflowTick(now: Date = new Date()): Promise<CashflowT
     // Once a day (self-gated): clients on an instalment plan whose next part has fallen due.
     const { sendInstalmentReminders } = await import("@/lib/services/finance/instalment-reminders");
     await sendInstalmentReminders(now).catch((e) => console.error("[cashflow-tick] instalment reminders", e));
+    // Once a day (self-gated): the balance hold's client reminders, and completing projects 30 quiet days after delivery.
+    await import("@/lib/services/balance-hold")
+      .then(async (m) => {
+        await m.sendBalanceReminders(now);
+        await m.completeQuietDeliveries(now);
+      })
+      .catch((error) => console.error("[cashflow-tick] balance hold duties failed", error));
     // Once a week (self-gated): the completed week's financial statement email (Phase 7).
     const weeklyStatementSent = (await sendWeeklyStatement(now).catch(() => ({ sent: 0 }))).sent;
     // Once a day (self-gated): topic package reminders, and closing packages whose credit hold ended.

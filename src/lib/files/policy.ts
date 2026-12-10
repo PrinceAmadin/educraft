@@ -15,6 +15,8 @@ export interface GateProject {
   status: string;
   downpaymentStatus: string;
   balanceStatus: string;
+  /** Delivered from the balance hold by the CEO or COO with the balance still owed (src/lib/balance-hold.ts). */
+  deliveredOnTrustAt?: Date | string | null;
 }
 
 /**
@@ -28,7 +30,8 @@ export interface GateProject {
  *  6. a full report's Chapter 3 onwards: locked, it comes in the complete project
  *  7. downpayment not verified: locked
  *  8. downpayment tier: open
- *  9. balance tier: open once the balance is verified (both legs paid: 100%)
+ *  9. balance tier: open once the balance is verified (both legs paid: 100%), or once the CEO or COO
+ *     delivered it from the balance hold with the balance still owed
  * Pro bono projects have both payments verified, so everything but rule 6 opens.
  * "Released" is the COO's approval for a generated report's chapters (chapter-review.ts).
  */
@@ -41,7 +44,7 @@ export function deliverableGate(released: boolean, access: AccessName, project: 
   if (access === "WITH_COMPLETE") return { state: "locked", reason: "with_complete" };
   if (project.downpaymentStatus !== "Verified") return { state: "locked", reason: "downpayment" };
   if (access === "DOWNPAYMENT") return { state: "open" };
-  return project.balanceStatus === "Verified" ? { state: "open" } : { state: "locked", reason: "balance" };
+  return project.balanceStatus === "Verified" || project.deliveredOnTrustAt ? { state: "open" } : { state: "locked", reason: "balance" };
 }
 
 /** Both legs verified: the client has paid 100% (pro bono counts). */

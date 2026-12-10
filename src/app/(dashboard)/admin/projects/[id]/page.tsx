@@ -42,8 +42,12 @@ import { approvedVersion } from "@/lib/chapter-review";
 import { getResearchSummary } from "@/lib/services/research-summary";
 import { getProjectOps } from "@/lib/services/operations/project-ops";
 import { getExpectedHours } from "@/lib/services/operations/pipeline";
-import { firstName } from "@/lib/utils";
+import { firstName, formatNaira } from "@/lib/utils";
 import Link from "next/link";
+import { BalanceHoldCard } from "@/components/projects/BalanceHoldCard";
+import { balanceHoldView, canDeliverWithoutBalance } from "@/lib/balance-hold";
+import { remindersSent } from "@/lib/services/balance-hold";
+import { effectiveRole } from "@/lib/rbac";
 import { db } from "@/lib/db";
 import { ModeCard } from "@/components/projects/mode/ModeCard";
 import { DataPauseReviewCard } from "@/components/worker/DataPauseReviewCard";
@@ -147,6 +151,11 @@ export default async function ProjectDetailPage({
     : null;
 
   const candidate = toCandidate(project);
+  // The balance hold (src/lib/balance-hold.ts): APPROVED waits for the client's balance.
+  const holdView = balanceHoldView(
+    { ...project, onPaymentPlan: project.paymentPlan != null },
+    project.status === "APPROVED" ? await remindersSent(project.id) : 0,
+  );
   const transitions: TransitionOption[] = allowedTransitions(candidate).map((r) => ({
     to: r.to,
     label: r.action,
@@ -366,6 +375,19 @@ export default async function ProjectDetailPage({
       <ProjectActions
         project={{ code: project.projectId, candidate }}
       />
+
+      {holdView ? (
+        <BalanceHoldCard
+          code={project.projectId}
+          label={holdView.label}
+          since={holdView.since?.toISOString() ?? null}
+          remindersSent={holdView.remindersSent}
+          nextReminderDay={holdView.nextReminderDay}
+          owed={formatNaira(project.balanceAmount)}
+          paidUnverified={project.balanceStatus === "Paid"}
+          canDeliver={canDeliverWithoutBalance(effectiveRole(session?.user?.role))}
+        />
+      ) : null}
 
       <SupervisorCorrectionsPanel
         code={project.projectId}

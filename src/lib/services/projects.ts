@@ -24,6 +24,7 @@ import { computePrice, computeSplit } from "@/lib/pricing";
 import { degreeLevelForService } from "@/lib/degree-level";
 import { formatNaira } from "@/lib/utils";
 import { pausedDaysBetween, shiftedDeadlines } from "@/lib/pause-clock";
+import { BALANCE_HOLD_STATUS, NOT_ACTIVE_WORK_STATUSES, isBalanceHold } from "@/lib/balance-hold";
 import { HANDED_IN, expressColumns, expressDueFrom, expressOutcome, expressPriceFields } from "@/lib/express";
 import { expressWorkerSharePercent } from "@/lib/finance/cashflow-types";
 import { startExpressClock } from "@/lib/services/express";
@@ -92,7 +93,7 @@ export interface ProjectListFilters {
   view?: ProjectListView;
 }
 
-export type ProjectListView = "active" | "finished" | "all" | "topics";
+export type ProjectListView = "active" | "finished" | "balance" | "all" | "topics";
 
 /**
  * A topic package that has not become a project (still at its topic stage, or
@@ -107,7 +108,9 @@ const NOT_TOPIC_PACKAGE: Prisma.ProjectWhereInput = { OR: [{ topicStage: null },
 function viewWhere(view: ProjectListView): Prisma.ProjectWhereInput | null {
   if (view === "topics") return TOPIC_PACKAGE;
   if (view === "finished") return { AND: [{ status: { in: [...FINISHED_STATUSES] } }, NOT_TOPIC_PACKAGE] };
-  if (view === "active") return { AND: [{ status: { notIn: [...FINISHED_STATUSES] } }, NOT_TOPIC_PACKAGE] };
+  // The balance hold is not active work (src/lib/balance-hold.ts): its own tab.
+  if (view === "active") return { AND: [{ status: { notIn: [...FINISHED_STATUSES, ...NOT_ACTIVE_WORK_STATUSES] } }, NOT_TOPIC_PACKAGE] };
+  if (view === "balance") return { AND: [{ status: BALANCE_HOLD_STATUS }, NOT_TOPIC_PACKAGE] };
   return NOT_TOPIC_PACKAGE;
 }
 
@@ -127,7 +130,7 @@ const OPEN_STATUSES: ProjectStatus[] = [
   "SUBMITTED",
   "IN_QA_REVIEW",
   "REVISION_NEEDED",
-  "APPROVED",
+  // APPROVED is left out: the balance hold's clock is stopped, it is never overdue (src/lib/balance-hold.ts).
   "BALANCE_VERIFIED",
   "DELIVERED",
   "SUPERVISOR_CORRECTIONS",
@@ -245,7 +248,7 @@ export interface ProjectListResult {
   total: number;
   /** The view used, and how many projects each view holds under the same filters. */
   view: ProjectListView;
-  counts: Record<"active" | "finished" | "topics", number>;
+  counts: Record<"active" | "finished" | "balance" | "topics", number>;
   page: number;
   pageCount: number;
 }
@@ -261,7 +264,7 @@ export async function listProjects(
   const scoped = viewWhere(view);
   const where = scoped ? { AND: [base, scoped] } : base;
 
-  const [rows, total, active, finished, topics] = await db.$transaction([
+  const [rows, total, active, finished, balance, topics] = await db.$transaction([
     db.project.findMany({
       where,
       select: listSelect,
@@ -273,6 +276,7 @@ export async function listProjects(
     db.project.count({ where }),
     db.project.count({ where: { AND: [base, viewWhere("active")!] } }),
     db.project.count({ where: { AND: [base, viewWhere("finished")!] } }),
+    db.project.count({ where: { AND: [base, viewWhere("balance")!] } }),
     db.project.count({ where: { AND: [base, viewWhere("topics")!] } }),
   ]);
 
@@ -280,7 +284,7 @@ export async function listProjects(
     rows,
     total,
     view,
-    counts: { active, finished, topics },
+    counts: { active, finished, balance, topics },
     page,
     pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
   };
@@ -452,6 +456,7 @@ export async function transitionProject(
       revisionCount: true,
       isProBono: true,
       deadlinePausedAt: true,
+      deliveredOnTrustAt: true,
       internalDeadline: true,
       expectedDeliveryAt: true,
       expressDueAt: true,
@@ -497,6 +502,7 @@ export async function transitionProject(
     activeDataPause: project._count.pauses > 0,
     // D8: a report the quality gate sent to QA may be recalled for 30 minutes, until a reviewer starts.
     recallOpen: project.qaReview ? recallState({ status: project.status, ...project.qaReview }) === "OPEN" : false,
+    deliveredOnTrust: !!project.deliveredOnTrustAt,
   };
 
   const rule = allowedTransitions(candidate).find((r) => r.to === to);
@@ -551,10 +557,17 @@ export async function transitionProject(
   }
 
   // Deadline clock: pause on the way into AWAITING_CLIENT_INPUT, and on the
-  // way out add the paused span back onto the internal deadline.
+  // way out add the paused span back onto the internal deadline. The balance
+  // hold (APPROVED with the balance unpaid, src/lib/balance-hold.ts) stops it
+  // the same way: the work is done, the client is the one who is waiting.
+  const entersBalanceHold = to === "APPROVED" && !skipBalance;
   if (to === "AWAITING_CLIENT_INPUT") {
     data.deadlinePausedAt = now;
-  } else if (project.status === "AWAITING_CLIENT_INPUT" && project.deadlinePausedAt) {
+  } else if (entersBalanceHold) {
+    // A clock already stopped (an open data request) keeps the time it stopped at.
+    if (!project.deadlinePausedAt) data.deadlinePausedAt = now;
+    data.balanceHoldSince = now;
+  } else if ((project.status === "AWAITING_CLIENT_INPUT" || isBalanceHold(project.status)) && project.deadlinePausedAt) {
     data.deadlinePausedAt = null;
     Object.assign(data, shiftedDeadlines(project, pausedDaysBetween(project.deadlinePausedAt, now)));
   }
@@ -831,7 +844,7 @@ export async function resumeFromHold(
   // The hold is over, so the clock starts again and the days it stood still
   // move both dates on. It stays stopped when something else is still waiting:
   // an open data request, or a return to AWAITING_CLIENT_INPUT.
-  const stillWaiting = project._count.pauses > 0 || back === "AWAITING_CLIENT_INPUT";
+  const stillWaiting = project._count.pauses > 0 || back === "AWAITING_CLIENT_INPUT" || isBalanceHold(back);
   const release =
     project.deadlinePausedAt && !stillWaiting
       ? { deadlinePausedAt: null, ...shiftedDeadlines(project, pausedDaysBetween(project.deadlinePausedAt, new Date())) }
@@ -1111,8 +1124,12 @@ export async function verifyPayment(
   // The job is now confirmed — email its ambassador if they haven't been yet
   // (a public-intake referral, or an allocation saved without emailing).
   if (leg === "downpayment") await emailPendingCommission(project.id);
-  // Balance in and the complete document already released: that is delivery.
-  if (advance === "BALANCE_VERIFIED") await deliverIfFinalReleased(project.id);
+  // Balance in: the balance hold ends, the finished work is released and the project delivered
+  // (src/lib/balance-hold.ts; dynamic import, the service imports this file).
+  if (advance === "BALANCE_VERIFIED") {
+    const { afterBalanceCleared } = await import("@/lib/services/balance-hold");
+    await afterBalanceCleared(project.id, changedById);
+  }
   // Operations marked it paid and has been waiting on this.
   await notifyRole(["COO"], {
     title: "Payment confirmed",

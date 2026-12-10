@@ -576,6 +576,14 @@ model Project {
   /// system), false = the client, null = the default for the approved mode (Mode 3 builds: EduCraft).
   dataByEduCraft     Boolean?
   deadlinePausedDays Int       @default(0)
+  /// The balance hold (src/lib/balance-hold.ts, 10 Dec 2026): when the approved work began waiting for
+  /// the client's balance. Set on the way into APPROVED with the balance unpaid; never cleared, so it
+  /// also marks a delivered project that went through the hold (completed 30 days after delivery).
+  balanceHoldSince   DateTime?
+  /// The CEO or COO delivered it from the balance hold with the balance still owed. Opens the
+  /// client's download of the finished work; the balance stays owed and can still be paid.
+  deliveredOnTrustAt   DateTime?
+  deliveredOnTrustById String?
   /// The date the CLIENT is shown ("expected delivery"). Starts as the client's
   /// deadline (or the service estimate), moves with paused days, and admins can
   /// change it. Never show internalDeadline to clients.
