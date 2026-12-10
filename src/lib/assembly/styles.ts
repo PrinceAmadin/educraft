@@ -115,7 +115,14 @@ export const FYP_STYLE_DEFAULTS = {
   textWidth: TEXT_WIDTH,
 } as const;
 
-export function reportStyles(opts: { footnotes?: boolean; profile?: FormatProfile } = {}): IStylesOptions {
+/**
+ * "APPENDIX A: TITLE" (10 Dec 2026): Heading 1's look and outline level, under its own name so the
+ * List of Appendices can be a TOC field over it (LA2) while the Table of Contents still reads it as a
+ * first-level heading. Only a report with appendices carries the style.
+ */
+export const APPENDIX_HEADING_STYLE = { id: "AppendixHeading", name: "Appendix Heading" } as const;
+
+export function reportStyles(opts: { footnotes?: boolean; profile?: FormatProfile; appendices?: boolean } = {}): IStylesOptions {
   const p = opts.profile ?? FYP_STYLE_DEFAULTS;
   const run = runOf(p);
   const DOUBLE = p.spacing;
@@ -152,6 +159,9 @@ export function reportStyles(opts: { footnotes?: boolean; profile?: FormatProfil
       hyperlink: { run: { color: BLACK, underline: {} } },
     },
     paragraphStyles: [
+      ...(opts.appendices
+        ? [{ id: APPENDIX_HEADING_STYLE.id, name: APPENDIX_HEADING_STYLE.name, basedOn: "Heading1", next: "Normal", quickFormat: true, ...heading(1, p) }]
+        : []),
       // TOC entries: Word writes them from these styles when it updates the field. A right tab at the
       // margin with NO leader (TOC5: no dotted lines); level 2 and 3 indented.
       ...[1, 2, 3].map((level) => ({

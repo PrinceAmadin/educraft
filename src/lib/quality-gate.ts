@@ -18,6 +18,7 @@ import { failureLines } from "@/lib/quality/chapter-gate";
 import { callClaudeForJson } from "@/lib/anthropic";
 import { AssemblyError, loadAssemblyInput, reportFileName } from "@/lib/assembly/assemble";
 import { runPreliminaryPagesAgent } from "@/lib/services/preliminary-pages";
+import { appendicesForAssembly, isChapterBasedProject, runAppendixWriter } from "@/lib/services/report-appendices";
 import { knownCommonCitation } from "@/lib/quality/known-citations";
 import { lookupDepartment } from "@/lib/generation/department-map";
 import { approvedChapterInput } from "@/lib/generation/approved-inputs";
@@ -178,6 +179,15 @@ async function runLocked(
   if (input.includePrelims) {
     const pages = await runPreliminaryPagesAgent(project.id);
     if (pages) input = { ...input, preliminary: { acknowledgement: pages.acknowledgement, abstract: pages.abstract, abbreviations: pages.abbreviations, needsReview: pages.needsReview } };
+  }
+  // The appendix writer (10 Dec 2026, founder: automatic, with the preliminary pages): the appendices
+  // Claude may write are written before the report is scored, then every appendix (carried files
+  // included) is read again so the scored copy carries them. Free when nothing changed or the text was
+  // edited by hand; a failure leaves that appendix out and never blocks.
+  if (!(await isChapterBasedProject(project.id))) {
+    await runAppendixWriter(project.id);
+    const appendices = await appendicesForAssembly(project.id);
+    input = { ...input, appendices: appendices.list };
   }
   const [settings, brief, refRows, checkpoints, review, chapterChecks] = await Promise.all([
     getApprovedModeSettings(project.id).catch(() => null),

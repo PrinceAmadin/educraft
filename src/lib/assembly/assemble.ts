@@ -83,7 +83,8 @@ import {
   type Seg,
 } from "./text-rules";
 import { BLACK, FONT, PAGE, SINGLE, SIZE, STYLE, TEXT_WIDTH, reportStyles } from "./styles";
-import { ANNEXURE_TITLES, questionnaireAnnexureBlocks } from "@/lib/questionnaire/build-docx";
+import { questionnaireAnnexureBlocks } from "@/lib/questionnaire/build-docx";
+import { APPENDIX_STYLE, KIND_TITLES, LIST_OF_APPENDICES, appendixHeading, letterAppendices, pictureLabel, type AppendixBlock, type AppendixDoc, type LetteredAppendix } from "@/lib/appendices/rules";
 import type { QuestionnaireContent } from "@/lib/questionnaire/types";
 import type { SecondaryEvidence } from "@/lib/generation/secondary-evidence";
 import {
@@ -170,6 +171,13 @@ export interface AssemblyInput {
    * adds nothing, so every other report assembles byte for byte as before.
    */
   annexures?: QuestionnaireContent | null;
+  /**
+   * The appendix writer (10 Dec 2026): the files carried from verified data pauses and the appendices
+   * HQ wrote from the approved chapters (src/lib/appendices). With the questionnaire above they are
+   * lettered APPENDIX A, B… after the references and listed in a LIST OF APPENDICES. Absent or empty
+   * adds nothing, so every report without appendices assembles as before.
+   */
+  appendices?: AppendixDoc[] | null;
   /** Full reports get the preliminary pages; a chapter-based order is just its chapters. */
   includePrelims: boolean;
   /**
@@ -345,7 +353,7 @@ export async function loadAssemblyInput(
   const expected = opts.only ? all.filter((n) => opts.only!.includes(n)) : all;
 
   const given = opts.chapterText;
-  const [texts, references, settings, preliminaryRow, annexures, ownFront] = await Promise.all([
+  const [texts, references, settings, preliminaryRow, annexures, ownFront, appendices] = await Promise.all([
     given
       ? Promise.resolve({ chapters: [{ number: given.number, text: given.text }], media: given.media ?? new Map(), builtFrom: null, source: "working-copy" as const })
       : loadChapterTexts(project.id, expected, opts.source ?? "canonical"),
@@ -363,6 +371,8 @@ export async function loadAssemblyInput(
     given || opts.only ? Promise.resolve(null) : import("@/lib/services/questionnaire").then((m) => m.questionnaireForAnnexures(project.id)),
     // The whole report only: the founder's own preliminary pages replace the ones HQ writes.
     given || opts.only ? Promise.resolve(false) : import("@/lib/services/own-pages").then((m) => m.hasOwnPreliminaryPages(project.id)),
+    // The whole report only: the appendices (none when the founder uploaded his own supplementary pages).
+    given || opts.only || chapterBased ? Promise.resolve(null) : import("@/lib/services/report-appendices").then((m) => m.appendicesForAssembly(project.id)),
   ]);
   // Diagrams HQ drew itself ([IMAGE: diagram/<id>.png | …] lines in the AI text): chapter-figures.ts.
   const drawn = await import("@/lib/services/chapter-figures").then((m) => m.loadDiagramMedia(texts.chapters.map((c) => c.text)));
@@ -409,7 +419,8 @@ export async function loadAssemblyInput(
     builtFrom: texts.builtFrom,
     source: texts.source,
     references,
-    ...(annexures ? { annexures } : {}),
+    ...(annexures && appendices?.ownBack !== true ? { annexures } : {}),
+    ...(appendices?.list.length ? { appendices: appendices.list } : {}),
     includePrelims: !chapterBased && !ownFront,
     ...(ownFront ? { ownFront: true } : {}),
     preliminary: preliminaryRow
@@ -425,11 +436,115 @@ export async function loadAssemblyInput(
   };
 }
 
-/** Annexure 1 (informed consent) and Annexure 2 (the questionnaire), each from a new page, in the table of contents. */
-function annexurePages(content: QuestionnaireContent): (Paragraph | Table)[] {
-  const blocks = questionnaireAnnexureBlocks(content, { report: true });
-  const heading = (text: string) => new Paragraph({ heading: HeadingLevel.HEADING_1, pageBreakBefore: true, children: [plain(text, { bold: true })] });
-  return [heading(ANNEXURE_TITLES.consent), ...blocks.consent, heading(ANNEXURE_TITLES.questionnaire), ...blocks.questionnaire];
+/**
+ * Every appendix the report carries, lettered in reading order: the approved Mode 2 questionnaire (its
+ * consent page and the instrument, founder 10 Dec 2026: lettered like the rest), the files carried from
+ * the data pauses and the appendices HQ wrote. Empty when there are none.
+ */
+export function reportAppendices(input: Pick<AssemblyInput, "annexures" | "appendices">): LetteredAppendix[] {
+  const instrument: AppendixDoc[] = input.annexures
+    ? [
+        { key: "QUESTIONNAIRE_CONSENT", kind: "QUESTIONNAIRE_CONSENT", title: KIND_TITLES.QUESTIONNAIRE_CONSENT, blocks: [], instrument: "consent" },
+        { key: "QUESTIONNAIRE", kind: "QUESTIONNAIRE", title: KIND_TITLES.QUESTIONNAIRE, blocks: [], instrument: "questionnaire" },
+      ]
+    : [];
+  return letterAppendices([...instrument, ...(input.appendices ?? [])]);
+}
+
+/**
+ * The appendices after the references, each from a new page under "APPENDIX A: TITLE" in the Appendix
+ * Heading style (based on Heading 1, so the Table of Contents reads it, and the List of Appendices is
+ * a TOC field over it). Their tables and code are laid out single spaced; the quality check's body-text
+ * and table rules do not judge them (formatting-checks.ts reads everything under an APPENDIX heading as
+ * appendix content).
+ */
+function appendixPages(list: LetteredAppendix[], annexures: QuestionnaireContent | null | undefined, ctx: Ctx): (Paragraph | Table)[] {
+  const out: (Paragraph | Table)[] = [];
+  const instrument = annexures ? questionnaireAnnexureBlocks(annexures, { report: true }) : null;
+  for (const a of list) {
+    out.push(new Paragraph({ style: APPENDIX_STYLE.id, pageBreakBefore: true, children: [plain(appendixHeading(a.letter, a.title), { bold: true })] }));
+    if (a.instrument) {
+      if (instrument) out.push(...(a.instrument === "consent" ? instrument.consent : instrument.questionnaire));
+      continue;
+    }
+    let tables = 0;
+    let pictures = 0;
+    for (const b of a.blocks) out.push(...appendixBlock(b, a.letter, () => ++tables, () => ++pictures, ctx));
+  }
+  return out;
+}
+
+const CODE_BOX = { style: BorderStyle.SINGLE, size: 4, color: BLACK } as const;
+
+function appendixBlock(b: AppendixBlock, letter: string, nextTable: () => number, nextPicture: () => number, ctx: Ctx): (Paragraph | Table)[] {
+  switch (b.t) {
+    case "p":
+      return [new Paragraph({ children: [plain(b.text)] })];
+    case "sub":
+      return [new Paragraph({ alignment: AlignmentType.LEFT, keepNext: true, children: [plain(b.text, { bold: true })] })];
+    case "item":
+      return [new Paragraph({ alignment: AlignmentType.LEFT, indent: { left: 360, hanging: 360 }, children: [plain(`${b.marker} ${b.text}`)] })];
+    case "table": {
+      const n = nextTable();
+      const width = Math.max(1, b.header.length, ...b.rows.map((r) => r.length));
+      const colWidths = columnWidths([b.header, ...b.rows], width, ctx.format.textWidth);
+      const pad = (r: string[]) => [...r, ...Array(Math.max(0, width - r.length)).fill("")];
+      const cell = (text: string, col: number, header: boolean) =>
+        new TableCell({
+          width: { size: colWidths[col], type: WidthType.DXA },
+          margins: { left: 80, right: 80, top: 0, bottom: 0 },
+          borders: header ? { top: RULE, bottom: RULE, left: NONE_BORDER, right: NONE_BORDER } : { left: NONE_BORDER, right: NONE_BORDER },
+          children: [new Paragraph({ style: STYLE.tableText.id, alignment: col > 0 && (header || isNumeric(text)) ? AlignmentType.CENTER : AlignmentType.LEFT, children: [plain(text, header ? { bold: true } : {})] })],
+        });
+      const table = new Table({
+        width: { size: colWidths.reduce((x, w) => x + w, 0), type: WidthType.DXA },
+        columnWidths: colWidths,
+        alignment: AlignmentType.CENTER,
+        borders: { top: RULE, bottom: RULE, left: NONE_BORDER, right: NONE_BORDER, insideHorizontal: NONE_BORDER, insideVertical: NONE_BORDER },
+        rows: [
+          new TableRow({ tableHeader: true, cantSplit: true, children: pad(b.header).map((t, c) => cell(t, c, true)) }),
+          ...b.rows.map((r) => new TableRow({ cantSplit: true, children: pad(r).map((t, c) => cell(t, c, false)) })),
+        ],
+      });
+      const caption = `Table ${letter}.${n}${b.caption ? `: ${b.caption}` : ""}`;
+      return [new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, children: [plain(caption, { bold: true })] }), table];
+    }
+    case "code": {
+      // One row per line inside a ruled box: single spaced, Times New Roman at the body size (F1/F3 hold
+      // the whole document to one font and size), free to run across pages between lines.
+      const out: (Paragraph | Table)[] = [];
+      if (b.fileName) out.push(new Paragraph({ alignment: AlignmentType.LEFT, keepNext: true, children: [plain(b.fileName, { bold: true })] }));
+      const lines = b.lines.length ? b.lines : [""];
+      out.push(
+        new Table({
+          width: { size: ctx.format.textWidth, type: WidthType.DXA },
+          columnWidths: [ctx.format.textWidth],
+          borders: { top: CODE_BOX, bottom: CODE_BOX, left: CODE_BOX, right: CODE_BOX, insideHorizontal: NONE_BORDER, insideVertical: NONE_BORDER },
+          rows: lines.map(
+            (line) =>
+              new TableRow({
+                children: [
+                  new TableCell({
+                    width: { size: ctx.format.textWidth, type: WidthType.DXA },
+                    margins: { left: 120, right: 120, top: 0, bottom: 0 },
+                    children: [new Paragraph({ style: STYLE.tableText.id, alignment: AlignmentType.LEFT, children: [plain(line)] })],
+                  }),
+                ],
+              }),
+          ),
+        }),
+        new Paragraph({ children: [] }),
+      );
+      return out;
+    }
+    case "image": {
+      const n = nextPicture();
+      return [
+        new Paragraph({ alignment: AlignmentType.CENTER, keepNext: true, children: [new ImageRun({ type: b.type, data: b.data, transformation: { width: b.width, height: b.height } })] }),
+        new Paragraph({ alignment: AlignmentType.CENTER, children: [plain(`${pictureLabel(ctx.mode)} ${letter}.${n}: ${b.caption}`, { bold: true })] }),
+      ];
+    }
+  }
 }
 
 // ─── Small builders ──────────────────────────────────────────────────────────
@@ -1126,7 +1241,7 @@ function contentsPage(pageBreakBefore = true): (Paragraph | TableOfContents)[] {
   ];
 }
 
-function preliminaryChildren(input: AssemblyInput, ctx: Ctx, counts: { tables: number; figures: number }): (Paragraph | Table | TableOfContents)[] {
+function preliminaryChildren(input: AssemblyInput, ctx: Ctx, counts: { tables: number; figures: number; appendices: number }): (Paragraph | Table | TableOfContents)[] {
   const degree = getDegreeFromDepartment(input.department, { faculty: input.faculty, institution: input.university, level: input.degreeLevel });
   const matric = orPlaceholder(matricAsPrinted(input.student.matric), PRELIM_TEXT.matricPlaceholder, ctx);
   const supervisor = orPlaceholder(input.supervisor, PRELIM_TEXT.supervisorPlaceholder, ctx);
@@ -1191,6 +1306,8 @@ function preliminaryChildren(input: AssemblyInput, ctx: Ctx, counts: { tables: n
   const abstractPages = [pageTitle(PAGE_TITLES.abstract), ...abstractParagraphs];
   const listOfTables = counts.tables > 0 ? [pageTitle(PAGE_TITLES.tables), new TableOfContents(PAGE_TITLES.tables, { hyperlink: true, hideTabAndPageNumbersInWebView: true, stylesWithLevels: [new StyleLevel(STYLE.tableCaption.name, 1)] })] : [];
   const listOfFigures = counts.figures > 0 ? [pageTitle(PAGE_TITLES.figures), new TableOfContents(PAGE_TITLES.figures, { hyperlink: true, hideTabAndPageNumbersInWebView: true, stylesWithLevels: [new StyleLevel(STYLE.figureCaption.name, 1)] })] : [];
+  // LA1-LA3: a report with appendices lists them, built from the Appendix Heading style, no leaders.
+  const listOfAppendices = counts.appendices > 0 ? [pageTitle(LIST_OF_APPENDICES), new TableOfContents(LIST_OF_APPENDICES, { hyperlink: true, hideTabAndPageNumbersInWebView: true, stylesWithLevels: [new StyleLevel(APPENDIX_STYLE.name, 1)] })] : [];
   const abbreviations: (Paragraph | Table)[] = [pageTitle(PAGE_TITLES.abbreviations)];
   if (stored && stored.abbreviations.length > 0) {
     abbreviations.push(abbreviationsTable(stored.abbreviations));
@@ -1206,11 +1323,11 @@ function preliminaryChildren(input: AssemblyInput, ctx: Ctx, counts: { tables: n
     // NALT's order: the table of contents, then the lists, and the ABSTRACT is the last
     // preliminary page before Chapter One. A law report carries a list of cases and a list of
     // statutes, treaties and international instruments, read back out of the footnotes it cites.
-    out.push(...contents, ...naltSourceLists(ctx), ...listOfTables, ...listOfFigures, ...abbreviations, ...abstractPages);
+    out.push(...contents, ...naltSourceLists(ctx), ...listOfTables, ...listOfFigures, ...listOfAppendices, ...abbreviations, ...abstractPages);
     return out;
   }
   // The founder's template: the abstract after the acknowledgement and the Table of Contents last.
-  out.push(...abstractPages, ...listOfTables, ...listOfFigures, ...abbreviations, ...contents);
+  out.push(...abstractPages, ...listOfTables, ...listOfFigures, ...listOfAppendices, ...abbreviations, ...contents);
   return out;
 }
 
@@ -1345,13 +1462,14 @@ export function buildReportDocument(input: AssemblyInput, opts: { front?: FrontP
     if (naming) report.notes.push(`${naming} note(s) name a work that is not on the verified reference list.`);
   }
   const bodyChapters = footnotes ? footnotes.chapters : endnotes ? endnotes.chapters : input.chapters;
+  const appendices = reportAppendices(input);
   const body = [
     ...bodyChapters.flatMap((c, i) => chapterContent(c, i === 0, ctx)),
     ...(endnotes?.notes.length ? endnotesPages(endnotes.notes, ctx) : []),
     ...referencesPages(input, ctx, citedInNotes),
-    ...(input.annexures ? annexurePages(input.annexures) : []),
+    ...appendixPages(appendices, input.annexures, ctx),
   ];
-  const counts = { tables: report.chapters.reduce((n, c) => n + c.tables, 0), figures: report.chapters.reduce((n, c) => n + c.figures, 0) };
+  const counts = { tables: report.chapters.reduce((n, c) => n + c.tables, 0), figures: report.chapters.reduce((n, c) => n + c.figures, 0), appendices: appendices.length };
 
   const page = (format: (typeof NumberFormat)[keyof typeof NumberFormat], start?: number) => ({
     size: ctx.format.page.size,
@@ -1408,7 +1526,7 @@ export function buildReportDocument(input: AssemblyInput, opts: { front?: FrontP
     title: input.title,
     description: `${input.projectCode} report`,
     features: { updateFields: true },
-    styles: reportStyles({ footnotes: Boolean(footnotes), profile: ctx.format }),
+    styles: reportStyles({ footnotes: Boolean(footnotes), profile: ctx.format, appendices: appendices.length > 0 }),
     ...(footnotes ? { footnotes: footnoteParts(footnotes, ctx) } : {}),
     sections,
   });

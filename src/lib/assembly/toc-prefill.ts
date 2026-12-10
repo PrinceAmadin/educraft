@@ -85,15 +85,15 @@ export interface TocEntry {
   level: number;
   text: string;
   page: string;
-  /** Which TOC field it belongs to: the headings, the table captions or the figure captions. */
-  source: "heading" | "table" | "figure";
+  /** Which TOC field it belongs to: the headings, the table captions, the figure captions or the appendix headings. */
+  source: "heading" | "table" | "figure" | "appendix";
 }
 
 /**
  * Every heading and caption with an estimated page label. `styleLine` gives a style's own
  * line spacing (240 = single, 480 = double); a paragraph's direct spacing wins.
  */
-export function estimateEntries(documentXml: string, styleLine: (styleId: string | null) => number, headingStyles: Record<string, number>, captions: { table: string; figure: string }): TocEntry[] {
+export function estimateEntries(documentXml: string, styleLine: (styleId: string | null) => number, headingStyles: Record<string, number>, captions: { table: string; figure: string; appendix?: string }): TocEntry[] {
   const bodyStart = documentXml.indexOf("<w:body>");
   const body = bodyStart === -1 ? documentXml : documentXml.slice(bodyStart);
   const list = blocks(body);
@@ -137,6 +137,8 @@ export function estimateEntries(documentXml: string, styleLine: (styleId: string
     const text = textOf(b.xml);
     const level = style ? headingStyles[style] : undefined;
     if (level && text) out.push({ level, text, page: label(), source: "heading" });
+    // An appendix heading is in the Table of Contents (a first-level heading) AND in the List of Appendices.
+    if (captions.appendix && style === captions.appendix && text) out.push({ level: 1, text, page: label(), source: "appendix" });
     else if (style === captions.table && text) out.push({ level: 1, text, page: label(), source: "table" });
     else if (style === captions.figure && text) out.push({ level: 1, text, page: label(), source: "figure" });
     const spacing = (lineOf(b.xml) ?? styleLine(style)) / 240;
@@ -167,18 +169,18 @@ function entryXml(e: TocEntry, styleId: string): string {
  * document.xml with every EMPTY TOC field given a cached result. A field that already holds
  * entries (Word updated it) is left alone, so the step is safe to run twice.
  */
-export function prefillTocFields(documentXml: string, opts: { styleLine: (styleId: string | null) => number; headingStyles: Record<string, number>; captions: { table: string; figure: string } }): string {
+export function prefillTocFields(documentXml: string, opts: { styleLine: (styleId: string | null) => number; headingStyles: Record<string, number>; captions: { table: string; figure: string; appendix?: string } }): string {
   if (!/<w:instrText[^>]*>\s*TOC\b/.test(documentXml)) return documentXml;
   const entries = estimateEntries(documentXml, opts.styleLine, opts.headingStyles, opts.captions);
   // An empty field as the docx library writes it: begin/instr/separate in one paragraph, end in the next.
   const field = /(<w:p>(?:(?!<\/w:p>)[\s\S])*?<w:instrText[^>]*>([^<]*)<\/w:instrText><w:fldChar w:fldCharType="separate"\/><\/w:r><\/w:p>)(<w:p><w:r><w:fldChar w:fldCharType="end"\/><\/w:r><\/w:p>)/g;
   return documentXml.replace(field, (whole, open: string, instr: string, close: string) => {
     const i = unesc(instr);
-    const wanted = /\\t\s+"[^"]*Table/i.test(i) ? "table" : /\\t\s+"[^"]*Figure/i.test(i) ? "figure" : /\\o\b/.test(i) ? "heading" : null;
+    const wanted = /\\t\s+"[^"]*Table/i.test(i) ? "table" : /\\t\s+"[^"]*Figure/i.test(i) ? "figure" : /\\t\s+"[^"]*Appendix/i.test(i) ? "appendix" : /\\o\b/.test(i) ? "heading" : null;
     if (!wanted) return whole;
     const mine = entries.filter((e) => e.source === wanted && (wanted !== "heading" || e.level <= 3));
     if (!mine.length) return whole;
-    const style = (e: TocEntry) => (wanted === "heading" ? `TOC${e.level}` : "TableofFigures");
+    const style = (e: TocEntry) => (wanted === "heading" || wanted === "appendix" ? `TOC${e.level}` : "TableofFigures");
     return open + mine.map((e) => entryXml(e, style(e))).join("") + close;
   });
 }

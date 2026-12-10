@@ -78,7 +78,9 @@ async function checkAnnexures(cleanScore: number) {
   const doc = run.prepared.parts.document;
   eq("annexures: no check fails", failed(res.checks), []);
   check("annexures: the same score as without them", res.score.qualityScore === cleanScore, String(res.score.qualityScore));
-  check("annexures: both titles are Heading 1, after the references", /ANNEXURE 1: INFORMED CONSENT/.test(doc) && doc.lastIndexOf("ANNEXURE 1: INFORMED") > doc.lastIndexOf(">REFERENCES<"));
+  // The appendix writer (10 Dec 2026, founder): the questionnaire is lettered like every other appendix and listed.
+  check("annexures: lettered Appendix A and B in the Appendix Heading style, after the references", /<w:pStyle w:val="AppendixHeading"\/>(?:(?!<\/w:p>)[\s\S])*APPENDIX A: INFORMED CONSENT/.test(doc) && doc.includes("APPENDIX B: QUESTIONNAIRE") && doc.lastIndexOf("APPENDIX A: INFORMED") > doc.lastIndexOf(">REFERENCES<"));
+  for (const id of ["LA1", "LA2", "LA3"]) check(`annexures: ${id} passes (the List of Appendices lists them)`, statusOf(res.checks, id) === "PASS", JSON.stringify(byId(res.checks, id)));
   check("annexures: the questionnaire's tables are in the report", (doc.match(/<w:cantSplit\/>/g) ?? []).length >= 22);
 }
 

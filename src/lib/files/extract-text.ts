@@ -7,7 +7,7 @@
 
 import ExcelJS from "exceljs";
 import mammoth from "mammoth";
-import { extensionOf } from "@/lib/files/policy";
+import { CODE_FILE_EXTENSIONS, extensionOf } from "@/lib/files/policy";
 
 /** Per file; the whole pause is capped again where the prompt is built. */
 export const MAX_EXTRACTED_CHARS = 40_000;
@@ -31,7 +31,8 @@ export function dataFileKind(fileName: string): DataFileKind | null {
     case "jpeg":
       return "image";
     default:
-      return null;
+      // Program code (10 Dec 2026): read as text, by the chapters and by the appendix writer.
+      return (CODE_FILE_EXTENSIONS as readonly string[]).includes(extensionOf(fileName)) ? "text" : null;
   }
 }
 
@@ -78,7 +79,7 @@ export async function extractDataText(fileName: string, bytes: Uint8Array): Prom
   let text: string;
   if (ext === "docx") text = (await mammoth.extractRawText({ buffer: Buffer.from(bytes) })).value;
   else if (ext === "xlsx") text = await xlsxText(bytes);
-  else if (ext === "csv") text = new TextDecoder().decode(bytes).replace(/^﻿/, "");
+  else if (ext === "csv" || (CODE_FILE_EXTENSIONS as readonly string[]).includes(ext)) text = new TextDecoder().decode(bytes).replace(/^﻿/, "");
   else return null;
   return capText(text);
 }

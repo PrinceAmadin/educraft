@@ -57,6 +57,8 @@ import { GenerationDashboard } from "@/components/generation/GenerationDashboard
 import { QualityGatePanel } from "@/components/generation/QualityGatePanel";
 import { PreliminaryPagesCard } from "@/components/generation/PreliminaryPagesCard";
 import { getPreliminaryPagesView } from "@/lib/services/preliminary-pages";
+import { AppendicesCard } from "@/components/generation/AppendicesCard";
+import { getAppendicesView } from "@/lib/services/report-appendices";
 import { ResearchRerunControl } from "@/components/projects/ResearchRerunControl";
 import { generationDashboardFor } from "@/lib/services/generation-dashboard";
 import { getModeCard, isReportTemplate } from "@/lib/services/research-mode";
@@ -122,6 +124,8 @@ export default async function ProjectDetailPage({
   const questionnaire = reportProject ? await getQuestionnaireCard(project.id).catch(() => null) : null;
   // Correction Arm: the supervisor's corrections the client sent from their dashboard.
   const corrections = await listSentCorrections(project.id).catch(() => []);
+  // The appendix writer (10 Dec 2026): every appendix after the references, carried or written.
+  const appendices = reportProject ? await getAppendicesView(project.id).catch(() => null) : null;
   const adminBase = `/api/admin/projects/${encodeURIComponent(project.projectId)}`;
   // The HOG's leg under the cashflow version this project was created under.
   const structure = await cashflowForProjectId(db, project.id);
@@ -192,6 +196,13 @@ export default async function ProjectDetailPage({
                     initial={prelims}
                     endpoint={`${adminBase}/generation/preliminary-pages`}
                     editIntakeHref={`/admin/projects/${encodeURIComponent(project.projectId)}/edit-intake`}
+                  />
+                ) : null}
+                {appendices?.applies && generation && (modeCard.status === "APPROVED" || modeCard.generationStarted) ? (
+                  <AppendicesCard
+                    key={`${appendices.written?.at ?? "none"}-${generation.run?.gateRanAt ?? "not-run"}`}
+                    initial={appendices}
+                    endpoint={`${adminBase}/generation/appendices`}
                   />
                 ) : null}
                 {supplier?.applies ? (

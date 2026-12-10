@@ -111,8 +111,8 @@ export async function finalizeDocx(buffer: Buffer | Uint8Array, p: FormatProfile
     const doc = await docFile.async("string");
     const filled = prefillTocFields(doc, {
       styleLine: styleLineReader(fixed, p.spacing.line),
-      headingStyles: { Heading1: 1, Heading2: 2, Heading3: 3 },
-      captions: { table: "TableCaption", figure: "FigureCaption" },
+      headingStyles: { Heading1: 1, Heading2: 2, Heading3: 3, AppendixHeading: 1 },
+      captions: { table: "TableCaption", figure: "FigureCaption", appendix: "AppendixHeading" },
     });
     if (filled !== doc) {
       zip.file("word/document.xml", filled);

@@ -216,7 +216,13 @@ export function readDoc(parts: DocxParts): Doc {
     }
     const text = textOf(xml);
     const style = styleOf(xml);
-    if (style === "Heading1") {
+    if (style === "AppendixHeading") {
+      // The appendix writer's "APPENDIX A: TITLE" (10 Dec 2026): Heading 1's look under its own style.
+      if (at > bodyStart) {
+        chapter = null;
+        appendix = true;
+      }
+    } else if (style === "Heading1") {
       const word =
         /^CHAPTER\s+(ONE|TWO|THREE|FOUR|FIVE|SIX|SEVEN|EIGHT|NINE|TEN)\b/.exec(
           text,
@@ -232,7 +238,7 @@ export function readDoc(parts: DocxParts): Doc {
       style,
       chapter: at > bodyStart ? chapter : null,
       body: at > bodyStart,
-      ...(appendix && style !== "Heading1" ? { appendix: true } : {}),
+      ...(appendix && style !== "Heading1" && style !== "AppendixHeading" ? { appendix: true } : {}),
     };
     if (pendingTable) {
       pendingTable.after = para;
@@ -2040,13 +2046,50 @@ export function runFormattingChecks(
   };
   listRules("LF", "Figure Caption", figures.length, "figures");
   listRules("LT", "Table Caption", dataTables.length, "tables");
-  for (const id of ["LA1", "LA2", "LA3"])
-    push(
-      id,
-      [],
-      { pass: "", na: "The assembled report has no appendices." },
-      { na: true },
+  // LA1-LA3 (10 Dec 2026, the appendix writer): every appendix heading after the references, listed.
+  {
+    const heads = doc.outside.filter(
+      (p) =>
+        p.body &&
+        (p.style === "AppendixHeading" ||
+          (p.style === "Heading1" && /^(?:APPENDIX|ANNEXURE)\b/.test(p.text.trim()))),
     );
+    const na = !withPrelims || heads.length === 0;
+    const naText =
+      heads.length === 0
+        ? "The report has no appendices."
+        : "A chapter-based order has no List of Appendices.";
+    const field = listField("Appendix Heading");
+    const titled = doc.outside.some(
+      (p) => !p.body && p.style === "Heading1" && p.text.trim() === "LIST OF APPENDICES",
+    );
+    push(
+      "LA1",
+      field && titled ? [] : [fail("LA1", "The report has appendices but no List of Appendices.")],
+      { pass: "The List of Appendices is present.", na: naText },
+      { na },
+    );
+    const outside = heads.filter((p) => p.style !== "AppendixHeading");
+    push(
+      "LA2",
+      [
+        ...(field && /\\h/.test(field)
+          ? []
+          : [fail("LA2", "The List of Appendices is not built from the Appendix Heading style.")]),
+        ...outside.map((p) =>
+          fail("LA2", "An appendix title is not in the Appendix Heading style, so the list leaves it out.", locate(p)),
+        ),
+      ],
+      { pass: "The list is built from every appendix heading, so its entries match the titles.", na: naText },
+      { na },
+    );
+    push(
+      "LA3",
+      leaders("TOC1") ? [fail("LA3", "The list's entry style draws a tab leader.")] : [],
+      { pass: "No dotted leaders in the List of Appendices.", na: naText },
+      { na },
+    );
+  }
 
   // ── R1–R6 references ─────────────────────────────────────────────────────
   const refHeading = doc.outside.find(
