@@ -42,6 +42,8 @@ import { EntReportCard } from "@/components/ent/EntReportCard";
 import { isEntService } from "@/lib/ent/ent-rules";
 import { PresentationCard } from "@/components/presentation/PresentationCard";
 import { hasDeckTab } from "@/lib/presentation/deck-plan";
+import { CorrectionsReceived } from "@/components/corrections/CorrectionsReceived";
+import { listSentCorrections } from "@/lib/services/corrections/intake";
 
 export const dynamic = "force-dynamic";
 
@@ -90,7 +92,7 @@ export default async function WorkerAssignmentPage({
   // D4: the report waits here for the client's data; the worker checks it (and may add their own).
   // D5: Mode 5 projects get their dataset fetched from the World Bank and the CBN once Chapter 3 is written.
   // D6: the report's live dashboard (null for anything that is not a written report).
-  const [pause, secondary, dashboard, approvedAim, questionnaire] = await Promise.all([
+  const [pause, secondary, dashboard, approvedAim, questionnaire, corrections] = await Promise.all([
     getWorkerPauseView(worker.id, project.projectId),
     secondaryDataStatus(project.id, project.projectId),
     // A specialist sees where the report's run stands, without the founder's and the COO's buttons (D9).
@@ -99,6 +101,8 @@ export default async function WorkerAssignmentPage({
     approvedAimAndObjectives(project.id).catch(() => null),
     // Mode 2: the questionnaire the specialist writes for the study.
     getQuestionnaireCard(project.id).catch(() => null),
+    // Correction Arm: the supervisor's corrections the client sent from their dashboard.
+    listSentCorrections(project.id).catch(() => []),
   ]);
   // D7b: the preliminary pages the report carries, read-only for the specialist (no staff names, no QA-copy note).
   const prelimView = dashboard ? await getPreliminaryPagesView(project.id).catch(() => null) : null;
@@ -352,6 +356,15 @@ export default async function WorkerAssignmentPage({
                       {secondaryCard}
                     </div>
                   ),
+                },
+              ]
+            : []),
+          ...(corrections.length
+            ? [
+                {
+                  id: "corrections",
+                  label: `Corrections (${corrections.length})`,
+                  content: <CorrectionsReceived submissions={corrections} filesBase={`${routeBase}/files`} />,
                 },
               ]
             : []),

@@ -760,6 +760,7 @@ model Project {
   // Phase 4 (Operations Platform)
   notes                 ProjectNote[]
   correctionRounds      SupervisorCorrection[]
+  correctionSubmissions CorrectionSubmission[]
   researchRequests      ResearchRequest[]
   workerFlags           WorkerFlag[]
   // Phase D (report production)
@@ -911,6 +912,8 @@ model ProjectFile {
   pauseSlot          String?
   /// D3c: text read from a Word, CSV or Excel data file for the chapter prompts (PDFs and images go to Claude as they are).
   extractedText      String?             @db.Text
+  /// Correction Arm: the client's voice note or marked-up file this is.
+  correctionInput    CorrectionInput?
   createdAt          DateTime            @default(now())
 
   @@index([projectId, category])
@@ -3162,24 +3165,76 @@ model ProjectNote {
 /// are included in the service; a fourth is out of scope and needs a new
 /// order (only the founder can open one, in the database).
 model SupervisorCorrection {
-  id             String    @id @default(cuid())
+  id             String                 @id @default(cuid())
   projectId      String
-  project        Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  project        Project                @relation(fields: [projectId], references: [id], onDelete: Cascade)
   roundNumber    Int
   clientNote     String?
-  receivedAt     DateTime  @default(now())
+  receivedAt     DateTime               @default(now())
   deadline       DateTime?
   completedAt    DateTime?
   /// IN_PROGRESS, COMPLETED, ESCALATED
-  status         String    @default("IN_PROGRESS")
+  status         String                 @default("IN_PROGRESS")
   escalationNote String?
   createdById    String?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+  /// Correction Arm: what the client sent for this round from their dashboard.
+  submissions    CorrectionSubmission[]
 
   @@unique([projectId, roundNumber])
   @@index([projectId])
   @@index([status])
+}
+
+/// Correction Arm (10 Dec 2026): one batch of supervisor corrections a client
+/// sends from their dashboard (voice notes, the supervisor's marked-up Word
+/// file, photos or a scan of printed pages, typed notes). The client fills a
+/// DRAFT and presses Send; nothing is read before that. Later phases add the
+/// reading and fixing states after SENT. Rules: src/lib/corrections/rules.ts.
+model CorrectionSubmission {
+  id          String                @id @default(cuid())
+  projectId   String
+  project     Project               @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// DRAFT, SENT
+  status      String                @default("DRAFT")
+  /// After delivery: the supervisor-corrections round it opened or joined. Null for corrections during writing.
+  roundId     String?
+  round       SupervisorCorrection? @relation(fields: [roundId], references: [id], onDelete: SetNull)
+  createdById String
+  sentAt      DateTime?
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+  inputs      CorrectionInput[]
+
+  @@index([projectId, status])
+  @@index([roundId])
+}
+
+/// One thing inside a correction submission: a voice note (recorded on the
+/// page or a forwarded WhatsApp note), a Word file, a photo, a PDF, or a typed note.
+model CorrectionInput {
+  id           String               @id @default(cuid())
+  submissionId String
+  submission   CorrectionSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  /// VOICE, DOCUMENT, IMAGE, PDF, TEXT
+  kind         String
+  fileId       String?              @unique
+  file         ProjectFile?         @relation(fields: [fileId], references: [id], onDelete: SetNull)
+  /// A typed note (kind TEXT).
+  text         String?              @db.Text
+  /// The chapter the client says it is about; null = the whole work, or not sure.
+  chapterHint  Int?
+  /// Voice notes: length in seconds as the browser measured it (a guide only).
+  durationSec  Int?
+  /// Recorded on the page (true) or uploaded from the phone (false).
+  recorded     Boolean              @default(false)
+  /// Phase 2: the transcript (voice) and what was read from the file (comments, tracked changes, handwriting).
+  transcript   Json?
+  extracted    Json?
+  createdAt    DateTime             @default(now())
+
+  @@index([submissionId])
 }
 
 /// The human QA review of a submitted project: who reviews it, the automated

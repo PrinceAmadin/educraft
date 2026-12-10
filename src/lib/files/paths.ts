@@ -30,10 +30,10 @@ export function buildPrivatePath(input: {
   return `projects/${input.projectDbId}/${input.purpose}/${input.targetId}/${input.random}.${input.ext}`;
 }
 
-/** A path an UPLOAD may use (chapters and message attachments only). */
+/** A path an UPLOAD may use (chapters, message attachments, data files, supervisor corrections). */
 export function parsePrivatePath(pathname: string): PrivatePath | null {
   const parsed = parseStoredPath(pathname);
-  if (!parsed || (parsed.purpose !== "deliverable" && parsed.purpose !== "message" && parsed.purpose !== "data")) return null;
+  if (!parsed || (parsed.purpose !== "deliverable" && parsed.purpose !== "message" && parsed.purpose !== "data" && parsed.purpose !== "correction")) return null;
   return { ...parsed, purpose: parsed.purpose };
 }
 
@@ -58,6 +58,7 @@ export function parseStoredPath(pathname: string): StoredPath | null {
     purpose !== "deliverable" &&
     purpose !== "message" &&
     purpose !== "data" &&
+    purpose !== "correction" &&
     purpose !== "source" &&
     purpose !== "receipt" &&
     purpose !== "research"

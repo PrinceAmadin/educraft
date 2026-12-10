@@ -12,6 +12,8 @@ import { ClientPayButton } from "@/components/client/ClientPayButton";
 import { MessageThread } from "@/components/messages/MessageThread";
 import { ClientDocumentsTab } from "@/components/client/ClientDocumentsTab";
 import { ClientSupervisorTab } from "@/components/client/ClientSupervisorTab";
+import { ClientCorrectionsCard } from "@/components/corrections/ClientCorrectionsCard";
+import { getClientCorrections } from "@/lib/services/corrections/intake";
 import { ClientDataPauseBanner } from "@/components/client/ClientDataPauseBanner";
 import { getClientPauseView } from "@/lib/services/client-data-pause";
 import { ClientTopicCard } from "@/components/client/ClientTopicCard";
@@ -76,21 +78,32 @@ export async function ClientProjectScreen({
 }
 
 async function SupervisorTab({ view, preview }: { view: ClientProjectView; preview: boolean }) {
-  const job = await db.researchJob.findUnique({
-    where: { projectId: view.id },
-    select: { status: true, shareToken: true, supervisorViews: true, supervisorFirstViewedAt: true },
-  });
+  const [job, corrections] = await Promise.all([
+    db.researchJob.findUnique({
+      where: { projectId: view.id },
+      select: { status: true, shareToken: true, supervisorViews: true, supervisorFirstViewedAt: true },
+    }),
+    // Correction Arm: the supervisor's corrections the client sends us (hidden until there is work to correct).
+    getClientCorrections(view.id).catch((e) => {
+      console.error("[client supervisor tab] corrections", e);
+      return null;
+    }),
+  ]);
   const supervisorUrl =
     job?.status === "PASSED" && job.shareToken ? `${siteUrl()}/research/${job.shareToken}` : null;
+  const showCorrections = corrections && (corrections.window.open || corrections.sent.length > 0 || corrections.draft);
   return (
-    <ClientSupervisorTab
+    <div className="space-y-12">
+      {showCorrections ? <ClientCorrectionsCard projectCode={view.code} initial={corrections} preview={preview} /> : null}
+      <ClientSupervisorTab
       projectCode={view.code}
       projectTitle={view.title}
       supervisorUrl={supervisorUrl}
       supervisorViews={job?.supervisorViews ?? 0}
       supervisorFirstViewedAt={job?.supervisorFirstViewedAt ? job.supervisorFirstViewedAt.toISOString() : null}
       preview={preview}
-    />
+      />
+    </div>
   );
 }
 

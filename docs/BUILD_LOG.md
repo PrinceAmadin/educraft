@@ -394,3 +394,50 @@ Founder, EC-00010: "i have an already made preliminary and supplementary pages�
 - **The build.** With our preliminary pages present, `loadAssemblyInput` sets `includePrelims: false` + `ownFront: true`. HQ then writes none of its own preliminary pages, and no Claude call is made for the acknowledgement or abstract. The report still counts as a full report (`chapterBased` reads `ownFront`). ST1 says the pages are ours and are not judged. The gate scores the report HQ built, then records the merged file (`withOwnPages` runs before any AI call, so a bad file stops the run for free). The report's notes say the pages went in as uploaded. `assembleReport` (the downloads) merges them too. The chapter range download and the single-chapter files are unchanged.
 - **Verified.** `check:own-pages` (44). The merged fixture and EC-00010's real report (built locally, nothing saved) were both opened in Word 16 with no repair. EC-00010 came to 68 pages in four sections: the cover with no number, the declaration at ii, Chapter One restarting at 1, and the appendix last on page 68 with its numbered list. assembly 266, quality 163, chapter-gate 77, publication 162, chapterdocx 256, rbac.
 - **Not built:** an appendix writer. HQ has no prompt that writes appendices; the only ones it adds are the questionnaire annexures (Mode 2).
+
+## Correction Arm, Phase 1: the client sends supervisor corrections from the dashboard (10 Dec 2026)
+
+**The plan.** The approved plan is in `docs/corrections/` (with the Phase 0 probe). Each phase is a separate step:
+1. intake (this phase);
+2. read and itemise: speech-to-text, Word comments and tracked changes, handwriting in photos;
+3. proposals with worker review and a side-by-side diff;
+4. apply, sign-off by trust tier, and the client's before/after view;
+5. lessons promoted by the COO.
+
+**Founder's decisions (10 Dec).**
+- Corrections are open on **any chapter the client has received**, during writing and after delivery. Only rounds after delivery count toward the 3-round cap.
+- Speech-to-text uses a second vendor, picked only after a probe on real voice notes.
+- Sign-off goes by trust tier: Green → the client, Amber/Red → the COO.
+- Lessons are suggested by HQ and promoted by the COO.
+
+**What shipped in Phase 1.**
+- **Where the client sends them.**
+  - It is the **Supervisor tab**, not a sixth tab: six equal columns do not fit 320 px.
+  - The client builds one submission from any mix of:
+    - a voice note recorded on the page. **Tap to start, tap to stop, never press-and-hold.** It stops itself at 15 min. Chrome/Android record WebM, iPhone records .m4a and Firefox records Ogg (`pickRecorderFormat`). The client plays it back before adding it.
+    - an uploaded voice note: a forwarded WhatsApp .ogg/.opus, .m4a, .mp3, .wav or .aac;
+    - the marked Word file (.docx only, so its comments and tracked changes can be read);
+    - photos or a PDF scan;
+    - typed notes.
+  - Each item is tagged with a chapter from "Which part is this about?" (chapters the client has received, or "The whole work / not sure").
+  - Everything is stored on the server as it is added, in a DRAFT `CorrectionSubmission`, so a reload loses nothing. **Send** closes it.
+- **What Send does.**
+  - After delivery it opens the next round through the same `transitionProject(DELIVERED → SUPERVISOR_CORRECTIONS)` that the COO's button uses (same guard, same round row), or joins the open round. The submission is then linked to that round (`roundId`).
+  - Send is claimed by compare-and-set, so a double tap sends once. If the transition is refused, the draft is reopened.
+  - The worker and the COO are notified; the CEO is not, but sees it on the project page. A `CORRECTION` timeline note is written.
+- **What staff see.** `CorrectionsReceived` is a "Corrections (n)" tab on the worker's project page and sits under the Supervisor Corrections panel on the admin page. Voice notes play in the page: they are loaded as a blob, because iPhone Safari will not play a response without range support. Files download through the existing file routes. Category `supervisor_correction` is visible to the assigned worker.
+- **Upload policy.** New purpose `correction` in `policy.ts`/`paths.ts`:
+  - the audio types, docx, pdf and images, 25 MB each;
+  - first-byte checks for Ogg, WebM, M4A, MP3, WAV and AAC;
+  - only the client, only on their own project, only while corrections are open, and only into their open draft.
+- **Tables.** `CorrectionSubmission` and `CorrectionInput`, migration `20261210130000_correction_arm`. The `transcript` and `extracted` columns are already there for Phase 2.
+- **Client wording.** It never says AI; `check:corrections` asserts this.
+
+**Phase 0 finding (EC-00032, a real WhatsApp voice note, 5 min 22 s).** Local Whisper large-v3-turbo made every request findable. It wrote "SHAP" as "sharp" and garbled one objective. Phase 2 will therefore prime speech-to-text with the project's own title, objectives and terms. Most items in this note route to other arms rather than to text patches: topic refine, an Opus redraft of the objectives, the presentation arm, and Chapter 3 content.
+
+**Checks.**
+- New: `npm run check:corrections` (74 checks).
+- check:client-access, check:rbac, check:dataform and check:questionnaire pass.
+- tsc and eslint are clean on the changed files.
+
+**Not yet tested:** the recorder on a real iPhone and on Android, and a live send on the database.

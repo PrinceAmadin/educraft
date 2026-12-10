@@ -34,6 +34,8 @@ import { OpsOverview } from "@/components/operations/OpsOverview";
 import { CooActions, type TransitionOption } from "@/components/operations/CooActions";
 import { NotesTimeline } from "@/components/operations/NotesTimeline";
 import { SupervisorCorrectionsPanel } from "@/components/operations/SupervisorCorrectionsPanel";
+import { CorrectionsReceived } from "@/components/corrections/CorrectionsReceived";
+import { listSentCorrections } from "@/lib/services/corrections/intake";
 import { listDeliverablesForAdmin } from "@/lib/services/deliverables";
 import { ensureChapterDrafts } from "@/lib/services/chapter-review";
 import { approvedVersion } from "@/lib/chapter-review";
@@ -118,6 +120,8 @@ export default async function ProjectDetailPage({
   ]);
   // Mode 2: the questionnaire written in HQ (the card decides whether it applies).
   const questionnaire = reportProject ? await getQuestionnaireCard(project.id).catch(() => null) : null;
+  // Correction Arm: the supervisor's corrections the client sent from their dashboard.
+  const corrections = await listSentCorrections(project.id).catch(() => []);
   const adminBase = `/api/admin/projects/${encodeURIComponent(project.projectId)}`;
   // The HOG's leg under the cashflow version this project was created under.
   const structure = await cashflowForProjectId(db, project.id);
@@ -358,6 +362,8 @@ export default async function ProjectDetailPage({
         inCorrections={project.status === "SUPERVISOR_CORRECTIONS"}
         hasWorker={Boolean(project.worker?.userId)}
       />
+
+      <CorrectionsReceived submissions={corrections} filesBase={`/api/admin/projects/${encodeURIComponent(project.projectId)}/files`} />
 
       <OpsOverview
         project={project}
