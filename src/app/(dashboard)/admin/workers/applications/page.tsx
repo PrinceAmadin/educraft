@@ -113,7 +113,7 @@ export default async function WorkerApplicationsPage({
                   {row.status}
                 </span>
               </div>
-              <p className="mt-0.5 text-xs text-muted-foreground">
+              <p className="mt-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
                 {row.phone} · {row.email} · applied {formatDate(row.createdAt)}
               </p>
               {row.reviewNote ? (

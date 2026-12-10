@@ -143,7 +143,7 @@ export function WorkerApplicationReview({
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-foreground">{row.fullName}</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">
+                <p className="mt-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
                   {row.phone} · {row.email} · applied {formatDate(row.createdAt)}
                 </p>
                 {row.educationLevel ? (
@@ -158,13 +158,13 @@ export function WorkerApplicationReview({
                   <p className="mt-1 text-xs text-muted-foreground">Skills: {row.skills.join(", ")}</p>
                 ) : null}
                 {row.bankName ? (
-                  <p className="mt-1 font-mono text-xs text-muted-foreground">
+                  <p className="mt-1 font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
                     {row.bankName} · {row.accountNumber} · {row.accountName}
                   </p>
                 ) : null}
               </div>
 
-              <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
                 {(() => {
                   const s = screenState(screening[row.id]);
                   if (s) {

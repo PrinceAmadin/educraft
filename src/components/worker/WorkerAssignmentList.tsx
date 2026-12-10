@@ -25,12 +25,12 @@ const DEADLINE_DOT = {
 /** A worker's assignments as soft surfaces; urgency reads from a dot, not a coloured edge. */
 export function WorkerAssignmentList({ rows }: { rows: WorkerAssignmentRow[] }) {
   return (
-    <ul className="grid gap-3 lg:grid-cols-2">
+    <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2">
       {rows.map((row) => {
         const info = deadlineInfo(row.deadline);
         // A paused assignment reads blue, not red: the clock is stopped on purpose.
         return (
-          <li key={row.id}>
+          <li key={row.id} className="min-w-0">
             <Link
               href={`/worker/projects/${row.projectId}`}
               className="surface block p-4 transition-shadow duration-fast hover:shadow-lift focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-5"
@@ -43,7 +43,7 @@ export function WorkerAssignmentList({ rows }: { rows: WorkerAssignmentRow[] }) 
                 <StatusBadge status={row.status} short />
               </div>
               <p className="mt-2 truncate text-[15px] text-foreground">{row.projectTitle ?? row.serviceName}</p>
-              <p className="mt-0.5 text-[13px] text-muted-foreground">
+              <p className="mt-0.5 truncate text-[13px] text-muted-foreground">
                 {row.serviceName} · {row.clientName}
               </p>
               {row.express ? (
@@ -58,7 +58,7 @@ export function WorkerAssignmentList({ rows }: { rows: WorkerAssignmentRow[] }) 
                         : `Express: ${formatNaira(row.express.bonus)} bonus once the client pays and you hand it in on time`}
                 </p>
               ) : null}
-              <div className="mt-4 flex items-center justify-between">
+              <div className="mt-4 flex items-center justify-between gap-3">
                 <span className={cn("text-xs", row.finished ? (row.late ? "text-gold" : "text-success") : row.paused ? "text-info" : DEADLINE_TEXT[info.urgency])}>
                   {row.finished
                     ? row.finished
@@ -66,7 +66,7 @@ export function WorkerAssignmentList({ rows }: { rows: WorkerAssignmentRow[] }) 
                     ? `${formatDate(row.deadline)} · ${row.paused ?? (info.daysLeft !== null ? info.label : "")}`.replace(/ · $/, "")
                     : row.paused ?? "No deadline set"}
                 </span>
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
+                <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary">
                   View
                   <LuArrowRight className="size-3.5" aria-hidden />
                 </span>
