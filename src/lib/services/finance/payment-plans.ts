@@ -234,6 +234,71 @@ export async function resolvePlanOffer(
   };
 }
 
+/**
+ * The open trusted link made for this email and service, if any (10 Dec 2026).
+ * A client who comes back to the form on a plain address must never be sent to
+ * pay for an order the CEO trusted: the payment start refuses and the link goes
+ * to their inbox. The token itself is never handed to whoever typed the email.
+ */
+export async function openTrustedLinkFor(
+  email: string | null | undefined,
+  serviceCode: string
+): Promise<{ id: string; token: string; serviceCode: string | null } | null> {
+  const e = email?.trim().toLowerCase();
+  if (!e) return null;
+  return db.paymentPlanOffer.findFirst({
+    where: {
+      trusted: true,
+      clientEmail: e,
+      usedAt: null,
+      revokedAt: null,
+      expiresAt: { gt: new Date() },
+      OR: [{ serviceCode }, { serviceCode: null }],
+    },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, token: true, serviceCode: true },
+  });
+}
+
+/** One email per link per 10 minutes, however often the button is pressed. */
+const trustedLinkMailedAt = new Map<string, number>();
+
+/** Emails the client their own trusted link. Best effort: never throws. */
+export async function emailTrustedLink(
+  offer: { id: string; token: string; serviceCode: string | null },
+  to: string,
+  serviceName: string,
+  firstName: string
+): Promise<boolean> {
+  const last = trustedLinkMailedAt.get(offer.id) ?? 0;
+  if (Date.now() - last < 10 * 60_000) return true;
+  trustedLinkMailedAt.set(offer.id, Date.now());
+  try {
+    const [{ sendMail }, { clientUpdateEmail }, { getHqContact }] = await Promise.all([
+      import("@/lib/mailer"),
+      import("@/lib/emails/client-update"),
+      import("@/lib/services/hq-contact"),
+    ]);
+    const hq = await getHqContact();
+    const mail = clientUpdateEmail({
+      fullName: firstName || "there",
+      projectCode: serviceName,
+      heading: INSTALMENT_TEXT.trustedLinkEmailHeading,
+      lines: INSTALMENT_TEXT.trustedLinkEmailLines,
+      ctaLabel: INSTALMENT_TEXT.trustedLinkEmailCta,
+      ctaUrl: planLink(offer.token, offer.serviceCode),
+      hq,
+    });
+    const sent = await sendMail({ to, ...mail });
+    if (!sent.ok) trustedLinkMailedAt.delete(offer.id);
+    return sent.ok;
+  } catch (error) {
+    trustedLinkMailedAt.delete(offer.id);
+    console.error("[payment-plans] trusted link email failed", error);
+    return false;
+  }
+}
+
 /** Inside the transaction that creates the project: the link is spent. A link used twice in a race is honoured (the client already paid). */
 export async function consumePlanOffer(tx: Prisma.TransactionClient, offerId: string, projectDbId: string) {
   await tx.paymentPlanOffer.updateMany({

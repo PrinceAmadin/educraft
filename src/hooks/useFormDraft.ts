@@ -11,20 +11,31 @@ import * as React from "react";
  * never the password or the terms box. A finished order clears every draft
  * (`clearAllFormDrafts`, on the success page). Uploaded files survive as the
  * links they already are.
+ *
+ * 10 Dec 2026 (founder): a reload must lose nothing, the password included, and
+ * land on the same step at the same place on the page. The password is kept in
+ * sessionStorage (`ec:draftpw:<key>`), which survives a reload or a phone
+ * dropping the tab but dies with the tab, so it never sits in a shared browser
+ * for days. Each step's scroll position is kept with the draft. The payment
+ * link token is kept too: a client who comes back on a plain address is sent
+ * back to their own link instead of a pay-first form.
  */
 
 export const DRAFT_PREFIX = "ec:draft:";
 export const DRAFT_DAYS = 14;
 /** Never written to the browser, whatever the form. */
-export const DRAFT_NEVER_KEEP = ["password", "passwordConfirm", "agreeTerms", "couponCode", "planToken"] as const;
+export const DRAFT_NEVER_KEEP = ["password", "passwordConfirm", "agreeTerms", "couponCode"] as const;
+export const DRAFT_PW_PREFIX = "ec:draftpw:";
 
 export interface StoredDraft<T> {
   v: 1;
   at: number;
   step: number;
   values: Partial<T>;
-  /** A password was typed (and, never being kept, must be typed again). */
+  /** A password was typed (kept for this tab only, see `readDraftPassword`). */
   needsPassword?: boolean;
+  /** Where the page was scrolled to on each step, by step index. */
+  scroll?: Record<string, number>;
 }
 
 function storage(): Storage | null {
@@ -65,11 +76,24 @@ export function readDraft<T>(key: string, now = Date.now()): StoredDraft<T> | nu
   }
 }
 
-export function writeDraft<T>(key: string, step: number, values: Partial<T>, needsPassword = false): void {
+export function writeDraft<T>(
+  key: string,
+  step: number,
+  values: Partial<T>,
+  needsPassword = false,
+  scroll?: Record<string, number>
+): void {
   const store = storage();
   if (!store) return;
   try {
-    const d: StoredDraft<T> = { v: 1, at: Date.now(), step, values, ...(needsPassword ? { needsPassword } : {}) };
+    const d: StoredDraft<T> = {
+      v: 1,
+      at: Date.now(),
+      step,
+      values,
+      ...(needsPassword ? { needsPassword } : {}),
+      ...(scroll && Object.keys(scroll).length ? { scroll } : {}),
+    };
     store.setItem(DRAFT_PREFIX + key, JSON.stringify(d));
   } catch {
     // Full or blocked storage: the form simply is not kept.
@@ -79,6 +103,52 @@ export function writeDraft<T>(key: string, step: number, values: Partial<T>, nee
 export function clearDraft(key: string): void {
   try {
     storage()?.removeItem(DRAFT_PREFIX + key);
+  } catch {
+    // nothing to do
+  }
+  clearDraftPassword(key);
+}
+
+function tabStorage(): Storage | null {
+  try {
+    return typeof window === "undefined" ? null : window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+export interface DraftPassword {
+  password: string;
+  passwordConfirm: string;
+}
+
+/** The password typed on this form, for this tab only (gone when the tab closes). */
+export function readDraftPassword(key: string): DraftPassword | null {
+  try {
+    const raw = tabStorage()?.getItem(DRAFT_PW_PREFIX + key);
+    if (!raw) return null;
+    const d = JSON.parse(raw) as Partial<DraftPassword>;
+    if (typeof d.password !== "string" || !d.password) return null;
+    return { password: d.password, passwordConfirm: typeof d.passwordConfirm === "string" ? d.passwordConfirm : "" };
+  } catch {
+    return null;
+  }
+}
+
+export function writeDraftPassword(key: string, pw: DraftPassword): void {
+  const store = tabStorage();
+  if (!store) return;
+  try {
+    if (!pw.password && !pw.passwordConfirm) store.removeItem(DRAFT_PW_PREFIX + key);
+    else store.setItem(DRAFT_PW_PREFIX + key, JSON.stringify(pw));
+  } catch {
+    // Blocked storage: the password is typed again after a reload.
+  }
+}
+
+export function clearDraftPassword(key: string): void {
+  try {
+    tabStorage()?.removeItem(DRAFT_PW_PREFIX + key);
   } catch {
     // nothing to do
   }
@@ -98,6 +168,18 @@ export function clearAllFormDrafts(): void {
   } catch {
     // nothing to do
   }
+  const tab = tabStorage();
+  if (!tab) return;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < tab.length; i++) {
+      const k = tab.key(i);
+      if (k?.startsWith(DRAFT_PW_PREFIX)) keys.push(k);
+    }
+    for (const k of keys) tab.removeItem(k);
+  } catch {
+    // nothing to do
+  }
 }
 
 /**
@@ -106,7 +188,7 @@ export function clearAllFormDrafts(): void {
  */
 export function useDraftAutosave<T>(
   key: string | null,
-  snapshot: () => { step: number; values: Partial<T>; needsPassword?: boolean },
+  snapshot: () => { step: number; values: Partial<T>; needsPassword?: boolean; scroll?: Record<string, number> },
   deps: React.DependencyList,
   waitMs = 500
 ): void {
@@ -118,7 +200,7 @@ export function useDraftAutosave<T>(
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       const s = latest.current();
-      writeDraft<T>(key, s.step, s.values, s.needsPassword);
+      writeDraft<T>(key, s.step, s.values, s.needsPassword, s.scroll);
     }, waitMs);
     return () => {
       if (timer.current) clearTimeout(timer.current);
@@ -130,7 +212,7 @@ export function useDraftAutosave<T>(
     if (!key) return;
     const flush = () => {
       const s = latest.current();
-      writeDraft<T>(key, s.step, s.values, s.needsPassword);
+      writeDraft<T>(key, s.step, s.values, s.needsPassword, s.scroll);
     };
     const onHide = () => {
       if (document.visibilityState === "hidden") flush();

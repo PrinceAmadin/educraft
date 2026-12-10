@@ -239,6 +239,15 @@ export const INSTALMENT_TEXT = {
   ],
   trustedNextAction: "Pay part 1 to open Chapters 1 and 2",
   trustedLinkNeedsNoPayment: "This link needs no payment: send the form and your project starts.",
+  /** A payment was started on a plain address by a client who has an open trusted link (10 Dec 2026). */
+  trustedLinkOpenForEmail: (email: string) =>
+    `You don't need to pay to start: EduCraft has set this order up for you. We've just emailed your link to ${email}. Open it and send the form, and your project starts. Your answers are kept.`,
+  trustedLinkEmailHeading: "Start your project without paying",
+  trustedLinkEmailLines: [
+    "EduCraft has set your order up so it starts with no payment.",
+    "Open the link below and send the form. Everything you typed is kept on the same phone or computer.",
+  ],
+  trustedLinkEmailCta: "Open my order",
   trustedEmailMismatch: "This link was made for a different email address. Use the email EduCraft has for you, or ask us for a new link.",
   trustedNotForTopic: "A trusted link cannot be used for a topic package.",
   trustedLinkClosedHeading: "This link is no longer active",

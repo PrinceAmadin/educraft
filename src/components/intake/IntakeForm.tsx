@@ -45,7 +45,7 @@ import { composeFullName } from "@/lib/call-name";
 import { INTAKE_ACCOUNT_TEXT, INTAKE_PASSWORD_MIN } from "@/lib/intake-account";
 import { TOPIC_TEXT, topicModeForService, topicTextFor } from "@/lib/topics/rules";
 import { INSTALMENT_TEXT, dueOf, legsForPlan, planAmounts } from "@/lib/finance/instalment-rules";
-import { clearDraft, draftValues, readDraft, useDraftAutosave } from "@/hooks/useFormDraft";
+import { clearDraft, draftValues, readDraft, readDraftPassword, useDraftAutosave, writeDraftPassword } from "@/hooks/useFormDraft";
 
 export interface ServiceProp {
   variants?: ServiceVariantProp[];
@@ -344,13 +344,94 @@ export function IntakeForm({
   // What the client typed is kept in this browser (founder, 8 Dec 2026): a
   // reload, a phone that drops the tab, or a client who leaves and comes back
   // finds the form as they left it. Not for pro bono links or cart lines (the
-  // cart keeps its own), and never the password.
+  // cart keeps its own). Since 10 Dec 2026 a reload loses nothing: the password
+  // is kept for this tab only, and each step comes back scrolled to where the
+  // client stopped (see useFormDraft).
   const draftKey = proBono || cart ? null : `intake:${service.serviceCode}`;
   const [draftChecked, setDraftChecked] = React.useState(!draftKey);
   const [restored, setRestored] = React.useState<null | "kept" | "password">(null);
+  // A password was typed in an earlier visit: keep asking for it after a restore.
+  const keptNeedsPassword = React.useRef(false);
+
+  // Where the page was scrolled to on each step. Not recorded while a step is
+  // being swapped, when the browser clamps the scroll to the new, shorter page.
+  const scrollByStep = React.useRef<Record<string, number>>({});
+  const stepRef = React.useRef(step);
+  const scrollFrozen = React.useRef(false);
+  const pendingScroll = React.useRef<number | null>(null);
+  const [scrollTick, setScrollTick] = React.useState(0);
+  React.useEffect(() => {
+    const prev = window.history.scrollRestoration;
+    window.history.scrollRestoration = "manual";
+    const onScroll = () => {
+      if (!scrollFrozen.current) scrollByStep.current[String(stepRef.current)] = Math.round(window.scrollY);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.history.scrollRestoration = prev;
+    };
+  }, []);
+  React.useEffect(() => {
+    stepRef.current = step;
+    const y = pendingScroll.current;
+    if (y === null) return;
+    // The step may still be filling in (the university list, uploads): try a
+    // few times until the page is long enough to reach the spot. The target is
+    // only dropped once reached, so an effect run twice still gets there.
+    let tries = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const go = () => {
+      window.scrollTo({ top: y, behavior: "auto" });
+      tries += 1;
+      if (Math.abs(window.scrollY - y) > 4 && tries < 8) {
+        timer = setTimeout(go, 150 * tries);
+        return;
+      }
+      if (pendingScroll.current === y) pendingScroll.current = null;
+      scrollByStep.current[String(stepRef.current)] = Math.round(window.scrollY);
+      scrollFrozen.current = false;
+    };
+    const frame = requestAnimationFrame(go);
+    return () => {
+      cancelAnimationFrame(frame);
+      if (timer) clearTimeout(timer);
+    };
+  }, [step, scrollTick]);
+  /** Moves to a step: back where the client left it, or the top of a new one. */
+  function goToStep(n: number) {
+    const to = Math.max(0, Math.min(n, steps.length - 1));
+    if (!scrollFrozen.current) scrollByStep.current[String(step)] = Math.round(window.scrollY);
+    scrollFrozen.current = true;
+    pendingScroll.current = scrollByStep.current[String(to)] ?? 0;
+    setStep(to);
+    setScrollTick((t) => t + 1);
+  }
+
   React.useEffect(() => {
     if (!draftKey) return;
     const d = readDraft<IntakeSubmitInput>(draftKey);
+    // A client who opened their payment link and comes back on a plain address
+    // (a reopened tab, the page a payment provider returns to) goes back to
+    // their link, so a trusted order is never turned into a pay-first one. Once
+    // per tab, so a link that no longer works cannot loop.
+    const keptToken = typeof d?.values.planToken === "string" ? d.values.planToken.trim() : "";
+    if (!plan && /^[a-f0-9]{32}$/.test(keptToken)) {
+      let tried = true;
+      try {
+        const flag = `ec:planback:${keptToken}`;
+        tried = window.sessionStorage.getItem(flag) === "1";
+        window.sessionStorage.setItem(flag, "1");
+      } catch {
+        tried = true;
+      }
+      if (!tried) {
+        const url = new URL(window.location.href);
+        url.searchParams.set("plan", keptToken);
+        window.location.replace(url.toString());
+        return;
+      }
+    }
     if (d && Object.keys(d.values).length > 0) {
       // What the link itself says wins over what was kept.
       const fromLink: Partial<IntakeSubmitInput> = {
@@ -361,14 +442,27 @@ export function IntakeForm({
         ...(initialPapers !== 1 ? { papers: initialPapers } : {}),
         ...(initialTopicIntended ? { topicIntendedService: initialTopicIntended } : {}),
         ...(initialReferralCode ? { referralCode: initialReferralCode } : {}),
-        ...(plan ? { planToken: plan.token, ...(plan.clientEmail ? { email: plan.clientEmail } : {}) } : {}),
+        planToken: plan?.token ?? "",
+        ...(plan?.clientEmail ? { email: plan.clientEmail } : {}),
       };
-      form.reset({ ...defaults, ...d.values, ...fromLink } as IntakeSubmitInput);
-      // A password is never kept: go back to the details step to type it again.
+      const pw = readDraftPassword(draftKey);
+      form.reset({
+        ...defaults,
+        ...d.values,
+        ...(pw ? { password: pw.password, passwordConfirm: pw.passwordConfirm } : {}),
+        ...fromLink,
+      } as IntakeSubmitInput);
+      keptNeedsPassword.current = Boolean(d.needsPassword);
+      // The password lives only as long as the tab: a new tab asks for it again.
+      const retype = Boolean(d.needsPassword) && !pw;
       const detailsAt = steps.findIndex((s) => (STEP_FIELDS[template][s.id] ?? []).includes("email"));
-      const at = d.needsPassword && detailsAt >= 0 ? Math.min(d.step, detailsAt) : d.step;
-      setStep(Math.max(0, Math.min(at, steps.length - 1)));
-      setRestored(d.needsPassword ? "password" : "kept");
+      const at = Math.max(0, Math.min(retype && detailsAt >= 0 ? Math.min(d.step, detailsAt) : d.step, steps.length - 1));
+      scrollByStep.current = { ...(d.scroll ?? {}) };
+      scrollFrozen.current = true;
+      pendingScroll.current = retype ? 0 : scrollByStep.current[String(at)] ?? 0;
+      setStep(at);
+      setScrollTick((t) => t + 1);
+      setRestored(retype ? "password" : "kept");
     }
     setDraftChecked(true);
     // Once, on arrival.
@@ -381,18 +475,39 @@ export function IntakeForm({
     () => ({
       step,
       values: draftValues(getValues() as unknown as Record<string, unknown>) as Partial<IntakeSubmitInput>,
-      needsPassword: account.kind === "new" || account.kind === "returning",
+      needsPassword: account.kind === "new" || account.kind === "returning" || keptNeedsPassword.current,
+      scroll: {
+        ...scrollByStep.current,
+        ...(scrollFrozen.current ? {} : { [String(stepRef.current)]: Math.round(window.scrollY) }),
+      },
     }),
     [JSON.stringify(allValues), step, account.kind]
   );
+  const typedPassword = watch("password") ?? "";
+  const typedPasswordConfirm = watch("passwordConfirm") ?? "";
+  React.useEffect(() => {
+    if (!draftKey || !draftChecked) return;
+    writeDraftPassword(draftKey, { password: typedPassword, passwordConfirm: typedPasswordConfirm });
+  }, [draftKey, draftChecked, typedPassword, typedPasswordConfirm]);
+  // The password boxes only appear once the email check says "new", after the
+  // restore: fill them then from this tab's copy.
+  React.useEffect(() => {
+    if (!draftKey || account.kind !== "new") return;
+    const pw = readDraftPassword(draftKey);
+    if (!pw) return;
+    form.setValue("password", pw.password);
+    form.setValue("passwordConfirm", pw.passwordConfirm);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey, account.kind]);
   function startOver() {
     if (draftKey) clearDraft(draftKey);
     form.reset(defaults);
     setAccount({ kind: "unknown" });
     setRestored(null);
     setSubmitError(null);
-    setStep(0);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    keptNeedsPassword.current = false;
+    scrollByStep.current = {};
+    goToStep(0);
   }
 
   const stepId = steps[step].id;
@@ -451,10 +566,7 @@ export function IntakeForm({
     const fields = STEP_FIELDS[template][stepId] ?? [];
     const fieldOk = await trigger(fields as never[], { shouldFocus: true });
     const ok = requiredOk(fields) && fieldOk && (!fields.includes("email") || accountOk());
-    if (ok) {
-      setStep((s) => Math.min(s + 1, steps.length - 1));
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
+    if (ok) goToStep(step + 1);
   }
 
   /**
@@ -517,10 +629,7 @@ export function IntakeForm({
   /** The final button was pressed with something still wrong: go to it and say so. */
   function onInvalid(errors: Record<string, unknown>) {
     const at = steps.findIndex((s) => (STEP_FIELDS[template][s.id] ?? []).some((f) => errors[f as string]));
-    if (at >= 0 && at !== step) {
-      setStep(at);
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
+    if (at >= 0 && at !== step) goToStep(at);
     setSubmitError(
       at >= 0 && at !== step
         ? `Some required details are missing. We've taken you to "${steps[at].label}".`
@@ -534,15 +643,14 @@ export function IntakeForm({
       cart.onBack();
       return;
     }
-    setStep((s) => Math.max(s - 1, 0));
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    goToStep(step - 1);
   }
 
   const onSubmit = async (data: IntakeSubmitInput) => {
     setSubmitError(null);
     if (!accountOk()) {
       const at = steps.findIndex((s) => (STEP_FIELDS[template][s.id] ?? []).includes("email"));
-      if (at >= 0 && at !== step) setStep(at);
+      if (at >= 0 && at !== step) goToStep(at);
       return;
     }
     if (uploading) {

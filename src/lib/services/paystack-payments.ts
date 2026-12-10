@@ -15,7 +15,7 @@ import { notifyClient } from "@/lib/services/client-notify";
 import { balancePayable } from "@/lib/payment-rules";
 import { balanceLegComplete, nextBalanceCharge } from "@/lib/services/finance/instalments";
 import { INSTALMENT_TEXT, legsForPlan } from "@/lib/finance/instalment-rules";
-import { resolvePlanOffer } from "@/lib/services/finance/payment-plans";
+import { emailTrustedLink, openTrustedLinkFor, resolvePlanOffer } from "@/lib/services/finance/payment-plans";
 import { formatNaira } from "@/lib/utils";
 import { processCartIntake } from "@/lib/services/cart-payments";
 import { waitingLineHold } from "@/lib/cart";
@@ -282,6 +282,16 @@ export async function initializeIntakePayment(
   const planLink = await resolvePlanOffer(input.planToken, { serviceCode: input.serviceCode, email: input.email });
   // A trusted link starts the order with no payment, through the direct submit.
   if (planLink?.ok && planLink.trusted) throw new PaystackPaymentError(INSTALMENT_TEXT.trustedLinkNeedsNoPayment);
+  // No trusted link on this attempt, but the CEO made one for this email: the
+  // client came back on a plain address. Never charge them; mail them the link.
+  if (!(planLink?.ok && planLink.trusted)) {
+    const open = await openTrustedLinkFor(input.email, input.serviceCode);
+    if (open) {
+      const to = input.email.trim().toLowerCase();
+      await emailTrustedLink(open, to, service.serviceName, input.preferredName?.trim() || input.firstName?.trim() || "");
+      throw new PaystackPaymentError(INSTALMENT_TEXT.trustedLinkOpenForEmail(to));
+    }
+  }
   const plan = planLink?.ok && planLink.shares.length ? planLink : null;
   const billed = plan ? { ...billedStandard, ...legsForPlan(billedStandard.payable, { shares: plan.shares }) } : billedStandard;
   if (!(billed.downpaymentAmount > 0)) {
