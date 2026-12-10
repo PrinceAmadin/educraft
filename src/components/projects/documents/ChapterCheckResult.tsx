@@ -6,7 +6,7 @@ import { LuCircleAlert, LuCircleCheck, LuLoaderCircle, LuRefreshCw, LuTriangleAl
 import { Button } from "@/components/ui/button";
 import { CHAPTER_REVIEW_TEXT } from "@/lib/chapter-review";
 import type { CheckView } from "@/lib/quality/chapter-gate";
-import { anyFixable, FIX_VIEW_TEXT, type UploadFixView } from "@/lib/quality/upload-fix";
+import { anyFixable, FIX_VIEW_TEXT, fixRunningText, type UploadFixView } from "@/lib/quality/upload-fix";
 import { cn } from "@/lib/utils";
 import { PENDING_NOTICE, isPendingAnswer, pollUntil } from "@/lib/pending-work";
 
@@ -196,7 +196,7 @@ export function ChapterCheckResult({
       {fixLive ? (
         <p className="flex items-center gap-2 text-sm font-medium text-primary" role="status" data-upload-fix="running">
           <LuLoaderCircle className="size-4 shrink-0 animate-spin" aria-hidden />
-          {fix?.view?.live ? (fix.view.stage === "checking" ? FIX_VIEW_TEXT.running.checking : fix.view.stage === "approving" ? FIX_VIEW_TEXT.running.approving : FIX_VIEW_TEXT.running.fixing(fix.view.round)) : FIX_VIEW_TEXT.running.fixing(1)}
+          {fixRunningText(fix?.view)}
         </p>
       ) : null}
 

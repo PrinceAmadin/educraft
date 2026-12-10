@@ -29,6 +29,7 @@ import { documentReadyMessage, greetingName, waLink } from "@/lib/whatsapp";
 import { CHAPTER_REVIEW_TEXT, type ChapterReviewState } from "@/lib/chapter-review";
 import { isFinishedWork } from "@/lib/deliverables";
 import { ReadbackSummary } from "@/components/projects/documents/ReadbackSummary";
+import { fixRunningText } from "@/lib/quality/upload-fix";
 import { ChapterCheckResult } from "@/components/projects/documents/ChapterCheckResult";
 import { cn, formatDate } from "@/lib/utils";
 import { PENDING_NOTICE, isPendingAnswer, pollUntil } from "@/lib/pending-work";
@@ -604,7 +605,7 @@ function ChapterReviewPanel({
               {upload.workerNote}
             </p>
           ) : null}
-          <ReadbackSummary readback={readback} audience="staff" />
+          <ReadbackSummary readback={readback} audience="staff" pending={d.fix?.live ? fixRunningText(d.fix) : null} />
           {readback && !readback.blocking.length ? (
             <ChapterCheckResult
               check={uploadCheck}

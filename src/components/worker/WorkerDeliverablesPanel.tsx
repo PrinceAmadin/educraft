@@ -10,7 +10,7 @@ import { PrivateFilePicker } from "@/components/files/PrivateFilePicker";
 import { ReadbackSummary } from "@/components/projects/documents/ReadbackSummary";
 import { ChapterCheckResult } from "@/components/projects/documents/ChapterCheckResult";
 import type { AiTextView, CheckView } from "@/lib/quality/chapter-gate";
-import type { UploadFixView } from "@/lib/quality/upload-fix";
+import { fixRunningText, type UploadFixView } from "@/lib/quality/upload-fix";
 import type { UploadedRef } from "@/lib/files/upload-client";
 import { humanSize } from "@/lib/files/upload-client";
 import { CHAPTER_REVIEW_TEXT, type ChapterReviewState } from "@/lib/chapter-review";
@@ -232,7 +232,7 @@ function DeliverableRow({ projectCode, deliverable: d }: { projectCode: string; 
         </div>
       ) : null}
 
-      {mine && (mine.status === "SUBMITTED" || mine.status === "RETURNED") ? <ReadbackSummary readback={mine.readback} audience="specialist" /> : null}
+      {mine && (mine.status === "SUBMITTED" || mine.status === "RETURNED") ? <ReadbackSummary readback={mine.readback} audience="specialist" pending={d.fix?.live ? fixRunningText(d.fix) : null} /> : null}
       {mine && mine.status === "SUBMITTED" && mine.readback && !mine.readback.blocking.length ? (
         <div className="space-y-1.5">
           {mine.check?.status === "FAILED" ? <p className="text-sm font-medium text-danger">{t.uploadFailed}</p> : null}

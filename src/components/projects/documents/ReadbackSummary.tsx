@@ -1,6 +1,8 @@
 "use client";
 
-import { LuCircleAlert, LuFileCheck, LuTriangleAlert } from "react-icons/lu";
+import * as React from "react";
+import { useRouter } from "next/navigation";
+import { LuCircleAlert, LuFileCheck, LuLoaderCircle, LuTriangleAlert } from "react-icons/lu";
 import type { StoredReadback } from "@/lib/services/chapter-readback";
 import { cn } from "@/lib/utils";
 
@@ -17,10 +19,19 @@ function change(label: string, pair: [number, number] | undefined, now: number):
  * pictures and notes the complete report will take from it (against the AI draft), what must be fixed
  * before it can be approved, and what changes on the way. Shared by the COO's card and the specialist's panel.
  */
-export function ReadbackSummary({ readback, audience, className }: { readback: StoredReadback | null; audience: "staff" | "specialist"; className?: string }) {
-  if (!readback) {
-    return <p className={cn("text-[13px] text-muted-foreground", className)}>Not read yet. Refresh in a moment.</p>;
-  }
+export function ReadbackSummary({
+  readback,
+  audience,
+  className,
+  pending,
+}: {
+  readback: StoredReadback | null;
+  audience: "staff" | "specialist";
+  className?: string;
+  /** What is happening to the file while it has no read-back yet (a running fix's stage); "Reading the file…" otherwise. */
+  pending?: string | null;
+}) {
+  if (!readback) return <ReadingFile label={pending ?? null} className={className} />;
   const s = readback.summary;
   const c = readback.comparedToDraft;
   const blanks = s?.placeholders ?? [];
@@ -85,5 +96,44 @@ export function ReadbackSummary({ readback, audience, className }: { readback: S
         </details>
       ) : null}
     </div>
+  );
+}
+
+/** How long the card keeps refreshing itself while it waits for the file to be read (a read takes seconds). */
+const READ_WAIT_MS = 5 * 60_000;
+const READ_POLL_MS = 4_000;
+
+/**
+ * The file has no read-back yet: a working status, never a request to refresh. The card refreshes
+ * itself until the read lands, and says so plainly if it is taking far longer than a read does.
+ */
+function ReadingFile({ label, className }: { label: string | null; className?: string }) {
+  const router = useRouter();
+  const [slow, setSlow] = React.useState(false);
+  React.useEffect(() => {
+    const started = Date.now();
+    const id = window.setInterval(() => {
+      if (Date.now() - started > READ_WAIT_MS) {
+        setSlow(true);
+        window.clearInterval(id);
+        return;
+      }
+      router.refresh();
+    }, READ_POLL_MS);
+    return () => window.clearInterval(id);
+  }, [router]);
+  if (slow) {
+    return (
+      <p className={cn("flex items-center gap-2 text-[13px] text-muted-foreground", className)} role="status" data-readback="slow">
+        <LuCircleAlert className="size-4 shrink-0 text-gold" aria-hidden />
+        Reading this file is taking longer than usual. Refresh the page to check again.
+      </p>
+    );
+  }
+  return (
+    <p className={cn("flex items-center gap-2 text-sm font-medium text-primary", className)} role="status" data-readback="reading">
+      <LuLoaderCircle className="size-4 shrink-0 animate-spin" aria-hidden />
+      {label ?? "Reading the file…"}
+    </p>
   );
 }

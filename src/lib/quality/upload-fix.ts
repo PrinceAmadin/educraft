@@ -863,6 +863,14 @@ export function fixView(s: UploadFixState | null, now: Date, withCost: boolean):
 
 // ─── Words a person reads ────────────────────────────────────────────────────
 
+/** The running fix's status line ("Checking the fixed version…"), shared by every place that shows it. */
+export function fixRunningText(view: Pick<UploadFixView, "live" | "stage" | "round"> | null | undefined): string {
+  if (!view?.live) return FIX_VIEW_TEXT.running.fixing(1);
+  if (view.stage === "checking") return FIX_VIEW_TEXT.running.checking;
+  if (view.stage === "approving") return FIX_VIEW_TEXT.running.approving;
+  return FIX_VIEW_TEXT.running.fixing(view.round);
+}
+
 export const FIX_VIEW_TEXT = {
   button: "Fix these points",
   hint: "HQ changes only the points listed above (nothing else in the chapter), saves the result as a new version and checks it again. About ₦100 to ₦300.",
