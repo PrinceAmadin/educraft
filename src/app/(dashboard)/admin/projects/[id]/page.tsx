@@ -23,6 +23,7 @@ import { DocumentsTab } from "@/components/projects/tabs/DocumentsTab";
 import { PapersCard } from "@/components/publication/PapersCard";
 import { PresentationCard } from "@/components/presentation/PresentationCard";
 import { TopicReviewCard } from "@/components/projects/TopicReviewCard";
+import { TopicChangesCard } from "@/components/projects/TopicChangesCard";
 import { StartOnTrust } from "@/components/projects/StartOnTrust";
 import { TRUST_REASON_MIN, trustRefusals } from "@/lib/trust";
 import { hasDeckTab } from "@/lib/presentation/deck-plan";
@@ -226,6 +227,10 @@ export default async function ProjectDetailPage({
     // slides order shows the deck it pays for.
     ...(hasDeckTab(project.service.serviceCode, project.service.intakeFormTemplate, project.parentProjectId)
       ? [{ id: "presentation", label: "Presentation", content: <PresentationCard endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/presentation`} /> }]
+      : []),
+    // Topic and scope changes the supervisor asks for (10 Dec 2026): written reports, not a topic package.
+    ...(reportProject && !project.topicStage
+      ? [{ id: "topic-changes", label: "Topic changes", content: <TopicChangesCard endpoint={`${adminBase}/topic-changes`} isSuperAdmin={isSuperAdmin} /> }]
       : []),
     { id: "timeline", label: "Timeline", content: <TimelineTab project={project} /> },
     {

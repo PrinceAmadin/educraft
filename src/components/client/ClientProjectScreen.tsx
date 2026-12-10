@@ -16,6 +16,8 @@ import { ClientDataPauseBanner } from "@/components/client/ClientDataPauseBanner
 import { getClientPauseView } from "@/lib/services/client-data-pause";
 import { ClientTopicCard } from "@/components/client/ClientTopicCard";
 import { getTopicView } from "@/lib/services/topic-view";
+import { ClientTopicChangeCard } from "@/components/client/ClientTopicChangeCard";
+import { getClientTopicChanges } from "@/lib/services/topic-change";
 import { getHqContact } from "@/lib/services/hq-contact";
 import { db } from "@/lib/db";
 import { siteUrl } from "@/lib/site-url";
@@ -105,16 +107,27 @@ async function ProgressTab({ view, preview }: { view: ClientProjectView; preview
       </div>
     );
   }
-  const [updates, dataPause] = await Promise.all([
+  const [updates, dataPause, topicChanges] = await Promise.all([
     listUpdates(view.id, { take: 40, before: view.hideUpdatesFrom ? new Date(view.hideUpdatesFrom) : null }),
     // D4: the report waiting for the client's data files (only while one is active).
     view.dataPause ? getClientPauseView(view.id) : Promise.resolve(null),
+    // A topic change waiting for the client: a fee to accept, or a new topic's top-up.
+    // Never let it break the page (a failed read shows nothing, as before topic changes existed).
+    getClientTopicChanges(view.id)
+      .then((all) => all.filter((c) => (c.status === "QUOTED" && c.fee > 0) || c.status === "ACCEPTED"))
+      .catch((error) => {
+        console.warn("[topic change] client card not loaded", error instanceof Error ? error.message : error);
+        return [];
+      }),
   ]);
   const { progress, countdown } = view;
   const tone = progress.tone;
 
   return (
     <div className="space-y-10">
+      {topicChanges.map((c) => (
+        <ClientTopicChangeCard key={`${c.id}-${c.status}`} projectCode={view.code} change={c} preview={preview} />
+      ))}
       {dataPause ? (
         <ClientDataPauseBanner
           key={`${dataPause.id}-${dataPause.round}-${dataPause.status}`}

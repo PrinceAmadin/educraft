@@ -779,6 +779,8 @@ model Project {
   sources               ProjectSource[]
   pauses                PipelinePause[]
   preliminaryPages      PreliminaryPages?
+  /// Topic and scope changes the supervisor asked for (10 Dec 2026): src/lib/topic-change/*.
+  topicChanges          TopicChange[]
 
   @@index([status])
   @@index([clientId])
@@ -3823,4 +3825,85 @@ enum DeckRunStatus {
   PLANNING
   COMPLETED
   FAILED
+}
+
+// ─── TOPIC AND SCOPE CHANGES (10 Dec 2026) ───────────────────────────────────
+// The supervisor sharpens the topic (EC-00032), widens it, narrows it, or the
+// client gets a new topic approved after chapters are written. Every change is
+// one row on the same project (same EC code, full history): the COO logs it,
+// HQ scans the written chapters and quotes it from the CEO's fee table
+// (Setting topic_change.fees), the client (or the COO for them) accepts, a fee
+// is added through repriceProject, and applying it changes the title, the aim
+// and objectives, moves the dates and sends the affected chapters back to the
+// specialist with a note. Rules: src/lib/topic-change/rules.ts (npm run check:topic-change).
+
+enum TopicChangeKind {
+  REFINE // same study, sharper wording (one free per project)
+  EXPAND // the scope grows: a fee from the CEO's table
+  REDUCE // the scope shrinks: no fee, no refund
+  REPLACE // a new topic: the money paid carries over, plus a restart fee
+}
+
+enum TopicChangeStatus {
+  QUOTED // logged and priced; waiting for the client to accept
+  ACCEPTED // accepted (and repriced); waiting to be applied (a new topic: for its top-up)
+  DONE // applied
+  CANCELLED
+}
+
+model TopicChange {
+  id              String            @id @default(cuid())
+  projectId       String
+  project         Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// 1, 2, 3 … per project.
+  number          Int
+  kind            TopicChangeKind
+  status          TopicChangeStatus @default(QUOTED)
+  /// EXPAND (and a charged REFINE): SMALL or LARGE, from the fee table.
+  expandSize      String?
+  oldTitle        String            @db.Text
+  newTitle        String            @db.Text
+  oldAim          String?           @db.Text
+  newAim          String?           @db.Text
+  oldObjectives   String[]          @default([])
+  newObjectives   String[]          @default([])
+  /// What the supervisor said, and how they approved it (WhatsApp, signed form, in person).
+  supervisorNote  String            @db.Text
+  /// The COO's own instructions for the specialist, added to every chapter's note.
+  instructions    String?           @db.Text
+  /// Chapters written when it was logged, and the chapters to send back.
+  chaptersDone    Int               @default(0)
+  chapters        Int[]             @default([])
+  /// REPLACE: the share of the old work that still fits (lowers the restart fee).
+  reusePercent    Int               @default(0)
+  /// The percent of the price charged, the fee, whether it was the free refinement.
+  feePercent      Float             @default(0)
+  fee             Float             @default(0)
+  free            Boolean           @default(false)
+  priceBefore     Float
+  priceAfter      Float
+  /// REPLACE: what must be paid in total before the new topic starts (the downpayment share of the new total).
+  requiredPaid    Float             @default(0)
+  extraDays       Int               @default(0)
+  /// The chapter scan: [{ chapter, title, aim, objectives }] mentions of the old wording.
+  impact          Json?
+  /// Per chapter, what applying it did: [{ chapter, outcome, error? }].
+  applyLog        Json?
+  requestedById   String?
+  requestedByName String?
+  acceptedAt      DateTime?
+  /// CLIENT (in their portal) or STAFF (the COO for them).
+  acceptedBy      String?
+  acceptedById    String?
+  /// The CEO let a new topic start before its top-up was paid.
+  onTrust         Boolean           @default(false)
+  appliedAt       DateTime?
+  appliedById     String?
+  cancelledAt     DateTime?
+  cancelReason    String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@unique([projectId, number])
+  @@index([status])
 }
