@@ -120,6 +120,9 @@ export async function openDataPause(idOrCode: string, afterChapter: number, acto
     throw new DataPauseError(`Chapter ${afterChapter} has not been written yet, so there is nothing to base the data request on.`);
   }
 
+  // Mode 2 (9 Dec 2026): a closed online questionnaire IS the data. EduCraft supplies it (the client is not asked).
+  const { onlineDataForPause, attachOnlineDataToPause } = await import("@/lib/services/questionnaire");
+  const onlineData = settings.mode === 2 && (await onlineDataForPause(project.id));
   let pause = await db.pipelinePause.findUnique({ where: { projectId_afterChapter: { projectId: project.id, afterChapter } } });
   if (!pause) {
     pause = await db.pipelinePause
@@ -130,11 +133,12 @@ export async function openDataPause(idOrCode: string, afterChapter: number, acto
           kind: pauseKind(settings.mode, afterChapter),
           mode: settings.mode,
           openedById: actor.userId,
-          suppliedByEduCraft: dataByEduCraftFor(project.dataByEduCraft, settings.mode),
+          suppliedByEduCraft: onlineData || dataByEduCraftFor(project.dataByEduCraft, settings.mode),
         },
       })
       .catch(async () => db.pipelinePause.findUniqueOrThrow({ where: { projectId_afterChapter: { projectId: project.id, afterChapter } } }));
   }
+  if (onlineData && pause.status === "OPEN") await attachOnlineDataToPause(project.id, pause.id).catch((e) => console.error("[data-pause] could not attach the questionnaire responses:", e));
   if (pause.formStatus === "READY" || pause.status !== "OPEN") return pause;
   if (pause.formStatus === "FAILED") {
     await db.pipelinePause.updateMany({ where: { id: pause.id, formStatus: "FAILED" }, data: { formStatus: "GENERATING", formError: null } });
@@ -759,12 +763,12 @@ export async function saveAnswers(projectDbId: string, pauseId: string, answers:
  * overwrites a clock already stopped (a hold, say), so a pause is never
  * counted twice and the earlier stop keeps its date.
  */
-async function stopProjectClock(projectDbId: string, at: Date): Promise<void> {
+export async function stopProjectClock(projectDbId: string, at: Date): Promise<void> {
   await db.project.updateMany({ where: { id: projectDbId, deadlinePausedAt: null }, data: { deadlinePausedAt: at } });
 }
 
 /** Ends the pause's clock inside a transaction: the dates move on by the days paused. Returns the days. */
-async function releaseClock(tx: Tx, projectDbId: string, clockPausedAt: Date | null, now: Date): Promise<number> {
+export async function releaseClock(tx: Tx, projectDbId: string, clockPausedAt: Date | null, now: Date): Promise<number> {
   if (!clockPausedAt) return 0;
   const days = pausedDaysBetween(clockPausedAt, now);
   const project = await tx.project.findUniqueOrThrow({ where: { id: projectDbId }, select: { internalDeadline: true, expectedDeliveryAt: true, expressDueAt: true } });

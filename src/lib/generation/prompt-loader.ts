@@ -71,6 +71,7 @@ import { FOOTNOTE_DENSITY, followsNalt, isLawSection, NALT_CHAPTER_TITLES, NALT_
 export type { CitationPlacement, ReferencingStyleKey } from "./referencing";
 
 import type { DegreeLevel } from "@/lib/degree-level";
+import { QUESTIONNAIRE_CHAPTER_NOTE } from "@/lib/questionnaire/report-text";
 
 const PROMPTS_ROOT = path.join(process.cwd(), "prompts");
 
@@ -135,6 +136,11 @@ export interface ChapterPromptInput {
    * Chapter 3's model, with the descriptive statistics and correlations computed from it.
    */
   secondaryData?: PromptSecondaryData;
+  /**
+   * Mode 2 (9 Dec 2026): the questionnaire HQ wrote, as the supervisor approved it (Chapters 1, 3 and 4).
+   * Absent for a client's own questionnaire, which arrives with the data instead.
+   */
+  questionnaire?: string;
 }
 
 export interface PromptSecondaryData {
@@ -1145,6 +1151,16 @@ export async function loadChapterPrompt(input: ChapterPromptInput): Promise<Asse
     const title = "THE PROJECT'S DATA";
     parts.push({ title, text: render(title, [neutralize(formatWorkerData(input.workerData))]) });
     used.push(`d3c:data from ${input.workerData.length} pause${input.workerData.length === 1 ? "" : "s"}`);
+  }
+
+  // Mode 2: the approved questionnaire, Chapters 1, 3 and 4 only.
+  if (input.questionnaire) {
+    if (input.mode !== 2 || (chapter !== 1 && chapter !== 3 && chapter !== 4)) {
+      throw new PromptAssemblyError("The questionnaire goes into Chapters 1, 3 and 4 of Mode 2 projects only.");
+    }
+    const title = "THE STUDY'S QUESTIONNAIRE";
+    parts.push({ title, text: render(title, [QUESTIONNAIRE_CHAPTER_NOTE[chapter], neutralize(input.questionnaire)]) });
+    used.push("mode2:approved questionnaire");
   }
 
   // D5: the fetched dataset, Mode 5 Chapters 4 and 5 only.

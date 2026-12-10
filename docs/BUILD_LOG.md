@@ -299,3 +299,33 @@ The founder uploads chapters written outside HQ (EC-00010, Chapters 1-5) so they
 - **Found on EC-00010:** the Chapter 5 upload also contains Chapter Four (every ST2 4.x and Figure 4.x failure came from that). The fix cuts it to Chapter Five; the founder should make sure Chapter 4's own upload is the right file.
 - **Dry run on the real files (Claude, nothing saved but AiUsageLog):** Chapter 4 in 37 s, 7 passages corrected + 4.5.1 Unit Testing / 4.5.2 Integration Testing / 4.5.3 System and Acceptance Testing drawn from Table 4.2, nothing left; Chapter 5 in 29 s, isolated + 1 passage + 5.5.1 Suggestions for Further Study, nothing left. About ₦85 for both. The AI support review (REF) is only proved in the real check.
 - Checks: `check:upload-fix` 105 (new), check:repair 54, check:chapter-gate 77; tsc + lint on HEAD plus this change alone. **Not browser-checked** (local sign-in needs a QA staff login on the shared DB); the founder pressing it on EC-00010 is the first live run.
+### Mode 2 writes its own questionnaire (10 Dec 2026, founder, from EC-00034) — Phase A
+- **Why:** EC-00034's supervisor (Law) wants a questionnaire as well as documents. Founder's calls: HQ writes the questionnaire itself, with no third-party tool, and it works for every department. The writer (the assigned specialist, or an admin) picks **Printed**, **Online form** or **Client's own**. The COO or CEO approves it and sends it to the client. The supervisor approves it or sends corrections through the client, and each round makes a new version. Phase B (the "also use secondary evidence" add-on for Modes 2 and 6, plus converting EC-00034) is still to come.
+- **Rules:** `src/lib/questionnaire/*`, pure, `npm run check:questionnaire` (89 checks).
+  - Content: Section A is demographics, then one Likert section per objective, with 4- or 5-point scales.
+  - It refuses leading or double-barrelled items, and EduCraft is never named.
+  - It runs on a state machine per actor: DRAFT → SUBMITTED → SENT → CORRECTIONS → FINAL; online forms go on to COLLECTING → CLOSED.
+- **Drafting:**
+  - Opus 5.5 (`SUPERVISOR_FACING_MODEL`) drafts it from the approved aim and objectives, with a strict tool, one retry with the problems, and usage logged as subsystem `questionnaire`.
+  - It runs in the background (`waitUntil` plus an 8-minute `draftingUntil` lease); the card polls and shows `draftError` with a "Write it again" button.
+  - "Rewrite from corrections" uses every open correction.
+- **Printed form:** follows Cynthia's annexures, through the same builder the report uses. In a whole report it prints after REFERENCES as Annexure 1 (informed consent) and Annexure 2 (the questionnaire).
+  - The gate leaves text under an ANNEXURE/APPENDIX Heading 1 out of the body-text and table rules (`Para.appendix`).
+  - `check:quality` proves the score is the same with the annexures and without them.
+- **Online form:** `/q/<token>` has no login and no branding; the browser tab reads just "Questionnaire".
+  - A random id kept in the browser, hashed per form, stops one phone answering twice; requests are rate-limited per IP and per form.
+  - Closing the form builds an .xlsx (plus CSV text) as ProjectFile `questionnaire_data`. When the Mode 2 data pause opens, it is attached as the data, and EduCraft, not the client, supplies it.
+- **Pipeline:**
+  - For Mode 2 with an HQ questionnaire, Chapter 3 onwards is held (`HOLD QUESTIONNAIRE`) until it is FINAL (printed) or CLOSED (online). `CLIENT_SUPPLIED` keeps the old behaviour.
+  - While it is SENT, CORRECTIONS or COLLECTING it stops the delivery clock, which restarts when it settles.
+  - Chapters 1, 3 and 4 receive the approved instrument as a prompt part, "THE STUDY'S QUESTIONNAIRE", with a note per chapter.
+- **Screens:** `QuestionnaireCard` on the admin project page (approver) and the worker's Report tab. `ClientQuestionnaireCard` on the client's Progress tab: download, the online link, "My supervisor approved it", or "asked for changes" with a note and an optional marked-up file (the upload policy lets the client upload while the questionnaire is with them).
+- **Tables:** `Questionnaire`, `QuestionnaireVersion`, `QuestionnaireCorrection`, `QuestionnaireResponse`. Migrations 20261209200000 / 20261210090000 / 20261210100000, applied by hand SQL + `db:deploy`; all of them cascade when a project is deleted.
+- **Live run (10 Dec, throwaway project EC-QATESTQ, Nursing, Mode 2, deleted afterwards):**
+  - First draft in 60 s: Section A with 7 items, then one Likert section per objective.
+  - Client changes → rewrite in 50 s (the correction resolved, Section D grew).
+  - FINAL released the clock; the chapter text and the annexures loaded; online form → 3 answers plus 1 duplicate device refused → CLOSED with the .xlsx/CSV.
+  - The public form was also checked in the browser at 375 px: 49/49 answered and submitted.
+  - Found and fixed on the way: titles repeating "SECTION A:" (the form printed it twice), and 5-second transaction timeouts on a slow database link (now 20 s, as the data pauses use).
+- **Not verified:** in real Word (WPS was open; Word never started); the staff and client cards in a browser (a local sign-in needs a QA staff login on the shared DB). No Mode 2 project exists yet: EC-00034 gets its questionnaire after the Phase B conversion.
+- Checks: questionnaire 89, quality 163, orchestrator 278, progress 90, dataform 107, dataupload 113, assembly 257, prompts, modes 90, rbac, generation 157, cleanup 62, chapter-gate 77, chapterdocx 256, paper 154, ent 122, nalt, deck 851; tsc on this commit alone.

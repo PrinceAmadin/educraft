@@ -48,6 +48,8 @@ import { DataPauseReviewCard } from "@/components/worker/DataPauseReviewCard";
 import { getAdminPauses, supplierSwitchOf } from "@/lib/services/data-pause";
 import { DataSupplierSwitch } from "@/components/projects/mode/DataSupplierSwitch";
 import { SecondaryDataCard } from "@/components/projects/mode/SecondaryDataCard";
+import { QuestionnaireCard } from "@/components/questionnaire/QuestionnaireCard";
+import { getQuestionnaireCard } from "@/lib/services/questionnaire";
 import { secondaryDataStatus } from "@/lib/services/secondary-data";
 import { GenerationDashboard } from "@/components/generation/GenerationDashboard";
 import { QualityGatePanel } from "@/components/generation/QualityGatePanel";
@@ -114,6 +116,8 @@ export default async function ProjectDetailPage({
     // Who does the implementation a data pause asks for (the "handled by EduCraft" switch).
     reportProject ? supplierSwitchOf(project.id) : Promise.resolve(null),
   ]);
+  // Mode 2: the questionnaire written in HQ (the card decides whether it applies).
+  const questionnaire = reportProject ? await getQuestionnaireCard(project.id).catch(() => null) : null;
   const adminBase = `/api/admin/projects/${encodeURIComponent(project.projectId)}`;
   // The HOG's leg under the cashflow version this project was created under.
   const structure = await cashflowForProjectId(db, project.id);
@@ -188,6 +192,14 @@ export default async function ProjectDetailPage({
                 ) : null}
                 {supplier?.applies ? (
                   <DataSupplierSwitch initial={supplier} endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/data-pause`} />
+                ) : null}
+                {questionnaire?.eligible ? (
+                  <QuestionnaireCard
+                    initial={questionnaire}
+                    endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/questionnaire`}
+                    filesBase={`/api/admin/projects/${encodeURIComponent(project.projectId)}`}
+                    approver
+                  />
                 ) : null}
                 {pauses.map((p) => (
                   <DataPauseReviewCard

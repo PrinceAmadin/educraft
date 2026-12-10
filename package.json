@@ -49,6 +49,7 @@
     "roster:seed": "dotenv -e .env.local -- tsx scripts/seed-ambassador-roster.ts",
     "catalogue:sync": "dotenv -e .env.local -- tsx scripts/sync-service-catalogue.ts",
     "check:assembly": "tsx scripts/check-assembly.ts",
+    "check:questionnaire": "tsx scripts/check-questionnaire.ts",
     "check:quality": "tsx scripts/check-quality.ts",
     "check:orchestrator": "tsx scripts/check-orchestrator.ts",
     "check:chapter-review": "tsx scripts/check-chapter-review.ts",

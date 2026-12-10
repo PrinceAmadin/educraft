@@ -222,11 +222,13 @@ export interface ChapterCardView {
 export const CHAPTER_WAIT_TEXT = {
   pause: (afterChapter: number) => `Waiting for the data (pause after Chapter ${afterChapter})`,
   secondaryData: "Waiting for the secondary data",
+  questionnaire: "Waiting for the supervisor to approve the questionnaire",
   notStarted: "Not started",
 } as const;
 
 /** Why chapter `n` is waiting: an active pause before it, or (Mode 5) the dataset. */
-export function waitingReason(n: number, opts: { activePauseAfter: number | null; mode: number | null; hasSecondaryData: boolean }): string {
+export function waitingReason(n: number, opts: { activePauseAfter: number | null; mode: number | null; hasSecondaryData: boolean; questionnaireWaiting?: boolean }): string {
+  if (opts.mode === 2 && n >= 3 && opts.questionnaireWaiting) return CHAPTER_WAIT_TEXT.questionnaire;
   if (opts.activePauseAfter !== null && opts.activePauseAfter < n) return CHAPTER_WAIT_TEXT.pause(opts.activePauseAfter);
   if (opts.mode === 5 && n >= 4 && !opts.hasSecondaryData) return CHAPTER_WAIT_TEXT.secondaryData;
   return CHAPTER_WAIT_TEXT.notStarted;

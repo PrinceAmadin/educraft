@@ -92,6 +92,7 @@ import { LANES, LANE_SLOTS, LANE_SLOTS_SETTING, laneFor, type GenerationLane } f
 import { importClientChapter } from "./client-chapter";
 import { confirmedClientFacts } from "@/lib/services/client-material";
 import { clientChapterFiles, readStoredFiles } from "@/lib/client-material/rules";
+import { questionnaireReady } from "@/lib/questionnaire/status";
 
 export { GENERATION_PAUSED_SETTING, currentRunner, generationPaused, getRunView, runViewKey, schedulerQuiet, type RunView } from "./orchestrator-view";
 
@@ -219,6 +220,8 @@ const PROJECT_FACTS = {
     select: { chapterNumber: true, textHash: true, status: true, lockedUntil: true, attempts: true, rewritable: true, failures: true },
   },
   pauses: { select: { id: true, afterChapter: true, status: true, formStatus: true, formError: true } },
+  // Mode 2 (9 Dec 2026): the questionnaire HQ wrote; Chapter 3 waits until it is settled.
+  questionnaire: { select: { status: true, format: true } },
   // Chapter review: each chapter's versions, for the COO's approvals.
   deliverables: {
     where: { kind: "CHAPTER" as const },
@@ -310,6 +313,7 @@ function factsFrom(run: OrchestratorRun, p: ProjectFacts, now: Date, maxRewrites
     pauses: p.pauses,
     hasDataset,
     clientChapters,
+    questionnaireReady: questionnaireReady(p.questionnaire),
     research: { state: researchState(p.researchJob), kept: p._count.references },
     gate: {
       ranAt: p.qaReview?.qualityRunAt ?? null,

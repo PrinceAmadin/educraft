@@ -17,6 +17,8 @@ import { WorkerDeliverablesPanel } from "@/components/worker/WorkerDeliverablesP
 import { DataPauseReviewCard } from "@/components/worker/DataPauseReviewCard";
 import { getWorkerPauseView } from "@/lib/services/data-pause";
 import { SecondaryDataCard } from "@/components/projects/mode/SecondaryDataCard";
+import { QuestionnaireCard } from "@/components/questionnaire/QuestionnaireCard";
+import { getQuestionnaireCard } from "@/lib/services/questionnaire";
 import { secondaryDataStatus } from "@/lib/services/secondary-data";
 import { GenerationDashboard } from "@/components/generation/GenerationDashboard";
 import { QualityGatePanel } from "@/components/generation/QualityGatePanel";
@@ -88,13 +90,15 @@ export default async function WorkerAssignmentPage({
   // D4: the report waits here for the client's data; the worker checks it (and may add their own).
   // D5: Mode 5 projects get their dataset fetched from the World Bank and the CBN once Chapter 3 is written.
   // D6: the report's live dashboard (null for anything that is not a written report).
-  const [pause, secondary, dashboard, approvedAim] = await Promise.all([
+  const [pause, secondary, dashboard, approvedAim, questionnaire] = await Promise.all([
     getWorkerPauseView(worker.id, project.projectId),
     secondaryDataStatus(project.id, project.projectId),
     // A specialist sees where the report's run stands, without the founder's and the COO's buttons (D9).
     generationDashboardFor(project.id, "worker"),
     // The approved aim and objectives, so a chapter corrected in Word keeps them word for word.
     approvedAimAndObjectives(project.id).catch(() => null),
+    // Mode 2: the questionnaire the specialist writes for the study.
+    getQuestionnaireCard(project.id).catch(() => null),
   ]);
   // D7b: the preliminary pages the report carries, read-only for the specialist (no staff names, no QA-copy note).
   const prelimView = dashboard ? await getPreliminaryPagesView(project.id).catch(() => null) : null;
@@ -106,6 +110,9 @@ export default async function WorkerAssignmentPage({
   const pauseCard = pause ? (
     // The file count is in the key: files added from the D6 banner remount the card with the new list.
     <DataPauseReviewCard key={`${pause.id}-${pause.status}-${pause.round}-${pause.files.length}`} initial={pause} actionEndpoint={`${routeBase}/data-pause`} uploadEndpoint={`${routeBase}/upload`} />
+  ) : null;
+  const questionnaireCard = questionnaire?.eligible ? (
+    <QuestionnaireCard initial={questionnaire} endpoint={`${routeBase}/questionnaire`} filesBase={routeBase} />
   ) : null;
   const secondaryCard = secondary.eligible ? (
     <SecondaryDataCard initial={secondary} endpoint={`${routeBase}/generation/fetch-secondary-data`} uploadEndpoint={`${routeBase}/generation/upload-secondary-data`} filesBase={routeBase} />
@@ -315,6 +322,7 @@ export default async function WorkerAssignmentPage({
             content: (
               <div className="space-y-8">
                 <ResearchPanel projectCode={project.projectId} generationState={deriveResearchPanelGenerationState(dashboard)} />
+                {dashboard ? null : questionnaireCard}
                 {dashboard ? null : secondaryCard}
               </div>
             ),
@@ -339,6 +347,7 @@ export default async function WorkerAssignmentPage({
                       />
                       <QualityGatePanel key={dashboard.run?.gateRanAt ?? "not-run"} endpoint={`${routeBase}/quality`} canRegenerate={false} />
                       {prelims ? <PreliminaryPagesCard initial={prelims} readOnly /> : null}
+                      {questionnaireCard}
                       {pauseCard}
                       {secondaryCard}
                     </div>

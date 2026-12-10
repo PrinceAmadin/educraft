@@ -142,6 +142,11 @@ export interface Para {
   chapter: number | null;
   /** In the body section (Chapter One onward). */
   body: boolean;
+  /**
+   * Under an ANNEXURE or APPENDIX heading (9 Dec 2026): an instrument such as the approved questionnaire, laid
+   * out as it was handed to respondents. Body-text and table rules do not apply to it.
+   */
+  appendix?: boolean;
 }
 
 export interface Doc {
@@ -192,10 +197,13 @@ export function readDoc(parts: DocxParts): Doc {
   // Walk the document in order: a table or a paragraph at a time.
   const token = /<w:tbl>[\s\S]*?<\/w:tbl>|<w:p(?:\s[^>]*)?>[\s\S]*?<\/w:p>/g;
   let pendingTable: Doc["tables"][number] | null = null;
+  let appendix = false;
   for (const m of doc.matchAll(token)) {
     const xml = m[0];
     const at = m.index ?? 0;
     if (xml.startsWith("<w:tbl>")) {
+      if (appendix) continue; // an instrument's own tables: no caption, no table rules
+
       const entry = {
         xml,
         chapter,
@@ -216,6 +224,7 @@ export function readDoc(parts: DocxParts): Doc {
       const n = word ? CHAPTER_WORDS.indexOf(word) + 1 : 0;
       if (n > 0) chapter = n;
       else if (at > bodyStart) chapter = null; // REFERENCES
+      if (at > bodyStart && /^(?:ANNEXURES?|APPENDIX|APPENDICES)\b/.test(text.trim())) appendix = true;
     }
     const para = {
       xml,
@@ -223,6 +232,7 @@ export function readDoc(parts: DocxParts): Doc {
       style,
       chapter: at > bodyStart ? chapter : null,
       body: at > bodyStart,
+      ...(appendix && style !== "Heading1" ? { appendix: true } : {}),
     };
     if (pendingTable) {
       pendingTable.after = para;
@@ -534,6 +544,7 @@ export function runFormattingChecks(
   const bodyProse = doc.outside.filter(
     (p) =>
       p.body &&
+      !p.appendix &&
       !p.style &&
       p.text.trim() &&
       !p.text.includes("[FIGURE PLACEHOLDER") &&

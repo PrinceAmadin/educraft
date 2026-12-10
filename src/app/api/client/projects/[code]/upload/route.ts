@@ -4,12 +4,14 @@ import { db } from "@/lib/db";
 import { MESSAGE_TARGET } from "@/lib/files/paths";
 import { handleUploadRequest } from "@/lib/files/upload-route";
 import { findClientProject } from "@/lib/services/client-portal";
+import { questionnaireAwaitingClient } from "@/lib/services/questionnaire";
 
 export const dynamic = "force-dynamic";
 
 /**
  * POST: the signed-in client uploads to their own project: a message attachment,
- * or (D4) a data file while the report waits for their data. Nothing else.
+ * (D4) a data file while the report waits for their data, or their supervisor's
+ * marked-up questionnaire while it is with them. Nothing else.
  */
 export async function POST(req: NextRequest, { params }: { params: { code: string } }) {
   const guard = await requireClient();
@@ -24,14 +26,21 @@ export async function POST(req: NextRequest, { params }: { params: { code: strin
     select: { id: true },
   });
 
+  // Or the supervisor's marked-up copy of the questionnaire, while it is with them.
+  const questionnaireId = await questionnaireAwaitingClient(project.id);
+
   return handleUploadRequest(req, {
     userId: guard.scope.userId,
     role: "CLIENT",
     projectDbId: project.id,
-    uploadContext: { ownsProject: true, activeDataPause: Boolean(openPause) },
+    uploadContext: { ownsProject: true, activeDataPause: Boolean(openPause), questionnaireWithClient: Boolean(questionnaireId) },
     checkTarget: async (purpose, targetId) => {
       if (purpose === "message") return targetId === MESSAGE_TARGET ? null : "Invalid upload.";
-      if (purpose === "data") return openPause && targetId === openPause.id ? null : "This project is not waiting for your files right now.";
+      if (purpose === "data") {
+        if (openPause && targetId === openPause.id) return null;
+        if (questionnaireId && targetId === questionnaireId) return null;
+        return "This project is not waiting for your files right now.";
+      }
       return "Invalid upload.";
     },
   });

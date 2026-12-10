@@ -25,6 +25,7 @@ import {
 } from "@/lib/generation/progress-events";
 import { queueStateFor } from "@/lib/services/generation-queue";
 import { getRunView, runViewForWorker, type RunView } from "@/lib/generation/orchestrator-view";
+import { questionnaireReady } from "@/lib/questionnaire/status";
 
 const ACTIVE_RUN: GenerationStatus[] = ["PENDING", "OUTLINING", "WRITING"];
 
@@ -111,7 +112,7 @@ export async function generationContext(projectId: string): Promise<ProjectGener
 }
 
 /** One card per chapter from the runs (a chapter with no run is pending, with the reason when known). */
-export function chapterCards(ctx: ProjectGenerationContext, runs: GenerationSnapshot[], opts: { activePauseAfter: number | null; hasSecondaryData: boolean; words?: Map<number, number> }): ChapterCardView[] {
+export function chapterCards(ctx: ProjectGenerationContext, runs: GenerationSnapshot[], opts: { activePauseAfter: number | null; hasSecondaryData: boolean; questionnaireWaiting?: boolean; words?: Map<number, number> }): ChapterCardView[] {
   return ctx.chapters.map((n) => {
     const run = runs.find((r) => r.chapterNumber === n);
     const base: ChapterCardView = {
@@ -126,7 +127,7 @@ export function chapterCards(ctx: ProjectGenerationContext, runs: GenerationSnap
       words: null,
       durationSeconds: null,
       error: null,
-      waitingFor: waitingReason(n, { activePauseAfter: opts.activePauseAfter, mode: ctx.mode, hasSecondaryData: opts.hasSecondaryData }),
+      waitingFor: waitingReason(n, { activePauseAfter: opts.activePauseAfter, mode: ctx.mode, hasSecondaryData: opts.hasSecondaryData, questionnaireWaiting: opts.questionnaireWaiting }),
     };
     if (!run) return base;
     if (run.status === "COMPLETED") {
@@ -185,12 +186,13 @@ export interface GenerationDashboardState {
 export async function generationDashboardFor(projectId: string, audience: "admin" | "worker" = "admin"): Promise<GenerationDashboardState | null> {
   const ctx = await generationContext(projectId);
   if (!ctx) return null;
-  const [runs, pauses, dataset, runView, timing] = await Promise.all([
+  const [runs, pauses, dataset, runView, timing, questionnaire] = await Promise.all([
     listGenerationSnapshots(projectId),
     listPauseSnapshots(projectId),
     ctx.mode === 5 ? db.projectFile.count({ where: { projectId, category: "secondary_data", deletedAt: null } }) : Promise.resolve(0),
     getRunView(projectId),
     reportTimingInput(projectId),
+    ctx.mode === 2 ? db.questionnaire.findUnique({ where: { projectId: ctx.projectId }, select: { status: true, format: true } }) : Promise.resolve(null),
   ]);
   const active = pauses.find(isPauseActive) ?? null;
   const words = await completedWords(runs);
@@ -198,7 +200,7 @@ export async function generationDashboardFor(projectId: string, audience: "admin
   return {
     projectCode: ctx.projectCode,
     mode: ctx.mode,
-    chapters: chapterCards(ctx, runs, { activePauseAfter: active?.afterChapter ?? null, hasSecondaryData: dataset > 0, words }),
+    chapters: chapterCards(ctx, runs, { activePauseAfter: active?.afterChapter ?? null, hasSecondaryData: dataset > 0, questionnaireWaiting: !questionnaireReady(questionnaire), words }),
     pause: active ? pauseView(active) : null,
     queue: await queueStateFor(projectId, phase),
     run: runView && audience === "worker" ? runViewForWorker(runView) : runView,

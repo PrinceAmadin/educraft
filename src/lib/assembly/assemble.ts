@@ -83,6 +83,8 @@ import {
   type Seg,
 } from "./text-rules";
 import { BLACK, FONT, PAGE, SINGLE, SIZE, STYLE, TEXT_WIDTH, reportStyles } from "./styles";
+import { ANNEXURE_TITLES, questionnaireAnnexureBlocks } from "@/lib/questionnaire/build-docx";
+import type { QuestionnaireContent } from "@/lib/questionnaire/types";
 import {
   FYP_PROFILE,
   PUBLICATION_COLUMN_WIDTH,
@@ -159,6 +161,12 @@ export interface AssemblyInput {
   /** Where the chapter text came from: every chapter approved, or a working copy. */
   source?: "approved" | "working-copy" | "ai";
   references: DocReference[];
+  /**
+   * Mode 2 (9 Dec 2026): the questionnaire HQ wrote, as the supervisor approved it. It is printed after
+   * the references as Annexure 1 (informed consent) and Annexure 2 (the questionnaire). Absent or null
+   * adds nothing, so every other report assembles byte for byte as before.
+   */
+  annexures?: QuestionnaireContent | null;
   /** Full reports get the preliminary pages; a chapter-based order is just its chapters. */
   includePrelims: boolean;
   /**
@@ -329,7 +337,7 @@ export async function loadAssemblyInput(
   const expected = opts.only ? all.filter((n) => opts.only!.includes(n)) : all;
 
   const given = opts.chapterText;
-  const [texts, references, settings, preliminaryRow] = await Promise.all([
+  const [texts, references, settings, preliminaryRow, annexures] = await Promise.all([
     given
       ? Promise.resolve({ chapters: [{ number: given.number, text: given.text }], media: given.media ?? new Map(), builtFrom: null, source: "working-copy" as const })
       : loadChapterTexts(project.id, expected, opts.source ?? "canonical"),
@@ -343,6 +351,8 @@ export async function loadAssemblyInput(
       where: { projectId: project.id },
       select: { acknowledgement: true, abstract: true, abbreviations: true, needsReview: true },
     }),
+    // The whole report only (never one chapter on its own): the approved questionnaire as its annexures.
+    given || opts.only ? Promise.resolve(null) : import("@/lib/services/questionnaire").then((m) => m.questionnaireForAnnexures(project.id)),
   ]);
   // Diagrams HQ drew itself ([IMAGE: diagram/<id>.png | …] lines in the AI text): chapter-figures.ts.
   const drawn = await import("@/lib/services/chapter-figures").then((m) => m.loadDiagramMedia(texts.chapters.map((c) => c.text)));
@@ -388,6 +398,7 @@ export async function loadAssemblyInput(
     builtFrom: texts.builtFrom,
     source: texts.source,
     references,
+    ...(annexures ? { annexures } : {}),
     includePrelims: !chapterBased,
     preliminary: preliminaryRow
       ? {
@@ -400,6 +411,13 @@ export async function loadAssemblyInput(
         }
       : null,
   };
+}
+
+/** Annexure 1 (informed consent) and Annexure 2 (the questionnaire), each from a new page, in the table of contents. */
+function annexurePages(content: QuestionnaireContent): (Paragraph | Table)[] {
+  const blocks = questionnaireAnnexureBlocks(content, { report: true });
+  const heading = (text: string) => new Paragraph({ heading: HeadingLevel.HEADING_1, pageBreakBefore: true, children: [plain(text, { bold: true })] });
+  return [heading(ANNEXURE_TITLES.consent), ...blocks.consent, heading(ANNEXURE_TITLES.questionnaire), ...blocks.questionnaire];
 }
 
 // ─── Small builders ──────────────────────────────────────────────────────────
@@ -1310,6 +1328,7 @@ export function buildReportDocument(input: AssemblyInput, opts: { front?: FrontP
     ...bodyChapters.flatMap((c, i) => chapterContent(c, i === 0, ctx)),
     ...(endnotes?.notes.length ? endnotesPages(endnotes.notes, ctx) : []),
     ...referencesPages(input, ctx, citedInNotes),
+    ...(input.annexures ? annexurePages(input.annexures) : []),
   ];
   const counts = { tables: report.chapters.reduce((n, c) => n + c.tables, 0), figures: report.chapters.reduce((n, c) => n + c.figures, 0) };
 

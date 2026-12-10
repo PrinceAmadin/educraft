@@ -63,7 +63,7 @@ export type AttentionReason =
   | "GATE_ERROR"
   | "PASSED_NOT_SUBMITTED";
 
-export type HoldReason = "PROJECT_ON_HOLD" | "AWAITING_CLIENT_INPUT" | "NOT_IN_PROGRESS" | "IN_QA" | "RESEARCH_RUNNING";
+export type HoldReason = "PROJECT_ON_HOLD" | "AWAITING_CLIENT_INPUT" | "NOT_IN_PROGRESS" | "IN_QA" | "RESEARCH_RUNNING" | "QUESTIONNAIRE";
 
 export type StopReason = "PROJECT_CANCELLED" | "PROJECT_REFUNDED" | "STOPPED_BY_PERSON";
 
@@ -157,6 +157,16 @@ export interface OrchestratorFacts {
    * `generation_parallel_chapters`). 1, or absent, is the old one-chapter-at-a-time order exactly.
    */
   maxParallel?: number;
+  /**
+   * Mode 2 (9 Dec 2026): the questionnaire HQ wrote is settled (the supervisor approved it; an online
+   * form has closed). False holds Chapter 3 onwards. Absent, or no questionnaire, never holds.
+   */
+  questionnaireReady?: boolean;
+}
+
+/** Chapter 3 describes the instrument and Chapter 4 analyses its answers: neither starts before it is settled. */
+export function waitsForQuestionnaire(f: Pick<OrchestratorFacts, "mode" | "questionnaireReady">, chapter: number): boolean {
+  return f.mode === 2 && chapter >= 3 && f.questionnaireReady === false;
 }
 
 export interface ReviewFact {
@@ -322,6 +332,8 @@ function decideSequential(f: OrchestratorFacts): Action {
     // The client already wrote it: their text is the chapter (it is checked like any other), nothing is written.
     if (f.clientChapters?.includes(next)) return { kind: "IMPORT_CHAPTER", chapter: next };
 
+    if (waitsForQuestionnaire(f, next)) return { kind: "HOLD", reason: "QUESTIONNAIRE" };
+
     for (const point of pausesBeforeChapter(f.mode, next)) {
       const pause = f.pauses.find((p) => p.afterChapter === point);
       if (pause?.status === "RESUMED") continue;
@@ -468,8 +480,8 @@ function decideParallel(f: OrchestratorFacts): Action {
       }
     }
     if (f.clientChapters?.includes(n)) return { kind: "IMPORT_CHAPTER", chapter: n };
-    let blocked: Action | null = null;
-    if (f.mode !== null) {
+    let blocked: Action | null = waitsForQuestionnaire(f, n) ? { kind: "HOLD", reason: "QUESTIONNAIRE" } : null;
+    if (!blocked && f.mode !== null) {
       for (const point of pausesBeforeChapter(f.mode, n)) {
         const pause = f.pauses.find((p) => p.afterChapter === point);
         if (pause?.status === "RESUMED") continue;
@@ -817,6 +829,7 @@ export const ORCHESTRATOR_TEXT = {
     NOT_IN_PROGRESS: "The project is not in progress (it needs a specialist who has accepted it). Generation carries on by itself when it is.",
     IN_QA: "The report is with QA. Nothing is written while it is there.",
     RESEARCH_RUNNING: "The research is running again. Generation starts when it finishes.",
+    QUESTIONNAIRE: "Chapters 1 and 2 are written. Chapter 3 starts once the supervisor has approved the questionnaire (or, for an online form, once it closes). See the questionnaire card.",
   } satisfies Record<HoldReason, string>,
   attention: {
     CHAPTER_FAILED: (chapter: number | null) => `${chapterName(chapter)} stopped after several failed attempts. The parts already written are kept.`,

@@ -32,6 +32,7 @@ import { proseParagraphs, splitSentences } from "../src/lib/quality/prose";
 import { parseStoredPath } from "../src/lib/files/paths";
 import { generatedReportPath } from "../src/lib/services/deliverables";
 import { FIXTURE_OBJECTIVES, FIXTURE_REFERENCES, FIXTURE_TITLE, fixtureChapters, type FixtureChapter } from "./fixtures/quality-fixture";
+import { QUESTIONNAIRE_FIXTURE } from "./fixtures/questionnaire-fixture";
 import { E_OBJECTIVES, E_REFERENCES, E_THEMATIC, E_TITLE, endnotesChapters } from "./fixtures/endnotes-fixture";
 
 let passed = 0;
@@ -69,6 +70,17 @@ const pagesWith = (over: Partial<NonNullable<AssemblyInput["preliminary"]>> = {}
   preliminary: { acknowledgement: GOOD_ACK, abstract: GOOD_ABSTRACT, abbreviations: [{ token: "SPSS", expansion: "Statistical Package for the Social Sciences" }], needsReview: false, ...over },
 });
 const OPENER = "In today’s rapidly evolving world, traders face new ways to pay.";
+
+/** Mode 2 (9 Dec 2026): the approved questionnaire printed as Annexures 1 and 2 costs the report nothing. */
+async function checkAnnexures(cleanScore: number) {
+  const run = await prepare(fixtureChapters(), { annexures: QUESTIONNAIRE_FIXTURE });
+  const res = finish(run.prepared, run.chapters);
+  const doc = run.prepared.parts.document;
+  eq("annexures: no check fails", failed(res.checks), []);
+  check("annexures: the same score as without them", res.score.qualityScore === cleanScore, String(res.score.qualityScore));
+  check("annexures: both titles are Heading 1, after the references", /ANNEXURE 1: INFORMED CONSENT/.test(doc) && doc.lastIndexOf("ANNEXURE 1: INFORMED") > doc.lastIndexOf(">REFERENCES<"));
+  check("annexures: the questionnaire's tables are in the report", (doc.match(/<w:cantSplit\/>/g) ?? []).length >= 22);
+}
 
 async function checkWrittenPrelims() {
   const written = await prepare(fixtureChapters(), pagesWith());
@@ -195,6 +207,7 @@ const replaceOnce = (s: string, a: string | RegExp, b: string) => {
   check("D7b: pages not written -> ST1 WARN naming them", statusOf(clean.checks, "ST1") === "WARN" && byId(clean.checks, "ST1").issues.some((i) => /^Not written: .*ABSTRACT/.test(i.message)), JSON.stringify(byId(clean.checks, "ST1").issues));
   check("D7b: no \"written by the specialist\" wording left in ST1", !byId(clean.checks, "ST1").issues.some((i) => /specialist/i.test(i.message)));
   await checkWrittenPrelims();
+  await checkAnnexures(clean.score.qualityScore);
   check("title page carries the degree (FIX 1, via the gate's build)", /BACHELOR OF SCIENCE \(B\.Sc\)/.test(prepared.parts.document));
 
   // ── Layer 1: one XML change, one failure ─────────────────────────────────

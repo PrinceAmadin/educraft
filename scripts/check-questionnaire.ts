@@ -1,0 +1,210 @@
+/**
+ * npm run check:questionnaire — the questionnaire HQ writes for a Mode 2 study
+ * (src/lib/questionnaire/*): the content rules, who may move it where, the
+ * version an edit writes, when Chapter 3 may start and the clock stops, the
+ * online answers and the data sheet, the chapters' text, and a printed Word
+ * file built and read back. No DB, no Claude. -- --out <dir> writes the .docx.
+ */
+import JSZip from "jszip";
+import { writeFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { normaliseContent, validateContent, itemCounts, AGREEMENT_SCALE, FREQUENCY_SCALE } from "../src/lib/questionnaire/rules";
+import { canDo, versionToWrite, questionnaireReady, questionnaireStopsClock, clientVisible, QUESTIONNAIRE_RULES } from "../src/lib/questionnaire/status";
+import { validateResponse, buildDataSheet, dataSheetCsv } from "../src/lib/questionnaire/responses";
+import { questionnairePromptText, QUESTIONNAIRE_CHAPTER_NOTE } from "../src/lib/questionnaire/report-text";
+import { buildQuestionnaireDocx, questionnaireAnnexureBlocks, ANNEXURE_TITLES, questionnaireFileName } from "../src/lib/questionnaire/build-docx";
+import type { QuestionnaireContent } from "../src/lib/questionnaire/types";
+import type { QuestionnaireFormat, QuestionnaireStatus } from "@prisma/client";
+import { QUESTIONNAIRE_FIXTURE, QUESTIONNAIRE_OBJECTIVES } from "./fixtures/questionnaire-fixture";
+import { decide, waitsForQuestionnaire, runLine, type OrchestratorFacts } from "../src/lib/generation/orchestrator-rules";
+import { waitingReason, CHAPTER_WAIT_TEXT } from "../src/lib/generation/progress-events";
+
+let failed = 0;
+let passed = 0;
+function eq(label: string, got: unknown, want: unknown) {
+  if (JSON.stringify(got) !== JSON.stringify(want)) {
+    failed++;
+    console.error(`FAIL ${label}\n     got ${JSON.stringify(got)}\n  wanted ${JSON.stringify(want)}`);
+  } else passed++;
+}
+function ok(label: string, cond: boolean) {
+  eq(label, cond, true);
+}
+
+const objectives = QUESTIONNAIRE_OBJECTIVES;
+const study = { objectives };
+const stmt = (n: number, prefix: string) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}${i + 1}`, text: `${prefix} statement number ${i + 1} about infection control.` }));
+const fixture = QUESTIONNAIRE_FIXTURE;
+
+// ─── Content rules ──────────────────────────────────────────────────────────
+const good = validateContent(fixture, study);
+eq("fixture passes", good.ok ? [] : good.problems, []);
+eq("letters assigned in order", fixture.sections.map((s) => s.letter), ["A", "B", "C"]);
+eq("defaults filled", [fixture.instruction.startsWith("Please tick"), fixture.closing, fixture.consent.salutation], [true, "THANK YOU FOR YOUR TIME AND CO-OPERATION.", "Dear Respondent,"]);
+eq("counts", itemCounts(fixture), { sections: 3, items: 23, scored: 20 });
+
+const problemsOf = (raw: unknown, s: typeof study | null = study) => {
+  const r = validateContent(raw, s);
+  return r.ok ? [] : r.problems;
+};
+const mutate = (fn: (c: QuestionnaireContent) => void) => {
+  const c = JSON.parse(JSON.stringify(fixture)) as QuestionnaireContent;
+  fn(c);
+  return c;
+};
+ok("missing objective refused", problemsOf(mutate((c) => c.sections.pop())).some((p) => p.includes("objective 2")));
+ok("Section A must be tick-box", problemsOf(mutate((c) => c.sections.reverse())).some((p) => p.startsWith("Section A must be")));
+ok("too few statements refused", problemsOf(mutate((c) => (c.sections[1].items = c.sections[1].items.slice(0, 3)))).some((p) => p.includes("5 to 15 statements")));
+ok("3-point scale refused", problemsOf(mutate((c) => (c.sections[1].scale = { labels: ["Yes", "Unsure", "No"], scores: [3, 2, 1] }))).some((p) => p.includes("4-point or 5-point")));
+ok("one-option tick refused", problemsOf(mutate((c) => (c.sections[0].items[0].options = ["Male"]))).some((p) => p.includes("options to tick")));
+ok("leading item refused", problemsOf(mutate((c) => (c.sections[1].items[0].text = "Don't you agree that hand washing matters?"))).some((p) => p.includes("leads the respondent")));
+ok("house name refused", problemsOf(mutate((c) => (c.consent.body[0] = "This was prepared by EduCraft."))).some((p) => p.includes("must not name")));
+ok("repeated question refused", problemsOf(mutate((c) => (c.sections[1].items[1].text = c.sections[1].items[0].text))).some((p) => p.includes("repeats")));
+ok("no signatory refused", problemsOf(mutate((c) => (c.consent.signatory = ""))).some((p) => p.includes("student's name")));
+eq("objective rule skipped without objectives", problemsOf(mutate((c) => c.sections.pop()), null), []);
+const dupIds = normaliseContent({ sections: [{ kind: "CHOICE", title: "x", items: [{ id: "a", text: "one", options: ["x", "y"] }, { id: "a", text: "two", options: ["x", "y"] }] }] });
+eq("duplicate item ids renamed", dupIds.sections[0].items.map((i) => i.id), ["a", "A2"]);
+const badScores = normaliseContent({ sections: [{ kind: "LIKERT", title: "x", scale: { labels: ["A", "B", "C", "D"], scores: [1, 1, 1, 1] }, items: [] }] });
+eq("scores rebuilt when not distinct", badScores.sections[0].scale?.scores, [4, 3, 2, 1]);
+
+// ─── Who may move it where ──────────────────────────────────────────────────
+const q = (status: QuestionnaireStatus, format: QuestionnaireFormat = "PRINTED") => ({ status, format });
+const to = (r: ReturnType<typeof canDo>) => (r.ok ? r.to : "refused");
+eq("writer submits a draft", to(canDo("submit", q("DRAFT"), "writer")), "SUBMITTED");
+eq("writer cannot approve", to(canDo("approve_send", q("SUBMITTED"), "writer")), "refused");
+eq("approver sends", to(canDo("approve_send", q("SUBMITTED"), "approver")), "SENT");
+eq("approver returns", to(canDo("return", q("SUBMITTED"), "approver")), "DRAFT");
+eq("client cannot see-and-approve a draft", to(canDo("client_approve", q("DRAFT"), "client")), "refused");
+eq("client approves the sent one", to(canDo("client_approve", q("SENT"), "client")), "FINAL");
+eq("client asks for changes", to(canDo("client_changes", q("SENT"), "client")), "CORRECTIONS");
+eq("approver records the supervisor", to(canDo("client_approve", q("SENT"), "approver")), "FINAL");
+eq("writer cannot record the supervisor", to(canDo("client_approve", q("SENT"), "writer")), "refused");
+eq("edit after corrections → draft", to(canDo("save", q("CORRECTIONS"), "writer")), "DRAFT");
+eq("no edit while with the client", to(canDo("save", q("SENT"), "writer")), "refused");
+eq("no edit once final", to(canDo("save", q("FINAL"), "approver")), "refused");
+eq("client cannot edit", to(canDo("save", q("DRAFT"), "client")), "refused");
+eq("printed never opens", to(canDo("open", q("FINAL", "PRINTED"), "approver")), "refused");
+eq("online opens after approval", to(canDo("open", q("FINAL", "ONLINE"), "approver")), "COLLECTING");
+eq("online closes", to(canDo("close", q("COLLECTING", "ONLINE"), "writer")), "CLOSED");
+eq("client's own: nothing to submit", to(canDo("submit", q("DRAFT", "CLIENT_SUPPLIED"), "approver")), "refused");
+eq("every action has a rule", Object.keys(QUESTIONNAIRE_RULES).length, 9);
+
+eq("draft edits overwrite", versionToWrite({ status: "DRAFT", currentVersion: 2 }), 2);
+eq("corrections start the next version", versionToWrite({ status: "CORRECTIONS", currentVersion: 2 }), 3);
+
+eq("no questionnaire never holds", questionnaireReady(null), true);
+eq("client's own never holds", questionnaireReady(q("DRAFT", "CLIENT_SUPPLIED")), true);
+eq("printed holds until final", [questionnaireReady(q("SENT")), questionnaireReady(q("FINAL"))], [false, true]);
+eq("online holds until closed", [questionnaireReady(q("FINAL", "ONLINE")), questionnaireReady(q("COLLECTING", "ONLINE")), questionnaireReady(q("CLOSED", "ONLINE"))], [false, false, true]);
+eq("clock stops with the client", (["DRAFT", "SUBMITTED", "SENT", "CORRECTIONS", "FINAL", "COLLECTING", "CLOSED"] as QuestionnaireStatus[]).map((s) => questionnaireStopsClock(q(s, "ONLINE"))), [false, false, true, true, false, true, false]);
+eq("client sees only what was sent", (["DRAFT", "SUBMITTED", "SENT"] as QuestionnaireStatus[]).map((s) => clientVisible({ status: s })), [false, false, true]);
+
+// ─── Online answers and the data sheet ──────────────────────────────────────
+const answersFor = (k: number, p: number, sex = "Female") => {
+  const a: Record<string, unknown> = { sex, age: "30–39", qual: "B.NSc", stray: "dropped" };
+  fixture.sections[1].items.forEach((it) => (a[it.id] = k));
+  fixture.sections[2].items.forEach((it) => (a[it.id] = String(p)));
+  return a;
+};
+const r1 = validateResponse(fixture, answersFor(4, 3));
+ok("a full answer passes", r1.ok);
+if (r1.ok) eq("stray keys dropped, strings scored", [r1.answers.stray, r1.answers.P1], [undefined, 3]);
+ok("unknown option refused", !validateResponse(fixture, answersFor(4, 3, "Other")).ok);
+ok("score off the scale refused", !validateResponse(fixture, answersFor(7, 3)).ok);
+ok("missing item refused", !validateResponse(fixture, { sex: "Male" }).ok);
+
+const sheet = buildDataSheet(fixture, [
+  { answers: (r1 as { answers: object }).answers, submittedAt: new Date("2026-12-10T09:00:00Z") },
+  { answers: { sex: "Male" }, submittedAt: new Date("2026-12-10T10:00:00Z") },
+]);
+eq("header row", sheet.rows[0].slice(0, 6), ["Respondent", "Submitted", "A1", "A2", "A3", "B1"]);
+eq("one row per respondent", sheet.rows.length, 3);
+eq("likert as score, tick as label", [sheet.rows[1][2], sheet.rows[1][5]], ["Female", 4]);
+eq("unanswered is blank", sheet.rows[2][5], "");
+eq("codebook values", sheet.columns[3].values, "4 = Strongly Agree; 3 = Agree; 2 = Disagree; 1 = Strongly Disagree");
+const csv = dataSheetCsv(sheet);
+ok("csv carries the codebook", csv.includes("\nCODEBOOK\nCode,Question,Values\n"));
+eq("csv quotes commas", dataSheetCsv({ columns: [], rows: [["a,b", 'say "hi"']] }).split("\n")[0], '"a,b","say ""hi"""');
+
+// ─── What the chapters read ─────────────────────────────────────────────────
+const text = questionnairePromptText(fixture, "PRINTED", objectives);
+ok("prompt names the sections", text.includes("SECTION B: KNOWLEDGE OF INFECTION PREVENTION AND CONTROL (measures objective 1"));
+ok("prompt carries the scale", text.includes("Strongly Agree (4)"));
+ok("prompt lists items by code", text.includes("C10. P statement number 10"));
+ok("prompt says printed", text.includes("printed questionnaire"));
+ok("online wording", questionnairePromptText(fixture, "ONLINE", objectives).includes("online form"));
+ok("chapter notes for 1, 3 and 4", [1, 3, 4].every((n) => QUESTIONNAIRE_CHAPTER_NOTE[n as 1 | 3 | 4].includes("exactly as the supervisor approved")));
+
+// ─── The printed Word file ──────────────────────────────────────────────────
+eq("a title that repeats 'Section A:' loses it", normaliseContent({ sections: [{ kind: "CHOICE", title: "SECTION A: BACKGROUND INFORMATION", items: [] }] }).sections[0].title, "BACKGROUND INFORMATION");
+eq("a title that merely starts with the word keeps it", normaliseContent({ sections: [{ kind: "CHOICE", title: "Sectional data", items: [] }] }).sections[0].title, "Sectional data");
+
+// ─── The pipeline: Chapter 3 waits for the settled questionnaire ────────────
+eq("mode 2, chapter 3, not ready: waits", waitsForQuestionnaire({ mode: 2, questionnaireReady: false }, 3), true);
+eq("chapters 1 and 2 never wait", [1, 2].map((n) => waitsForQuestionnaire({ mode: 2, questionnaireReady: false }, n)), [false, false]);
+eq("ready, absent, or another mode: never waits", [waitsForQuestionnaire({ mode: 2, questionnaireReady: true }, 3), waitsForQuestionnaire({ mode: 2 }, 4), waitsForQuestionnaire({ mode: 6, questionnaireReady: false }, 3)], [false, false, false]);
+{
+  const now = new Date("2026-12-10T10:00:00Z");
+  const done = (chapter: number) => ({ id: `c${chapter}`, chapter, status: "COMPLETED" as const, lockedUntil: null, lastStepAt: now, lastProgressAt: now, createdAt: now, startedAt: now, completedAt: new Date(now.getTime() - 3600_000), errorMessage: null });
+  const facts = (ready: boolean | undefined, maxParallel = 1): OrchestratorFacts => ({
+    now,
+    run: { status: "QUEUED", currentChapter: 3, reason: null, allowNoReferences: false, statementsReadAt: now, statementsAccepted: true, pauseDraftAttempts: 0, fetchAttempts: 0, gateAttempts: 0, gateRequestedAt: null, gateError: null, kickCount: 0, lastKickAt: null },
+    project: { status: "IN_PROGRESS", hasSpecialist: true },
+    mode: 2,
+    chapters: [1, 2, 3, 4, 5],
+    checkpoints: [done(1), done(2)],
+    pauses: [],
+    hasDataset: false,
+    research: { state: "PASSED", kept: 30 },
+    gate: { ranAt: null, lockedUntil: null, passed: null, score: null, total: null, autoSubmittedAt: null },
+    maxParallel,
+    questionnaireReady: ready,
+  });
+  eq("decide: holds before Chapter 3", decide(facts(false)), { kind: "HOLD", reason: "QUESTIONNAIRE" });
+  eq("decide (parallel): holds before Chapter 3", decide(facts(false, 3)), { kind: "HOLD", reason: "QUESTIONNAIRE" });
+  ok("decide: once settled, it carries on", decide(facts(true)).kind !== "HOLD");
+  ok("decide: no questionnaire, carries on", decide(facts(undefined)).kind !== "HOLD");
+  ok("the run line names the questionnaire", /questionnaire/i.test(runLine({ status: "HELD", currentChapter: 3, reason: "QUESTIONNAIRE" }, { score: null, total: null })));
+}
+eq("chapter card: Chapter 3 waits for the supervisor", waitingReason(3, { activePauseAfter: null, mode: 2, hasSecondaryData: false, questionnaireWaiting: true }), CHAPTER_WAIT_TEXT.questionnaire);
+eq("chapter card: Chapter 2 does not", waitingReason(2, { activePauseAfter: null, mode: 2, hasSecondaryData: false, questionnaireWaiting: true }), CHAPTER_WAIT_TEXT.notStarted);
+
+async function docxChecks() {
+  const blocks = questionnaireAnnexureBlocks(fixture);
+  eq("annexure 2 has one table per scored section", blocks.questionnaire.filter((b) => b.constructor.name === "Table").length, 2);
+  const buf = await buildQuestionnaireDocx(fixture);
+  const zip = await JSZip.loadAsync(buf);
+  const xml = await zip.file("word/document.xml")!.async("string");
+  const plain = xml.replace(/<[^>]+>/g, "");
+  ok("annexure 1 heading", plain.includes(ANNEXURE_TITLES.consent));
+  ok("annexure 2 heading", plain.includes(ANNEXURE_TITLES.questionnaire));
+  ok("title in capitals", plain.includes("QUESTIONNAIRE ON KNOWLEDGE AND PRACTICE"));
+  ok("consent signatory", plain.includes("Igbinovia Cynthia"));
+  ok("signature line", plain.includes("Signature:"));
+  ok("tick boxes in Section A", (plain.match(/☐/g) ?? []).length === 10);
+  ok("section headings", plain.includes("SECTION A: SOCIO-DEMOGRAPHIC DATA") && plain.includes("SECTION C: PRACTICE OF INFECTION PREVENTION AND CONTROL"));
+  ok("scored header", plain.includes("Strongly Agree (4)") && plain.includes("Never (1)"));
+  eq("tables", (xml.match(/<w:tbl>/g) ?? []).length, 2);
+  eq("every row kept on one page", (xml.match(/<w:cantSplit\/>/g) ?? []).length, 22);
+  eq("header rows repeat", (xml.match(/<w:tblHeader\/>/g) ?? []).length, 2);
+  ok("page break between annexures", xml.includes('<w:br w:type="page"/>'));
+  ok("closing line", plain.includes("THANK YOU FOR YOUR TIME AND CO-OPERATION."));
+  ok("Times New Roman", xml.includes('w:ascii="Times New Roman"'));
+  ok("no house name", !/edu\s*craft/i.test(plain));
+  eq("file name", questionnaireFileName("Knowledge & practice: IPC / nurses", 2), "Questionnaire v2 - Knowledge practice IPC nurses.docx");
+  const outAt = process.argv.indexOf("--out");
+  if (outAt > 0 && process.argv[outAt + 1]) {
+    mkdirSync(process.argv[outAt + 1], { recursive: true });
+    const file = join(process.argv[outAt + 1], "questionnaire-fixture.docx");
+    writeFileSync(file, buf);
+    console.log(`Wrote ${file}`);
+  }
+}
+
+docxChecks().then(() => {
+  if (failed) {
+    console.error(`\n${failed} check(s) failed, ${passed} passed`);
+    process.exit(1);
+  }
+  console.log(`Questionnaire rules hold (${passed} checks).`);
+});

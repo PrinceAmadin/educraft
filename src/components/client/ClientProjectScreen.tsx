@@ -15,6 +15,8 @@ import { ClientSupervisorTab } from "@/components/client/ClientSupervisorTab";
 import { ClientDataPauseBanner } from "@/components/client/ClientDataPauseBanner";
 import { getClientPauseView } from "@/lib/services/client-data-pause";
 import { ClientTopicCard } from "@/components/client/ClientTopicCard";
+import { ClientQuestionnaireCard } from "@/components/questionnaire/ClientQuestionnaireCard";
+import { getClientQuestionnaire } from "@/lib/services/questionnaire";
 import { getTopicView } from "@/lib/services/topic-view";
 import { ClientTopicChangeCard } from "@/components/client/ClientTopicChangeCard";
 import { getClientTopicChanges } from "@/lib/services/topic-change";
@@ -107,7 +109,7 @@ async function ProgressTab({ view, preview }: { view: ClientProjectView; preview
       </div>
     );
   }
-  const [updates, dataPause, topicChanges] = await Promise.all([
+  const [updates, dataPause, topicChanges, questionnaire] = await Promise.all([
     listUpdates(view.id, { take: 40, before: view.hideUpdatesFrom ? new Date(view.hideUpdatesFrom) : null }),
     // D4: the report waiting for the client's data files (only while one is active).
     view.dataPause ? getClientPauseView(view.id) : Promise.resolve(null),
@@ -119,12 +121,15 @@ async function ProgressTab({ view, preview }: { view: ClientProjectView; preview
         console.warn("[topic change] client card not loaded", error instanceof Error ? error.message : error);
         return [];
       }),
+    // Mode 2: the questionnaire for their supervisor (nothing until it is sent).
+    getClientQuestionnaire(view.id).catch(() => null),
   ]);
   const { progress, countdown } = view;
   const tone = progress.tone;
 
   return (
     <div className="space-y-10">
+      {questionnaire ? <ClientQuestionnaireCard projectCode={view.code} initial={questionnaire} preview={preview} /> : null}
       {topicChanges.map((c) => (
         <ClientTopicChangeCard key={`${c.id}-${c.status}`} projectCode={view.code} change={c} preview={preview} />
       ))}

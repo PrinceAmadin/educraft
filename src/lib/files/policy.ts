@@ -77,6 +77,8 @@ export interface UploadContext {
   ownsProject?: boolean;
   /** The project has a data pause waiting for the client's files. */
   activeDataPause?: boolean;
+  /** The project's questionnaire is with the client: they may attach their supervisor's marked-up copy. */
+  questionnaireWithClient?: boolean;
 }
 
 /**
@@ -87,7 +89,7 @@ export interface UploadContext {
 export function canUpload(role: UploaderRole, purpose: UploadPurpose, ctx: UploadContext = {}): boolean {
   if (purpose === "deliverable") return role === "WORKER" || role === "ADMIN";
   if (purpose === "data") {
-    if (role === "CLIENT") return ctx.ownsProject === true && ctx.activeDataPause === true;
+    if (role === "CLIENT") return ctx.ownsProject === true && (ctx.activeDataPause === true || ctx.questionnaireWithClient === true);
     return role === "WORKER" || role === "ADMIN";
   }
   return role === "CLIENT" || role === "ADMIN";

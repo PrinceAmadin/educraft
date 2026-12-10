@@ -102,5 +102,10 @@ export async function approvedChapterInput(projectIdOrCode: string, chapter: Cha
     workerData: await pauseDataForChapter(db, project.id, settings.mode, chapter),
     // D5: Mode 5 Chapters 4 and 5 get the dataset fetched for Chapter 3's model.
     secondaryData: await secondaryDataForChapter(db, project.id, settings.mode, chapter),
+    // Mode 2 (9 Dec 2026): the questionnaire HQ wrote, once the supervisor approved it, for Chapters 1, 3 and 4.
+    questionnaire:
+      settings.mode === 2 && (chapter === 1 || chapter === 3 || chapter === 4)
+        ? await (await import("@/lib/services/questionnaire")).questionnaireForChapters(project.id, brief.objectives ?? [])
+        : undefined,
   };
 }
