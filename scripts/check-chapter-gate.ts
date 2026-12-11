@@ -232,7 +232,8 @@ async function earlierIds(): Promise<string[]> {
     rewritePolicy({ status: "COMPLETE" }, "IN_PROGRESS"),
     rewritePolicy(null, "IN_PROGRESS"),
     rewritePolicy({ status: "GENERATING" }, "SUBMITTED"),
-  ], ["now", "now", "later", "never", "never", "never", "never"]);
+    rewritePolicy({ status: "HELD" }, "IN_PROGRESS"),
+  ], ["now", "now", "later", "never", "never", "never", "never", "later"]);
   const fact = gateFactFrom({ chapter: 3, outputHash: "h", gateRewriteNo: 1, check: { status: "FAILED", lockedUntil: null, attempts: 0, rewritable: true, failures: [{ id: "ST14", layer: "structural", severity: "MAJOR", status: "FAIL", chapter: 3, message: "Table 3.2 is never referred to in the text.", locations: [], fix: "Introduce it." }] }, mode: 2, pauses: [], hasDataset: false });
   check("facts: the rewrite brief lines are read from the stored failures", fact.check?.lines[0] === "[ST14] Table 3.2 is never referred to in the text. Fix: Introduce it." && fact.rewritesUsed === 1 && fact.barred === null, JSON.stringify(fact));
   const view = checkView({ status: "FAILED", passedCount: 40, applicable: 42, failures: fact.check ? [{ id: "ST14", message: "m", fix: null, locations: [{ quote: "q" }] }] : [], warnings: [], error: null, settledAt: now, costNaira: 48.5 }, false);

@@ -220,6 +220,8 @@ const WORKING = new Set(["IN_PROGRESS", "REVISION_NEEDED"]);
 /** Whether a rewrite can come: a live run on a project being worked on, or later once the project is back. */
 export function rewritePolicy(run: { status: string } | null, projectStatus: string): RewritePolicy {
   if (!run || run.status === "STOPPED" || run.status === "COMPLETE") return "never";
+  // A held run (waiting on a questionnaire, data or a person) repairs nothing until it resumes (11 Dec 2026).
+  if (run.status === "HELD") return "later";
   if (WORKING.has(projectStatus)) return "now";
   return HELD.has(projectStatus) ? "later" : "never";
 }

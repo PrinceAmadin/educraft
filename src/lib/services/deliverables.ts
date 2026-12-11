@@ -364,8 +364,11 @@ async function chapterGateViews(
       hasDataset: project._count.files > 0,
     });
     const step = chapterGateStep(fact, { now, maxRewrites, maxRepairs: repairsSettingAllowed(repairsSetting?.value), policy });
+    // A failed check whose repair or rewrite waits for the run (held, or the project paused) is the
+    // staff's to act on meanwhile: Fix these points, approve anyway or notes (11 Dec 2026, EC-00034).
+    const deferred = step.kind === "wait" && row?.status === "FAILED";
     aiText.set(cp.chapterNumber, {
-      stage: step.kind === "handover" ? "settled" : step.kind === "repair" ? "repairing" : step.kind === "rewrite" ? "rewriting" : "checking",
+      stage: step.kind === "handover" || deferred ? "settled" : step.kind === "repair" ? "repairing" : step.kind === "rewrite" ? "rewriting" : "checking",
       rewritesUsed: cp.gateRewriteNo,
       check: row && row.status !== "RUNNING" ? checkView(row, withCost) : null,
       // Staff only: diagrams still placeholders that HQ can draw ("Draw the figures").
