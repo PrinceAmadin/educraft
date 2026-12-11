@@ -13,6 +13,7 @@
  */
 
 import { isPublicationService, publicationBreakdown } from "./publication-pricing";
+import { isPerPageService, perPagePrice } from "./formatting/rules";
 
 export const CHAPTER_SERVICE_CODE = "FYP-CHAPTERS";
 export const THESIS_CHAPTER_SERVICE_CODE = "THESIS-CHAPTERS";
@@ -108,7 +109,11 @@ export function intakeBasePrice(input: {
   chapters?: readonly number[] | null;
   /** Publication orders only: how many papers from the one source report. */
   papers?: number | null;
+  /** Per-page formatting orders only: pages counted from the client's file (src/lib/formatting). */
+  pages?: number | null;
 }): number {
+  // Per page (11 Dec 2026): the base price IS the rate per page; no options.
+  if (isPerPageService(input.serviceCode)) return perPagePrice(input.basePrice, input.pages);
   if (isPublicationService(input.serviceCode)) return publicationBreakdown(input.papers, input.basePrice, input.variantAddon).total;
   const full = input.basePrice + input.variantAddon;
   if (!isChapterService(input.serviceCode)) return full;

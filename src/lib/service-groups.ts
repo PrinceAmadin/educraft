@@ -1,4 +1,5 @@
 import { formatNaira } from "@/lib/utils";
+import { isPerPageService } from "@/lib/formatting/rules";
 
 /**
  * How the public catalogue is organised.
@@ -27,6 +28,9 @@ export const SERVICE_GROUPS: ServiceGroup[] = [
   { key: "postgraduate", label: "Postgraduate reports", pill: "Postgraduate" },
   { key: "pgslides", label: "Postgraduate defence slides", pill: "PG slides" },
   { key: "publication", label: "Publication", pill: "Publication" },
+  // Per-page formatting (11 Dec 2026): Formatting, and Editing & Formatting, by level.
+  { key: "formatting", label: "Formatting & editing", pill: "Formatting" },
+  { key: "pgformatting", label: "Postgraduate formatting & editing", pill: "PG formatting" },
   { key: "chapters", label: "Chapter-based reports", pill: "Chapters" },
   { key: "presentations", label: "Other slides", pill: "Slides" },
   { key: "it", label: "IT report / seminar", pill: "IT" },
@@ -52,13 +56,13 @@ export interface ServiceTab {
 }
 
 export const SERVICE_TABS: ServiceTab[] = [
-  { key: "undergraduate", label: "Undergraduate", groups: ["topic", "fyp", "slides", "publication"] },
-  { key: "postgraduate", label: "Postgraduate", groups: ["topic", "postgraduate", "pgslides", "publication"] },
+  { key: "undergraduate", label: "Undergraduate", groups: ["topic", "fyp", "slides", "publication", "formatting"] },
+  { key: "postgraduate", label: "Postgraduate", groups: ["topic", "postgraduate", "pgslides", "publication", "pgformatting"] },
   { key: "chapters", label: "Chapter-based", groups: ["chapters"] },
   {
     key: "all",
     label: "All",
-    groups: ["topic", "fyp", "slides", "postgraduate", "pgslides", "publication", "chapters", "presentations", "it", "academic", "letters", "editing"],
+    groups: ["topic", "fyp", "slides", "postgraduate", "pgslides", "publication", "formatting", "pgformatting", "chapters", "presentations", "it", "academic", "letters", "editing"],
   },
 ];
 
@@ -81,6 +85,8 @@ const CODE_RULES: [RegExp, string][] = [
   [/-CHAPTERS$|^FYP-CHAP/, "chapters"],
   [/^TOPIC$/, "topic"],
   [/^PUB$/, "publication"],
+  [/^(FMT|EDFMT)-UG$/, "formatting"],
+  [/^(FMT|EDFMT)-PG$/, "pgformatting"],
   [/^(THESIS|PHD-THESIS)$/, "postgraduate"],
   [/^PPT-PG$/, "pgslides"],
   [/^(PPT-FYP|PPT-DEF)/, "slides"],
@@ -137,6 +143,8 @@ interface PricedService {
 export function priceLabel(service: PricedService): string {
   const code = service.serviceCode?.toUpperCase() ?? "";
   if (code.startsWith("FYP-CHAP") || code.endsWith("-CHAPTERS")) return "by chapter";
+  // Per-page formatting (11 Dec 2026): basePrice is the rate per page of 250 words.
+  if (isPerPageService(code)) return `${formatNaira(service.basePrice)} / page`;
   if (service.pricingModel === "QUOTE") return "Custom quote";
   if (service.pricingModel === "VARIABLE" && service.basePrice === 0) {
     const pct = service.description?.match(/(\d+(?:\.\d+)?)\s?%/);

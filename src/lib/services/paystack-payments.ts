@@ -1,4 +1,6 @@
 import { Prisma, type ProjectStatus } from "@prisma/client";
+import { isPerPageService } from "@/lib/formatting/rules";
+import { countOrderManuscript } from "@/lib/formatting/manuscript";
 import { db } from "@/lib/db";
 import { startExpressClock } from "@/lib/services/express";
 import { expressPriceFields } from "@/lib/express";
@@ -229,7 +231,14 @@ export async function initializeIntakePayment(
   if (isChapterService(input.serviceCode) && chapters.length === 0) {
     throw new PaystackPaymentError("Choose at least one chapter");
   }
-  const basePrice = intakeBasePrice({ serviceCode: input.serviceCode, basePrice: service.basePrice, variantAddon, chapters, papers: input.papers });
+  // Per page (11 Dec 2026): counted from the uploaded file here, never taken from the form.
+  let pages: number | null = null;
+  if (isPerPageService(input.serviceCode)) {
+    const counted = await countOrderManuscript(input.attachments);
+    if (!counted.ok) throw new PaystackPaymentError(counted.error);
+    pages = counted.pages;
+  }
+  const basePrice = intakeBasePrice({ serviceCode: input.serviceCode, basePrice: service.basePrice, variantAddon, chapters, papers: input.papers, pages });
   const express = expressPriceFields(service, basePrice, input, (m) => new PaystackPaymentError(m));
   const priceInputs = {
     basePrice,

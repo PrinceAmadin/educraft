@@ -238,6 +238,10 @@ const SERVICE_LEVEL: Record<string, DegreeLevel> = {
   // Chapter-based postgraduate work (founder, 8 Dec 2026): the level of the full service it follows.
   "THESIS-CHAPTERS": "MASTERS",
   "PHD-CHAPTERS": "PHD",
+  // Per-page formatting (11 Dec 2026): master's by default; the form asks master's or PhD
+  // and intake stores PHD when picked (src/lib/formatting/rules.ts).
+  "FMT-PG": "MASTERS",
+  "EDFMT-PG": "MASTERS",
 };
 
 export function degreeLevelForService(serviceCode: string | null | undefined): DegreeLevel {

@@ -442,6 +442,46 @@ export const SERVICE_CATALOGUE: CatalogueService[] = [
     description: "Priced at 20% of the original project cost.",
     expressDeliverySurcharge: EXPRESS_GENERAL,
   },
+
+  // ── Formatting arm (11 Dec 2026): per page of 250 words, counted from the client's file ──
+  // basePrice is the RATE PER PAGE (src/lib/formatting/rules.ts). Two tiers on one production
+  // line: Formatting never changes the student's words; Editing & Formatting also edits them.
+  {
+    serviceCode: "FMT-UG",
+    serviceName: "Formatting (Undergraduate)",
+    category: ServiceCategory.ACADEMIC,
+    basePrice: 100,
+    intakeFormTemplate: "formatting",
+    estimatedDays: 3,
+    description: "Your project laid out exactly the way your department expects. Your words stay as you wrote them. Priced per page of 250 words.",
+  },
+  {
+    serviceCode: "FMT-PG",
+    serviceName: "Formatting (Postgraduate)",
+    category: ServiceCategory.ACADEMIC,
+    basePrice: 150,
+    intakeFormTemplate: "formatting",
+    estimatedDays: 4,
+    description: "Your dissertation or thesis laid out exactly the way your school expects. Your words stay as you wrote them. Priced per page of 250 words.",
+  },
+  {
+    serviceCode: "EDFMT-UG",
+    serviceName: "Editing & Formatting (Undergraduate)",
+    category: ServiceCategory.ACADEMIC,
+    basePrice: 150,
+    intakeFormTemplate: "formatting",
+    estimatedDays: 6,
+    description: "Everything in Formatting, and we fix the writing, check your citations and make it pass our full quality check. Priced per page of 250 words.",
+  },
+  {
+    serviceCode: "EDFMT-PG",
+    serviceName: "Editing & Formatting (Postgraduate)",
+    category: ServiceCategory.ACADEMIC,
+    basePrice: 250,
+    intakeFormTemplate: "formatting",
+    estimatedDays: 8,
+    description: "Everything in Formatting, and we fix the writing, check your citations and make it pass our full quality check. Priced per page of 250 words.",
+  },
 ];
 
 /**
@@ -493,6 +533,10 @@ export const RETIRED_SERVICE_CODES = [
   "PROFILE",
   "EDIT-FYP-SM",
   "EDIT-FYP-LG",
+  // Replaced by the per-page formatting arm (founder, 11 Dec 2026): FMT-UG/PG and EDFMT-UG/PG.
+  // Old projects keep pointing at them.
+  "EDIT-SM",
+  "EDIT-LG",
 
   // The cart replaced the combos (founder, 8 Dec 2026): ticking a report and its
   // slides together saves the same amount, per extra service. Existing combo

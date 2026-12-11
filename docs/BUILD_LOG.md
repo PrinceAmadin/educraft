@@ -556,3 +556,35 @@ EC-00034's Chapter One passed (50/50) once ST13 was corrected (85f2d12), but the
 **The founder's client preview showed only the heading**, because the read-only preview hid the whole form. It now shows the form with its controls switched off, plus a note saying so.
 
 **Upload buttons.** "Add the marked Word file, photos or a PDF" ran off a 320 px screen. It now wraps.
+
+## Formatting arm, Phase 1: two per-page tiers on sale (11 Dec 2026)
+
+**Founder, 11 Dec:** a formatting job came in. Formatting is its own service, separate from editing, for undergraduate and postgraduate work, paid per page, with express. Plan: `~/.claude/plans/we-ve-just-got-a-whimsical-planet-of-2fdf39f8-…md`.
+
+**The founder's decisions:**
+1. **Two tiers, one production line.** *Formatting* changes only how the work looks and never the student's words. It guarantees the formatting rules and gives the client a free list of the writing problems it noticed. *Editing & Formatting* also works on the words (grammar, text that reads as machine-written, citations checked) and must pass the whole quality check.
+2. **A page is 250 words** (`WORDS_PER_PAGE`), counted by HQ from the uploaded Word file. The same file always gives the same price; spacing and font size cannot change it.
+3. **Rates are each service's `basePrice`** (Settings > Services, never in code): `FMT-UG` ₦100, `FMT-PG` ₦150, `EDFMT-UG` ₦150, `EDFMT-PG` ₦250 per page.
+4. Express stays: the existing per-day % schedule, applied to pages × rate.
+5. The client reads a plain explanation of the two tiers on the services page, the order form and their project page.
+
+**What shipped:**
+- **Rules:** `src/lib/formatting/rules.ts` (pure): the four codes, the tier, pages from words, the per-page price. `intakeBasePrice` gains a `pages` input. A per-page service ignores options and prices `rate × pages`; with no pages counted it prices 0, which the server refuses to charge.
+- **Counting:** `src/lib/formatting/page-count.ts` counts the visible text of `word/document.xml`. That covers prelims, chapters, tables, references and appendices. It skips headers and footers, comments, footnotes, deleted tracked changes and field codes. A tab or line break between runs separates words.
+  - `.doc`, PDF and anything that is not a Word file are refused, with Save As advice.
+  - Under 250 words (a scanned copy) or over 250,000 words, the client is sent to WhatsApp.
+- **The server always counts the file itself.** `countOrderManuscript` runs in `initializeIntakePayment`, `createIntakeProject` and the coupon quote; the form's number is only for the screen. `POST /api/intake/count-pages` (public, rate-limited 30 per 10 minutes) opens only our own Blob intake uploads.
+  - The count is frozen on `Project.billedWords` / `billedPages` (migration `20261211150000_formatting_pages`, applied live).
+- **The form:** template `formatting` (Your details → Your document → Delivery → Review). The document step holds:
+  - the tier explanation, with a link to switch tier;
+  - one required `.docx` upload (attachment category `manuscript`) with the live "N words = P pages × ₦rate" line;
+  - the topic, supervisor and referencing style, plus Master's or PhD on the PG codes (stored as `degreeLevel`);
+  - an optional department formatting guide and notes.
+- **The services page:** new groups "Formatting & editing" (Undergraduate tab) and "Postgraduate formatting & editing" (Postgraduate tab). Prices read "₦100 / page". The service page shows the page rule and the tier panel.
+- **The client project page** shows "What you ordered" with the tier panel and the page count it was priced on.
+- **Retired:** `EDIT-SM` and `EDIT-LG` (20–25% of an original cost, never payable online). They were already inactive live. Per-page services are kept out of the cart.
+- **Copy:** `src/lib/formatting/tier-copy.ts`. It never names software or automation; `check:formatting` scans it.
+
+**Checks:** `npm run check:formatting` (93): counting on real zipped .docx files, rounding, refusals, every pricing path, express on top, the catalogue, the form's rules, labels and groups, and the copy. `check:express`, `check:rbac`, `check:cart`, `check:degree-level`, `check:finance` and `check:cashflow-static` are green.
+
+**Not yet:** the four services exist only in `catalogue.ts` until `npm run catalogue:sync -- --only=FMT-UG,FMT-PG,EDFMT-UG,EDFMT-PG --apply`. The dry run shows exactly the four new services and nothing else; applying waits for the founder's word. Phase 2 (production: whole-document split, rebuild, word-fidelity check, rule profile, worker loop) and Phase 3 (the editing tier) are not built.

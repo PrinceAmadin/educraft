@@ -527,6 +527,11 @@ model Project {
   /// When the client was given the express fee back for a missed date.
   expressRefundedAt  DateTime?
 
+  /// Per-page formatting (11 Dec 2026): the words HQ counted in the client's file and the
+  /// pages they were billed as (words / 250, rounded up). Null on every other service.
+  billedWords        Int?
+  billedPages        Int?
+
   /// Pro bono job (marketing / visibility / admin's call). Price is 0, both
   /// payment legs are pre-cleared and payouts pre-marked paid, and it is left
   /// out of the finance dashboard's business-intelligence figures.

@@ -54,6 +54,8 @@ export function CouponField({
           expressDays: v.expressDays ?? null,
           referralCode: v.referralCode || null,
           email: v.email || null,
+          // Per-page orders: the server counts this file itself to price the code.
+          manuscriptUrl: (v.attachments ?? []).find((a) => a.category === "manuscript")?.url ?? null,
         }),
       });
       const data = await res.json().catch(() => ({}));

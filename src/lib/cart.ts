@@ -92,6 +92,8 @@ export function isReportService(s: Pick<CartService, "intakeFormTemplate" | "ser
 /** A service the cart can hold: fixed-price (a variable price is agreed on WhatsApp, one at a time). */
 export function isCartable(s: Pick<CartService, "pricingModel" | "basePrice" | "intakeFormTemplate">): boolean {
   if (s.pricingModel === "VARIABLE" && s.basePrice === 0) return false;
+  // Per-page formatting is priced from the client's own file, one order at a time (11 Dec 2026).
+  if (s.intakeFormTemplate === "formatting") return false;
   return s.intakeFormTemplate !== "academic_topic";
 }
 
@@ -131,7 +133,7 @@ export function cartProblem(lines: CartLine[], services: CartService[]): string 
     if (!s) return "One of the services you chose is no longer available.";
     if (seen.has(line.serviceCode)) return `${s.serviceName} is in your order twice. Use its quantity instead.`;
     seen.add(line.serviceCode);
-    if (!isCartable(s)) return `${s.serviceName} is priced on request. Order it on its own.`;
+    if (!isCartable(s)) return `${s.serviceName} cannot be combined with other services. Order it on its own.`;
     const n = Math.floor(Number(line.quantity));
     if (!(n >= 1) || n > maxCopies(s)) {
       return maxCopies(s) === 1

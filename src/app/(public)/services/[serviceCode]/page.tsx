@@ -16,6 +16,8 @@ import { resolveTemplate } from "@/lib/intake-templates";
 import { SERVICE_GROUPS, groupKeyFor, priceLabel, turnaroundLabel } from "@/lib/service-groups";
 import { getHqContact } from "@/lib/services/hq-contact";
 import { formatNaira } from "@/lib/utils";
+import { FormattingTierPanel } from "@/components/formatting/FormattingTierPanel";
+import { formatTierFor, otherTierCode, PAGE_RULE_TEXT } from "@/lib/formatting/rules";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +47,9 @@ export default async function ServiceDetailPage({ params }: { params: { serviceC
   const online = resolveTemplate(service.intakeFormTemplate) != null;
   const fixed = service.pricingModel === "FIXED" || (service.pricingModel === "VARIABLE" && service.basePrice > 0);
   const downpayment = Math.round((service.basePrice * service.downpaymentPercentage) / 100);
+  // Per-page formatting (11 Dec 2026): the price is per page of the client's own file.
+  const formatTier = formatTierFor(service.serviceCode);
+  const otherTier = otherTierCode(service.serviceCode);
 
   const options = service.variants.length
     ? [
@@ -87,6 +92,7 @@ export default async function ServiceDetailPage({ params }: { params: { serviceC
           {priceLabel(service)}
         </p>
 
+        {formatTier ? <p className="mt-3 max-w-[60ch] text-sm leading-relaxed text-muted-foreground">{PAGE_RULE_TEXT}</p> : null}
         {options.length ? (
           <ul className="mt-6 divide-y divide-border/80 border-y border-border/80">
             {options.map((o) => (
@@ -109,13 +115,24 @@ export default async function ServiceDetailPage({ params }: { params: { serviceC
           icon={LuWallet}
           label="To begin"
           value={
-            fixed && service.basePrice > 0
+            formatTier
+              ? `${service.downpaymentPercentage}% of the price for your pages`
+              : fixed && service.basePrice > 0
               ? `${service.downpaymentPercentage}% — ${formatNaira(downpayment)}${options.length ? " and up" : ""}`
               : `${service.downpaymentPercentage}% of the agreed price`
           }
         />
         <Fact icon={LuShieldCheck} label="Before delivery" value="Mandatory quality review" />
       </dl>
+
+      {formatTier ? (
+        <FormattingTierPanel
+          tier={formatTier}
+          heading="What you get"
+          switchHref={otherTier ? `/services/${otherTier}` : null}
+          className="mt-8"
+        />
+      ) : null}
 
       {/* ── What happens next ── */}
       <section className="mt-12" aria-labelledby="next-steps">

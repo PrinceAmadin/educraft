@@ -9,6 +9,7 @@ import { INTAKE_MODE_ANSWERS } from "@/lib/constants";
 import { namePartsShape, withComposedName } from "@/lib/validations/name-parts";
 import { INTAKE_ACCOUNT_TEXT, INTAKE_PASSWORD_MAX, INTAKE_PASSWORD_MIN } from "@/lib/intake-account";
 import { isTopicUpgradeService } from "@/lib/topics/rules";
+import { isPostgraduateFormatting } from "@/lib/formatting/rules";
 
 const projectTypeValues = Object.values(ProjectType) as [ProjectType, ...ProjectType[]];
 const referencingValues = Object.values(ReferencingStyle) as [ReferencingStyle, ...ReferencingStyle[]];
@@ -55,7 +56,8 @@ const experienceEntry = z.object({
  * browser to Vercel Blob, so only a Blob URL is ever accepted here, never an
  * arbitrary link.
  */
-export const ATTACHMENT_CATEGORIES = ["from_client", "department_outline"] as const;
+/** "manuscript" = the client's own document on a per-page formatting order (src/lib/formatting). */
+export const ATTACHMENT_CATEGORIES = ["from_client", "department_outline", "manuscript"] as const;
 export const MAX_ATTACHMENTS = 10;
 
 /**
@@ -104,6 +106,7 @@ export const INTAKE_TEMPLATES = [
   "career_cv",
   "design_presentation",
   "editing",
+  "formatting",
 ] as const;
 
 /**
@@ -120,6 +123,7 @@ export const DEPARTMENT_TEMPLATES: readonly (typeof INTAKE_TEMPLATES)[number][] 
   "academic_publication",
   "academic_topic",
   "academic_ent",
+  "formatting",
 ];
 
 /**
@@ -229,6 +233,12 @@ export const intakeSubmitSchema = z
     editingType: z.enum(["Editing", "Formatting", "Both", ""]).optional(),
     pageCount: optionalPositiveInt(5000),
 
+    // Formatting (per page, 11 Dec 2026). The word count is for the screen only:
+    // the server counts the manuscript itself every time it prices the order.
+    documentWords: optionalPositiveInt(1_000_000),
+    /** Postgraduate formatting only: which degree the work is for. */
+    postgradLevel: z.enum(["MASTERS", "PHD", ""]).optional(),
+
     // Requirements / shared
     departmentOutline: longText,
     proposalNotes: longText,
@@ -280,6 +290,7 @@ export const intakeSubmitSchema = z
       "academic_it",
       "academic_publication",
       "design_presentation",
+      "formatting",
     ].includes(v.template);
     if (needsTopic) {
       require("projectTitle", Boolean(v.projectTitle && v.projectTitle.length >= 3), "Enter the topic");
@@ -336,6 +347,13 @@ export const intakeSubmitSchema = z
     }
     if (v.template === "editing") {
       require("editingType", Boolean(v.editingType), "Choose editing or formatting");
+    }
+    if (v.template === "formatting") {
+      const manuscripts = (v.attachments ?? []).filter((a) => a.category === "manuscript");
+      require("attachments", manuscripts.length === 1, "Upload your project as a Word file (.docx)");
+      if (isPostgraduateFormatting(v.serviceCode)) {
+        require("postgradLevel", v.postgradLevel === "MASTERS" || v.postgradLevel === "PHD", "Choose master's or PhD");
+      }
     }
   })
   // One transform (check:prompt-loader reads the object two layers in): the composed

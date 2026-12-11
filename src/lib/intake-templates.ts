@@ -15,6 +15,7 @@ export const SUPPORTED_TEMPLATES = [
   "career_cv",
   "design_presentation",
   "editing",
+  "formatting",
 ] as const;
 
 export type IntakeTemplate = (typeof SUPPORTED_TEMPLATES)[number];
@@ -30,7 +31,9 @@ export function resolveTemplate(raw: string): IntakeTemplate | null {
   if (raw === "academic_ent") return "academic_ent";
   if (raw === "career_cv") return "career_cv";
   if (raw === "design_presentation") return "design_presentation";
-  if (raw === "editing" || raw === "formatting") return "editing";
+  if (raw === "editing") return "editing";
+  // Per-page Formatting / Editing & Formatting (11 Dec 2026): its own form.
+  if (raw === "formatting") return "formatting";
   return null;
 }
 
@@ -101,6 +104,12 @@ export const TEMPLATE_STEPS: Record<IntakeTemplate, StepDef[]> = {
     { id: "personal", label: "Your details" },
     { id: "editing", label: "Editing" },
     { id: "files", label: "Document" },
+    { id: "review", label: "Review" },
+  ],
+  formatting: [
+    { id: "personal", label: "Your details" },
+    { id: "document", label: "Your document" },
+    { id: "delivery", label: "Delivery" },
     { id: "review", label: "Review" },
   ],
 };

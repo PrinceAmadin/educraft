@@ -36,6 +36,9 @@ import { chapterListLabel, intakeBasePrice, isChapterService, normalizeChapters 
 import { isPublicationService, paperCountLabel, PUBLICATION_PRICING_TEXT } from "@/lib/publication-pricing";
 import { MAX_REPORT_CHAPTERS } from "@/lib/deliverables";
 import { AttachmentsField, UploadBusyContext } from "@/components/intake/AttachmentsField";
+import { ManuscriptField } from "@/components/intake/ManuscriptField";
+import { FormattingTierPanel } from "@/components/formatting/FormattingTierPanel";
+import { formatTierFor, isPerPageService, isPostgraduateFormatting, otherTierCode, PAGE_RULE_TEXT, pagesFromWords } from "@/lib/formatting/rules";
 import { VariantField, type ServiceVariantProp } from "@/components/intake/VariantField";
 import { ModeAnswerField } from "@/components/intake/ModeAnswerField";
 import { cn, formatNaira } from "@/lib/utils";
@@ -208,6 +211,12 @@ const STEP_FIELDS: Record<IntakeTemplate, Record<string, (keyof IntakeSubmitInpu
     files: ["specialInstructions"],
     review: ["agreeTerms"],
   },
+  formatting: {
+    personal: ["surname", "firstName", "middleName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
+    document: ["attachments", "documentWords", "projectTitle", "postgradLevel", "supervisorName", "referencingStyle", "specialInstructions"],
+    delivery: ["isExpressDelivery", "expressDays"],
+    review: ["agreeTerms"],
+  },
 };
 
 export function IntakeForm({
@@ -299,6 +308,7 @@ export function IntakeForm({
       colorScheme: "",
       designStyle: "",
       editingType: "",
+      postgradLevel: "",
       departmentOutline: "",
       proposalNotes: "",
       specialInstructions: "",
@@ -525,12 +535,15 @@ export function IntakeForm({
   // only feeds the figures on screen, and the order is priced again on submit.
   const [coupon, setCoupon] = React.useState<AppliedCoupon | null>(null);
 
+  // Per page: the pages the server counted in the uploaded file (shown only; priced again on submit).
+  const countedPages = pagesFromWords(Number(watch("documentWords") ?? 0) || 0);
   const expressBase = intakeBasePrice({
     serviceCode: service.serviceCode,
     basePrice: service.basePrice,
     variantAddon,
     chapters: chosenChapters,
     papers: chosenPapers,
+    pages: countedPages,
   });
   // Express: the fee for the exact day picked (shown only; the server prices it again).
   const expressPick =
@@ -898,6 +911,10 @@ function StepContent({
       return <PresentationDesignStep />;
     case "editing":
       return <EditingStep service={service} />;
+    case "document":
+      return <FormattingDocumentStep service={service} />;
+    case "delivery":
+      return <FormattingDeliveryStep service={service} />;
     case "files":
       return <FilesStep template={template} service={service} />;
     case "review":
@@ -2037,6 +2054,69 @@ function EditingStep({ service }: { service: ServiceProp }) {
   );
 }
 
+// ── Formatting (per page, 11 Dec 2026) ───────────────────────
+
+function FormattingDocumentStep({ service }: { service: ServiceProp }) {
+  const {
+    register,
+    formState: { errors },
+  } = useFormContext<IntakeSubmitInput>();
+  const tier = formatTierFor(service.serviceCode) ?? "FORMAT_ONLY";
+  const other = otherTierCode(service.serviceCode);
+  const postgraduate = isPostgraduateFormatting(service.serviceCode);
+  return (
+    <div className="space-y-6">
+      <h2 className="text-lg font-semibold tracking-tight text-foreground">Your document</h2>
+      <FormattingTierPanel tier={tier} heading={`What ${tier === "FORMAT_ONLY" ? "Formatting" : "Editing & Formatting"} covers`} switchHref={other ? `/intake/${other}` : null} />
+      <Field
+        label="Your project"
+        required
+        htmlFor="manuscript"
+        hint={PAGE_RULE_TEXT}
+      >
+        <ManuscriptField ratePerPage={service.basePrice} error={errors.attachments?.message as string | undefined} />
+      </Field>
+      <Field label="Topic" required htmlFor="projectTitle" error={errors.projectTitle?.message as string | undefined}>
+        <Input id="projectTitle" {...register("projectTitle")} />
+      </Field>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {postgraduate ? (
+          <Field label="Degree" required htmlFor="postgradLevel" error={errors.postgradLevel?.message as string | undefined}>
+            <Select id="postgradLevel" {...register("postgradLevel")}>
+              <option value="">Select</option>
+              <option value="MASTERS">Master&apos;s</option>
+              <option value="PHD">PhD</option>
+            </Select>
+          </Field>
+        ) : null}
+        <Field label="Supervisor's name" htmlFor="supervisorName">
+          <Input id="supervisorName" {...register("supervisorName")} />
+        </Field>
+        <ReferencingField />
+      </div>
+      <Field
+        label="Your department's formatting guide"
+        htmlFor="att-guide"
+        hint="If your department or supervisor gave you a format to follow, attach it and we will follow it (optional)"
+      >
+        <AttachmentsField bare id="att-guide" category="department_outline" />
+      </Field>
+      <Field label="Anything your supervisor insists on" htmlFor="specialInstructions" hint="Optional">
+        <Textarea id="specialInstructions" rows={4} {...register("specialInstructions")} />
+      </Field>
+    </div>
+  );
+}
+
+function FormattingDeliveryStep({ service }: { service: ServiceProp }) {
+  return (
+    <div className="space-y-5">
+      <h2 className="text-lg font-semibold tracking-tight text-foreground">Delivery</h2>
+      <DeliveryField service={service} />
+    </div>
+  );
+}
+
 // ── Files step (shared) ──────────────────────────────────────
 
 function FilesStep({ template, service }: { template: IntakeTemplate; service: ServiceProp }) {
@@ -2130,6 +2210,15 @@ function ReviewStep({
         ) : null}
         {template === "academic_it" && v.companyName ? <Row label="Company" value={v.companyName} /> : null}
         {template === "editing" && v.editingType ? <Row label="Service" value={v.editingType} /> : null}
+        {isPerPageService(service.serviceCode) && v.documentWords ? (
+          <Row
+            label="Pages"
+            value={`${pagesFromWords(Number(v.documentWords)).toLocaleString("en-NG")} (${Number(v.documentWords).toLocaleString("en-NG")} words) × ${formatNaira(service.basePrice)}`}
+          />
+        ) : null}
+        {isPostgraduateFormatting(service.serviceCode) && v.postgradLevel ? (
+          <Row label="Degree" value={v.postgradLevel === "PHD" ? "PhD" : "Master's"} />
+        ) : null}
         {isChapterService(service.serviceCode) ? (
           <Row label="Chapters" value={chapterListLabel(v.chapters ?? [])} />
         ) : null}

@@ -5,6 +5,8 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { intakeBasePrice, normalizeChapters } from "@/lib/chapter-pricing";
 import { computePrice } from "@/lib/pricing";
 import { expressPriceFields } from "@/lib/express";
+import { isPerPageService } from "@/lib/formatting/rules";
+import { countManuscriptUrl } from "@/lib/formatting/manuscript";
 import { CouponError, prospectiveLegs, resolveCouponForOrder } from "@/lib/services/finance/coupons";
 
 const schema = z
@@ -18,6 +20,7 @@ const schema = z
     expressDays: z.coerce.number().int().min(1).max(365).nullish(),
     referralCode: z.string().trim().max(40).nullish(),
     email: z.string().trim().max(200).nullish(),
+    manuscriptUrl: z.string().trim().max(600).nullish(),
   })
   .strict();
 
@@ -65,12 +68,20 @@ export async function POST(req: NextRequest) {
   const variantAddon = input.serviceVariantId
     ? (service.variants.find((v) => v.id === input.serviceVariantId)?.priceAddon ?? 0)
     : 0;
+  // Per page: counted from the client's uploaded file here, never a number the browser sent.
+  let pages: number | null = null;
+  if (isPerPageService(input.serviceCode)) {
+    const counted = input.manuscriptUrl ? await countManuscriptUrl(input.manuscriptUrl) : null;
+    if (!counted?.ok) return NextResponse.json({ ok: false, reason: counted?.error ?? "Upload your document first." }, { status: 400 });
+    pages = counted.pages;
+  }
   const basePrice = intakeBasePrice({
     serviceCode: input.serviceCode,
     basePrice: service.basePrice,
     variantAddon,
     chapters: normalizeChapters(input.chapters, input.serviceCode),
     papers: input.papers,
+    pages,
   });
   // Express: the fee for the days picked, from the CEO's schedule (never a figure the browser sent).
   let express: ReturnType<typeof expressPriceFields>;

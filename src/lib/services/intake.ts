@@ -1,4 +1,6 @@
 import { Prisma } from "@prisma/client";
+import { isPerPageService, isPostgraduateFormatting } from "@/lib/formatting/rules";
+import { countOrderManuscript } from "@/lib/formatting/manuscript";
 import { db } from "@/lib/db";
 import { loginForEmail } from "@/lib/services/account-links";
 import { attachIntakeLogin, IntakeAccountError, passwordHashForNewLogin } from "@/lib/services/intake-account";
@@ -234,7 +236,14 @@ export async function submitIntake(
   }
   const topicSettings = topic ? await getTopicSettings() : null;
   const papers = normalizePaperCount(input.papers);
-  const basePrice = intakeBasePrice({ serviceCode: input.serviceCode, basePrice: service.basePrice, variantAddon, chapters, papers });
+  // Per page (11 Dec 2026): the server counts the client's file itself, every time.
+  let manuscript: { words: number; pages: number } | null = null;
+  if (isPerPageService(input.serviceCode)) {
+    const counted = await countOrderManuscript(input.attachments);
+    if (!counted.ok) throw new IntakeError(counted.error);
+    manuscript = { words: counted.words, pages: counted.pages };
+  }
+  const basePrice = intakeBasePrice({ serviceCode: input.serviceCode, basePrice: service.basePrice, variantAddon, chapters, papers, pages: manuscript?.pages ?? null });
   // Express (8 Dec 2026): priced from the days picked under today's schedule, then
   // frozen on the project. A topic deposit and a free job are never express.
   const express = topic || proBono
@@ -525,7 +534,11 @@ export async function submitIntake(
           hodName: input.hodName || null,
           projectType: input.projectType ? input.projectType : "NOT_APPLICABLE",
       // The service says what level the work is, so the form asks no extra question.
-      degreeLevel: degreeLevelForService(topicIntent?.serviceCode ?? input.serviceCode),
+      degreeLevel: isPostgraduateFormatting(input.serviceCode)
+        ? (input.postgradLevel === "PHD" ? "PHD" : "MASTERS")
+        : degreeLevelForService(topicIntent?.serviceCode ?? input.serviceCode),
+      billedWords: manuscript?.words ?? null,
+      billedPages: manuscript?.pages ?? null,
           ...(topicIntent && topicSettings
             ? {
                 topicDeposit: true,

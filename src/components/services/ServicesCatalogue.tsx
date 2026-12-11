@@ -19,6 +19,7 @@ import {
   type CartLine,
 } from "@/lib/cart";
 import { isPublicationService, MAX_PAPERS } from "@/lib/publication-pricing";
+import { isPerPageService } from "@/lib/formatting/rules";
 import { Input } from "@/components/ui/input";
 import {
   baseOptionLabel,
@@ -455,7 +456,8 @@ function ServiceRow({
   const publication = isPublicationService(service.serviceCode);
   const reduced = useReducedMotion();
   const hasOptions = service.variants.length > 0;
-  const showRange = service.pricingModel === "VARIABLE" && service.basePrice > 0 && service.description;
+  // A range's figures, or what a per-page formatting tier does, sit under the name.
+  const showRange = ((service.pricingModel === "VARIABLE" && service.basePrice > 0) || isPerPageService(service.serviceCode)) && service.description;
   const panelId = `options-${service.id}`;
 
   const name = hasOptions ? (

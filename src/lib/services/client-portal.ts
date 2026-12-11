@@ -72,7 +72,9 @@ const viewSelect = {
   expectedDeliveryAt: true,
   deadlinePausedAt: true,
   createdAt: true,
-  service: { select: { serviceName: true } },
+  service: { select: { serviceName: true, serviceCode: true } },
+  billedWords: true,
+  billedPages: true,
   researchJob: { select: { status: true } },
   deliverables: {
     where: { archivedAt: null, kind: "CHAPTER" },
@@ -103,7 +105,9 @@ type ViewRow = {
   expectedDeliveryAt: Date | null;
   deadlinePausedAt: Date | null;
   createdAt: Date;
-  service: { serviceName: string };
+  service: { serviceName: string; serviceCode: string };
+  billedWords: number | null;
+  billedPages: number | null;
   researchJob: { status: string } | null;
   deliverables: { title: string; versions: { id: string }[] }[];
   pauses: { status: string }[];
@@ -122,6 +126,10 @@ export interface ClientProjectView {
   code: string;
   title: string;
   serviceName: string;
+  serviceCode: string;
+  /** Per-page formatting: what HQ counted in the client's file (null on other services). */
+  billedWords: number | null;
+  billedPages: number | null;
   status: ProjectStatus;
   isProBono: boolean;
   price: number;
@@ -195,6 +203,9 @@ function toView(raw: ViewRow, heldFrom: ProjectStatus | null, unreadMessages: nu
     code: row.projectId,
     title: row.projectTitle?.trim() || row.service.serviceName,
     serviceName: row.service.serviceName,
+    serviceCode: row.service.serviceCode,
+    billedWords: row.billedWords,
+    billedPages: row.billedPages,
     status: row.status,
     isProBono: row.isProBono,
     price: row.price,

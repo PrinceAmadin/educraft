@@ -1,4 +1,7 @@
 import { LuCalendarClock, LuCircleCheck, LuHourglass, LuPause, LuTriangleAlert } from "react-icons/lu";
+import { FormattingTierPanel } from "@/components/formatting/FormattingTierPanel";
+import { formatTierFor, pagesLine } from "@/lib/formatting/rules";
+import { TIER_COPY } from "@/lib/formatting/tier-copy";
 import type { ClientProjectView } from "@/lib/services/client-portal";
 import { getClientPayments } from "@/lib/services/client-portal";
 import { listUpdates } from "@/lib/services/client-updates";
@@ -141,6 +144,7 @@ async function ProgressTab({ view, preview }: { view: ClientProjectView; preview
   ]);
   const { progress, countdown } = view;
   const tone = progress.tone;
+  const formatTier = formatTierFor(view.serviceCode);
 
   return (
     <div className="space-y-10">
@@ -219,6 +223,17 @@ async function ProgressTab({ view, preview }: { view: ClientProjectView; preview
         <h2 className="mb-4 text-base font-semibold text-foreground">Steps</h2>
         <StatusStepper steps={progress.steps} />
       </section>
+
+      {formatTier ? (
+        <div className="space-y-3">
+          <FormattingTierPanel tier={formatTier} heading={`What you ordered: ${TIER_COPY[formatTier].name}`} />
+          {view.billedPages && view.billedWords ? (
+            <p className="text-sm text-muted-foreground">
+              Priced on <span className="font-mono tabular-nums text-foreground">{pagesLine(view.billedWords, view.billedPages)}</span> counted in the file you sent us.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       <section>
         <h2 className="mb-4 text-base font-semibold text-foreground">Updates</h2>
