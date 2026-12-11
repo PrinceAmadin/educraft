@@ -13,8 +13,6 @@ import { MIN_MERGE } from "@/lib/chapter-merge";
 import { MergeChaptersControl } from "@/components/documents/MergeChaptersControl";
 import { LuFileArchive } from "react-icons/lu";
 
-const QA_PASSED = ["APPROVED", "BALANCE_VERIFIED", "DELIVERED", "SUPERVISOR_CORRECTIONS", "COMPLETED"];
-
 function payState(p: ProjectDetail): string {
   if (p.isProBono) return "Pro bono: both payments count as paid.";
   const down = p.downpaymentStatus === "Verified" ? "Downpayment paid" : "Downpayment not paid";
@@ -51,7 +49,6 @@ export async function DocumentsTab({
     clientId: project.client.clientId,
     documentsUrl: `${siteUrl()}${clientProjectPath(project.projectId, "documents")}`,
   };
-  const canReleaseFinal = QA_PASSED.includes(project.status);
   const active = deliverables.filter((d) => !d.archived);
   const archived = deliverables.filter((d) => d.archived);
   const withPdf = job?.references.filter(hasPdf).length ?? 0;
@@ -111,7 +108,7 @@ export async function DocumentsTab({
               key={d.id}
               projectCode={project.projectId}
               deliverable={d}
-              canReleaseFinal={canReleaseFinal}
+              projectStatus={project.status}
               isSuperAdmin={isSuperAdmin}
               contact={contact}
               chapterReview={chapterReview}
@@ -131,7 +128,7 @@ export async function DocumentsTab({
                   key={d.id}
                   projectCode={project.projectId}
                   deliverable={d}
-                  canReleaseFinal={canReleaseFinal}
+                  projectStatus={project.status}
                   isSuperAdmin={isSuperAdmin}
                   contact={contact}
                   chapterReview={chapterReview}

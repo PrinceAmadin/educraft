@@ -24,6 +24,7 @@ import {
   type ReviewDeliverable,
   type ReviewVersion,
 } from "../src/lib/chapter-review";
+import { QA_PASSED_STATUSES, qaReleaseWait } from "../src/lib/operations/qa-release";
 
 let passed = 0;
 const failures: string[] = [];
@@ -126,6 +127,13 @@ check("every state has a label and both lines", states.every((s) => CHAPTER_REVI
 check("not-all-approved names the chapters", CHAPTER_REVIEW_TEXT.notAllApproved([3, 5]).endsWith("Still to approve: Chapters 3 and 5."), CHAPTER_REVIEW_TEXT.notAllApproved([3, 5]));
 check("not-all-approved, one chapter", CHAPTER_REVIEW_TEXT.notAllApproved([4]).endsWith("Still to approve: Chapter 4."));
 check("stale document names the chapters", CHAPTER_REVIEW_TEXT.finalStale([2]).includes("before Chapter 2 was approved again") && CHAPTER_REVIEW_TEXT.finalStale([2, 3]).includes("before Chapters 2 and 3 were approved again"));
+
+// ── Releasing the finished work waits for the QA review (a person), not the automatic quality check ──
+check("QA approved or later: nothing to wait for", QA_PASSED_STATUSES.every((s) => qaReleaseWait(s) === null));
+check("submitted: not started, with a way to QA", Boolean(qaReleaseWait("SUBMITTED")?.text.includes("nobody has started") && qaReleaseWait("SUBMITTED")?.action));
+check("in review: in progress, with a way to QA", Boolean(qaReleaseWait("IN_QA_REVIEW")?.text.includes("in progress") && qaReleaseWait("IN_QA_REVIEW")?.action));
+check("not in QA yet: says so, no link to an empty QA page", ["IN_PROGRESS", "REVISION_NEEDED", "ON_HOLD"].every((s) => qaReleaseWait(s)?.action === null));
+check("never blames the quality check", ["SUBMITTED", "IN_QA_REVIEW", "IN_PROGRESS"].every((s) => !/quality check/i.test(qaReleaseWait(s)?.text ?? "")));
 
 if (failures.length) {
   console.error(`check:chapter-review — ${failures.length} failed, ${passed} passed:`);

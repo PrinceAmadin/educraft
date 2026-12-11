@@ -595,3 +595,10 @@ Reverses "workers never see Claude costs" for these two figures only; everything
 
 - **Chapter cards (Report tab, worker and admin):** a finished or approved chapter shows "₦419.42 spent" at the right. It is the sum of every `AiUsageLog` row naming that project and chapter (writing, outline, checks, rewrites, the secondary-data reading), through `chapterCostsFor()` in `generation-dashboard.ts`, so finished projects show it without a backfill (all 19 completed chapters have logged costs). Calls that name no chapter (research, sources, preliminary pages) are not in it. The figure comes with the page, not the progress stream: a chapter finishing already refreshes the page. The worker stream still carries no cost.
 - **Worker topbar:** the same Claude credit the founder and the CFO see (`AiBalanceIndicator audience="worker"`), no link, from `GET /api/worker/ai-balance` (worker profile required; only the remaining figure and its level leave). Whole dollars below `sm`, because the topbar ran off a 360px phone with cents.
+
+### The release button names the QA review, not the quality check (12 Dec 2026, founder)
+
+EC-00002 passed the automatic quality check (93 of 94) and its release button stayed off with "Released after it passes the quality check". The real gate is the project's status: the finished work is released only once a person approved it in the QA review.
+- `qaReleaseWait(status)` in `src/lib/operations/qa-release.ts` (pure) gives the reason and the QA button for every project: not started, in progress, or not yet sent to QA. The document card and the server's refusal both use it; `QA_PASSED_STATUSES` now lives there once.
+- Worker wording follows: "Submit for the QA review". Client wording still says "our quality check", on purpose.
+- The rule did not change. Covered in `check:chapter-review`.

@@ -48,7 +48,7 @@ export interface WorkerDeliverable {
   versions: WorkerVersion[];
   canSubmit: boolean;
   closedReason: string | null;
-  /** Submitting this one sends the project to the quality check. */
+  /** Submitting this one sends the project to the QA review. */
   goesToQa: boolean;
   /** Chapter review: where the chapter stands, and the COO's notes on an approved chapter. */
   review: { state: ChapterReviewState; changeNote: string | null; changeNoteAt: string | null } | null;
@@ -117,7 +117,7 @@ export function WorkerDeliverablesPanel({
           ? intro
           : reviewed
           ? "Each chapter arrives here as an AI draft. Download it, review and correct it in Word, and upload your version (.docx). The COO approves it or returns it with correction notes. The complete report is built from the approved chapters."
-          : "Upload each chapter as it is ready. EduCraft reviews it and releases it to the client, or sends it back with a note. The complete document goes to the quality check."}
+          : "Upload each chapter as it is ready. EduCraft reviews it and releases it to the client, or sends it back with a note. The complete document goes to the QA review."}
       </p>
       {runs.length > 0 ? (
         <MergeChaptersControl runs={runs} href={`/api/worker/projects/${encodeURIComponent(projectCode)}/documents/merged`} variant="specialist" />
@@ -171,7 +171,7 @@ function DeliverableRow({ projectCode, deliverable: d }: { projectCode: string; 
       });
       const data = (await res.json().catch(() => null)) as { error?: string; movedToQa?: boolean } | null;
       if (!res.ok) throw new Error(data?.error ?? "That didn't go through. Try again.");
-      setDone(data?.movedToQa ? "Submitted. The project is now in the quality check." : review ? "Sent for the COO's approval. It has been read back: see below." : "Submitted for review.");
+      setDone(data?.movedToQa ? "Submitted. The project is now in the QA review." : review ? "Sent for the COO's approval. It has been read back: see below." : "Submitted for review.");
       setOpen(false);
       setFile(null);
       setNote("");
@@ -188,7 +188,7 @@ function DeliverableRow({ projectCode, deliverable: d }: { projectCode: string; 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <h3 className="text-[15px] font-semibold text-foreground">{d.title}</h3>
         <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium", status.tone)}>{status.label}</span>
-        {d.goesToQa ? <span className="text-xs text-muted-foreground">Goes to the quality check</span> : null}
+        {d.goesToQa ? <span className="text-xs text-muted-foreground">Goes to the QA review</span> : null}
       </div>
       {review ? (
         <p className="text-[13px] text-muted-foreground">
@@ -321,7 +321,7 @@ function DeliverableRow({ projectCode, deliverable: d }: { projectCode: string; 
           <div className="flex flex-wrap gap-2">
             <Button type="button" onClick={submit} disabled={!file || uploading || busy}>
               {busy ? <LuLoaderCircle className="animate-spin" aria-hidden /> : null}
-              {d.goesToQa ? "Submit for the quality check" : review ? "Send for approval" : "Submit for review"}
+              {d.goesToQa ? "Submit for the QA review" : review ? "Send for approval" : "Submit for review"}
             </Button>
             <Button type="button" variant="ghost" onClick={() => setOpen(false)} disabled={busy}>
               Cancel

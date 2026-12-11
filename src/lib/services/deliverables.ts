@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { FINISHED_WORK_WHERE, isFinishedWork } from "@/lib/deliverables";
+import { QA_PASSED_STATUSES, qaReleaseWait } from "@/lib/operations/qa-release";
 import { Prisma, type DeliverableAccess, type ProjectStatus } from "@prisma/client";
 import { db } from "@/lib/db";
 import { sqlTable } from "@/lib/db-schema";
@@ -134,12 +135,10 @@ const CHAPTER_SUBMIT_STATUSES: ProjectStatus[] = [
   "DELIVERED",
   "SUPERVISOR_CORRECTIONS",
 ];
-/** The complete document goes to the quality check from here (and moves the project to SUBMITTED). */
+/** The complete document goes to the QA review from here (and moves the project to SUBMITTED). */
 const FINAL_TO_QA_STATUSES: ProjectStatus[] = ["IN_PROGRESS", "REVISION_NEEDED"];
 /** A new complete document for supervisor corrections: reviewed and released, no pipeline move. */
 const FINAL_CORRECTION_STATUSES: ProjectStatus[] = ["SUPERVISOR_CORRECTIONS"];
-/** The complete document can only reach the client after it passed the quality check. */
-const QA_PASSED_STATUSES: ProjectStatus[] = ["APPROVED", "BALANCE_VERIFIED", "DELIVERED", "SUPERVISOR_CORRECTIONS", "COMPLETED"];
 
 export function canSubmitDeliverable(kind: string, status: ProjectStatus): boolean {
   if (kind === "FINAL") return FINAL_TO_QA_STATUSES.includes(status) || FINAL_CORRECTION_STATUSES.includes(status);
@@ -148,7 +147,7 @@ export function canSubmitDeliverable(kind: string, status: ProjectStatus): boole
 
 export function whySubmitClosed(kind: string, status: ProjectStatus): string {
   if (kind === "FINAL" && (status === "SUBMITTED" || status === "IN_QA_REVIEW")) {
-    return "The complete document is in the quality check. Wait for the result.";
+    return "The complete document is in the QA review. Wait for the result.";
   }
   if (kind === "FINAL" && status === "AWAITING_CLIENT_INPUT") {
     return "The project is waiting for the client. The complete document can go in once work resumes.";
@@ -773,14 +772,8 @@ export async function reviewVersion(input: {
   }
 
   if (deliverable.archivedAt) throw new DeliverableError("Restore this document before releasing it.");
-  if (isFinishedWork(deliverable) && !QA_PASSED_STATUSES.includes(project.status)) {
-    throw new DeliverableError(
-      deliverable.kind === "FINAL"
-        ? "The complete document can be released once it has passed the quality check."
-        : `${deliverable.title} can be released once it has passed the quality check.`,
-      409,
-    );
-  }
+  const qaWait = isFinishedWork(deliverable) ? qaReleaseWait(project.status) : null;
+  if (qaWait) throw new DeliverableError(`${deliverable.title}: ${qaWait.text}`, 409);
 
   // Chapter review: releasing a chapter of a generated report is the COO's approval. The AI draft or a
   // specialist's corrected upload can be approved, read back cleanly, once its chapter check passed.
@@ -1079,7 +1072,7 @@ export interface ReviewQueueRow {
 }
 
 /**
- * Uploads waiting for an admin, oldest first. A complete document still in the quality check is QA's,
+ * Uploads waiting for an admin, oldest first. A complete document still in the QA review is QA's,
  * and a chapter's AI draft is the specialist's to review, so neither is listed here.
  */
 const TO_REVIEW: Prisma.DeliverableVersionWhereInput = {

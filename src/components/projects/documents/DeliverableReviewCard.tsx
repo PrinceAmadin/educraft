@@ -2,6 +2,7 @@
 
 import { DownloadLink } from "@/components/shared/DownloadLink";
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   LuArchive,
@@ -28,6 +29,7 @@ import { ACCESS_LABELS, DELIVERABLE_ACCESS } from "@/lib/validations/deliverable
 import { documentReadyMessage, greetingName, waLink } from "@/lib/whatsapp";
 import { CHAPTER_REVIEW_TEXT, type ChapterReviewState } from "@/lib/chapter-review";
 import { isFinishedWork } from "@/lib/deliverables";
+import { qaReleaseWait } from "@/lib/operations/qa-release";
 import { ReadbackSummary } from "@/components/projects/documents/ReadbackSummary";
 import { fixRunningText } from "@/lib/quality/upload-fix";
 import { ChapterCheckResult } from "@/components/projects/documents/ChapterCheckResult";
@@ -77,7 +79,7 @@ const REVIEW_TONE: Record<ChapterReviewState, string> = {
 export function DeliverableReviewCard({
   projectCode,
   deliverable: d,
-  canReleaseFinal,
+  projectStatus,
   isSuperAdmin,
   contact,
   chapterReview = false,
@@ -85,8 +87,8 @@ export function DeliverableReviewCard({
 }: {
   projectCode: string;
   deliverable: DeliverableView;
-  /** The complete document is released only after the quality check passed. */
-  canReleaseFinal: boolean;
+  /** The finished work is released only after the QA review approved it. */
+  projectStatus: string;
   isSuperAdmin: boolean;
   contact: ClientContact;
   /** The report is under chapter review: its complete document is built from the approved chapters. */
@@ -108,7 +110,8 @@ export function DeliverableReviewCard({
   // The finished work (the complete document, or a publication order's paper) is released only after QA.
   const isFinal = isFinishedWork(d);
   const stale = isFinal && pending ? pending.staleChapters : [];
-  const releaseBlocked = (isFinal && !canReleaseFinal) || stale.length > 0;
+  const qaWait = isFinal ? qaReleaseWait(projectStatus) : null;
+  const releaseBlocked = qaWait != null || stale.length > 0;
 
   const [busy, setBusy] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -280,11 +283,19 @@ export function DeliverableReviewCard({
               </Button>
               {stale.length ? (
                 <span className="text-xs text-danger">{CHAPTER_REVIEW_TEXT.finalStale(stale)}</span>
-              ) : releaseBlocked ? (
-                <span className="text-xs text-muted-foreground">Released after it passes the quality check.</span>
               ) : null}
             </div>
           )}
+          {qaWait && !returning ? (
+            <p className="flex flex-wrap items-center gap-x-2 text-[13px] text-gold">
+              {qaWait.text}
+              {qaWait.action ? (
+                <Link href={`/admin/qa/${code}`} className="inline-flex min-h-9 items-center font-medium text-primary hover:underline">
+                  {qaWait.action}
+                </Link>
+              ) : null}
+            </p>
+          ) : null}
           {isFinal && pending.builtFromApproved && !stale.length ? <p className="text-xs text-success">{CHAPTER_REVIEW_TEXT.finalBuilt}</p> : null}
         </div>
       ) : null}
@@ -469,7 +480,7 @@ function AdminUploadForm({
           onChange={(e) => setRelease(e.target.checked)}
         />
         {reviewed ? "Approve it now (if it reads back cleanly)" : "Release it to the client now"}
-        {releaseBlocked ? <span className="text-xs text-muted-foreground">(after the quality check)</span> : null}
+        {releaseBlocked ? <span className="text-xs text-muted-foreground">(after the QA review)</span> : null}
       </label>
       {error ? (
         <p className="flex items-start gap-2 text-sm text-danger" role="alert">
