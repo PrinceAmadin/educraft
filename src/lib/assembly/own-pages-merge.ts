@@ -350,8 +350,9 @@ async function bringIn(base: Doc, baseCt: ContentTypes, fromBuffer: Buffer | Uin
   const baseStyles = baseStylesPath ? await text(base.zip, baseStylesPath) : null;
   const fromStyles = fromStylesPath ? await text(from.zip, fromStylesPath) : null;
   let stylesOut = baseStyles;
+  let styleRename = new Map<string, string>();
   const headerXml = (await Promise.all(headerParts.map((p) => text(base.zip, p)))).join("");
-  if (baseStyles && fromStyles) stylesOut = importStyles(baseStyles, fromStyles, body.content + headerXml);
+  if (baseStyles && fromStyles) ({ styles: stylesOut, rename: styleRename } = importStyles(baseStyles, fromStyles, body.content + headerXml));
 
   // Lists: every numbering definition, moved to ids clear of the base's.
   const baseNumPath = targetOf(base, T.numbering);
@@ -431,6 +432,7 @@ async function bringIn(base: Doc, baseCt: ContentTypes, fromBuffer: Buffer | Uin
   async function rewriteText(xml: string, opts: { skipNotes?: boolean; ownRels?: boolean } = {}): Promise<string> {
     // A header's or footer's relationship ids are its own (kept with it): only the body's are moved.
     let out = opts.ownRels ? xml : xml.replace(/\br:(id|embed|link|pict|dm|lo|qs|cs|href)="([^"]*)"/g, (s, a: string, id: string) => (idMap.has(id) ? `r:${a}="${idMap.get(id)}"` : s));
+    out = out.replace(/(<w:(?:pStyle|rStyle|tblStyle) w:val=")([^"]+)"/g, (s, pre: string, id: string) => (styleRename.has(id) ? `${pre}${styleRename.get(id)}"` : s));
     out = out.replace(/(<w:numId w:val=")(\d+)"/g, (s, pre: string, id: string) => (numMap.has(id) ? `${pre}${numMap.get(id)}"` : s));
     if (!opts.skipNotes) {
       out = out.replace(/(<w:(footnote|endnote)Reference\b[^>]*w:id=")(-?\d+)"/g, (s, pre: string, kind: "footnote" | "endnote", id: string) => {
@@ -478,12 +480,32 @@ function styleBlocks(styles: string): Map<string, string> {
   return map;
 }
 
-/** The base's styles plus each style the pages use (and what it is based on) that the base does not have. */
-export function importStyles(baseStyles: string, fromStyles: string, content: string): string {
+/** A style's name, lower case ("heading 2"): Word and WPS find the built-in styles by name, not by id. */
+function styleName(block: string): string | null {
+  const m = /<w:name w:val="([^"]+)"/.exec(block);
+  return m ? m[1].trim().toLowerCase() : null;
+}
+
+/**
+ * The base's styles plus each style the pages use (and what it is based on) that the base does not
+ * have, and the ids the pages' references must be moved to.
+ *
+ * A style the base has under the same id OR the same name is the base's own: WPS saves Heading 2 under
+ * the id "3", and copying it in beside the report's "Heading2" left two styles called "heading 2", so
+ * WPS drew the chapters' headings in the uploaded file's blue (EC-00010, 10 Dec 2026). `rename` maps
+ * such an id to the base's.
+ */
+export function importStyles(baseStyles: string, fromStyles: string, content: string): { styles: string; rename: Map<string, string> } {
   const have = styleBlocks(baseStyles);
+  const byName = new Map<string, string>();
+  for (const [id, block] of have) {
+    const name = styleName(block);
+    if (name && !byName.has(name)) byName.set(name, id);
+  }
   const from = styleBlocks(fromStyles);
   const want = [...usedStyleIds(content)];
   const add: string[] = [];
+  const rename = new Map<string, string>();
   const seen = new Set<string>();
   while (want.length) {
     const id = want.pop()!;
@@ -492,12 +514,28 @@ export function importStyles(baseStyles: string, fromStyles: string, content: st
     if (have.has(id)) continue;
     const block = from.get(id);
     if (!block) continue;
+    const name = styleName(block);
+    const same = name ? byName.get(name) : undefined;
+    if (same) {
+      rename.set(id, same);
+      continue;
+    }
     // A default style of the uploaded file must not become the report's default.
     add.push(block.replace(/\sw:default="(?:1|true|on)"/, ""));
     for (const m of block.matchAll(/<w:(?:basedOn|link|next) w:val="([^"]+)"/g)) want.push(m[1]);
   }
-  if (!add.length) return baseStyles;
-  return baseStyles.replace("</w:styles>", `${add.join("")}</w:styles>`);
+  // Inside the styles copied in, a reference to a renamed style follows it too.
+  const moved = add.map((b) => b.replace(/(<w:(?:basedOn|link|next) w:val=")([^"]+)"/g, (s, pre: string, id: string) => (rename.has(id) ? `${pre}${rename.get(id)}"` : s)));
+  return { styles: moved.length ? baseStyles.replace("</w:styles>", `${moved.join("")}</w:styles>`) : baseStyles, rename };
+}
+
+/**
+ * Every text colour black, whatever a file says (founder, 10 Dec 2026: "all text must be black all the
+ * time"). Each colour becomes 000000, theme colours included, and highlighting goes. Used on every
+ * part of the uploaded pages and on every file the assembly finishes.
+ */
+export function allTextBlack(xml: string): string {
+  return xml.replace(/<w:color\b[^>]*\/>/g, '<w:color w:val="000000"/>').replace(/<w:highlight\b[^>]*\/>/g, "");
 }
 
 /**
@@ -545,6 +583,15 @@ export async function mergeOwnPages(report: Buffer | Uint8Array, own: { front?: 
   }
   base.zip.file(base.part, head + content + lastSectPr + tail);
   base.zip.file(ctPath, ct.xml);
+  // Every text colour black, in every part (the uploaded pages' styles, footers and notes included).
+  for (const name of Object.keys(base.zip.files)) {
+    if (!/^word\/[^/]+\.xml$/.test(name)) continue;
+    const xml = await text(base.zip, name);
+    if (xml && /<w:color\b|<w:highlight\b/.test(xml)) {
+      const black = allTextBlack(xml);
+      if (black !== xml) base.zip.file(name, black);
+    }
+  }
   const buffer = await base.zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
   return { buffer, notes };
 }

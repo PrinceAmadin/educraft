@@ -14,6 +14,7 @@ import JSZip from "jszip";
 
 import { FYP_PROFILE, type FormatProfile } from "./format-profile";
 import { prefillTocFields } from "./toc-prefill";
+import { allTextBlack } from "./own-pages-merge";
 
 /**
  * The default paragraph style for a format: the font, size, spacing and justification its body text
@@ -116,6 +117,18 @@ export async function finalizeDocx(buffer: Buffer | Uint8Array, p: FormatProfile
     });
     if (filled !== doc) {
       zip.file("word/document.xml", filled);
+      changed = true;
+    }
+  }
+  // Every text colour black, hardcoded (founder, 10 Dec 2026): nothing the build or a chapter carries
+  // can print in colour.
+  for (const name of Object.keys(zip.files)) {
+    if (!/^word\/[^/]+\.xml$/.test(name)) continue;
+    const xml = await zip.file(name)!.async("string");
+    if (!/<w:color\b|<w:highlight\b/.test(xml)) continue;
+    const black = allTextBlack(xml);
+    if (black !== xml) {
+      zip.file(name, black);
       changed = true;
     }
   }

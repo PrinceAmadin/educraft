@@ -216,9 +216,40 @@ async function main() {
   // ── importStyles on its own ──
   const base = '<w:styles><w:style w:type="paragraph" w:default="1" w:styleId="Normal"/><w:style w:type="paragraph" w:styleId="Heading1"/></w:styles>';
   const from = '<w:styles><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Mine"><w:basedOn w:val="Parent"/></w:style><w:style w:type="paragraph" w:styleId="Parent"/><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="x"/></w:style></w:styles>';
-  const merged = importStyles(base, from, '<w:pStyle w:val="Mine"/><w:pStyle w:val="Heading1"/><w:pStyle w:val="Normal"/>');
+  const { styles: merged } = importStyles(base, from, '<w:pStyle w:val="Mine"/><w:pStyle w:val="Heading1"/><w:pStyle w:val="Normal"/>');
   check("importStyles: a missing style comes with what it is based on", /w:styleId="Mine"/.test(merged) && /w:styleId="Parent"/.test(merged));
   check("importStyles: the report's own Heading1 and Normal stay", (merged.match(/w:styleId="Heading1"/g) ?? []).length === 1 && (merged.match(/w:styleId="Normal"/g) ?? []).length === 1);
+
+  // ── EC-00010 (10 Dec 2026): WPS saves Heading 2 as id "3", in blue ──
+  const wpsBase = '<w:styles><w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:rPr><w:b/></w:rPr></w:style></w:styles>';
+  const wpsFrom = '<w:styles><w:style w:type="paragraph" w:styleId="3"><w:name w:val="heading 2"/><w:rPr><w:color w:val="2E74B5"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="9"><w:name w:val="Founder Cover"/><w:basedOn w:val="3"/></w:style></w:styles>';
+  const wps = importStyles(wpsBase, wpsFrom, '<w:pStyle w:val="3"/><w:pStyle w:val="9"/>');
+  check("a style with the report's name is the report's own, not a second copy", wps.rename.get("3") === "Heading2" && (wps.styles.match(/<w:name w:val="heading 2"\/>/g) ?? []).length === 1);
+  check("a style based on it follows it to the report's id", /w:styleId="9"[\s\S]*?<w:basedOn w:val="Heading2"\/>/.test(wps.styles));
+  const wpsFront = await (async () => {
+    const z = await JSZip.loadAsync(front);
+    const st = await z.file("word/styles.xml")!.async("string");
+    // A WPS-style copy of Heading 2 under id "3", in blue, and a heading that uses it.
+    z.file("word/styles.xml", st.replace("</w:styles>", '<w:style w:type="paragraph" w:styleId="3"><w:name w:val="heading 2"/><w:rPr><w:b/><w:color w:val="2E74B5" w:themeColor="accent1"/></w:rPr></w:style></w:styles>'));
+    const d = await z.file("word/document.xml")!.async("string");
+    z.file("word/document.xml", d.replace("<w:body>", '<w:body><w:p><w:pPr><w:pStyle w:val="3"/></w:pPr><w:r><w:rPr><w:color w:val="FF0000"/><w:highlight w:val="yellow"/></w:rPr><w:t>A blue founder heading</w:t></w:r></w:p>'));
+    return z.generateAsync({ type: "nodebuffer" });
+  })();
+  const wpsMerged = await JSZip.loadAsync((await mergeOwnPages(report, { front: wpsFront, back })).buffer);
+  const wpsStyles = await wpsMerged.file("word/styles.xml")!.async("string");
+  const wpsDoc = await wpsMerged.file("word/document.xml")!.async("string");
+  check("EC-00010: one style named heading 2 after the merge", (wpsStyles.match(/<w:name w:val="heading 2"\/>/gi) ?? []).length === 1);
+  check("EC-00010: the founder's heading uses the report's Heading2", !/<w:pStyle w:val="3"\/>/.test(wpsDoc));
+  const colours = async (z: JSZip) => {
+    const all: string[] = [];
+    for (const n of Object.keys(z.files)) if (/^word\/[^/]+\.xml$/.test(n)) all.push(...[...(await z.file(n)!.async("string")).matchAll(/<w:color\b[^>]*\/>/g)].map((m) => m[0]));
+    return all;
+  };
+  const wpsColours = await colours(wpsMerged);
+  check("every text colour in the merged document is black", wpsColours.length > 0 && wpsColours.every((c) => c === '<w:color w:val="000000"/>'), [...new Set(wpsColours)].join(" "));
+  check("no highlighting survives", !/<w:highlight\b/.test(wpsDoc));
+  const plain = await JSZip.loadAsync(report);
+  check("HQ's own build is black too (finalizeDocx)", (await colours(plain)).every((c) => c === '<w:color w:val="000000"/>'));
 
   if (failures.length) {
     console.error(`check:own-pages — ${failures.length} failed, ${passed} passed:`);
