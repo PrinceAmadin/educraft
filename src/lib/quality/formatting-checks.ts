@@ -23,6 +23,7 @@ import {
   citationsIn,
   citedReferences,
   nameKey,
+  referenceDuplicateKey,
   properNounsFrom,
   referencesForCitation,
   sentenceCase,
@@ -2246,11 +2247,7 @@ export function runFormattingChecks(
     const seen = new Map<string, string>();
     const issues: QualityIssue[] = [];
     for (const p of refParas) {
-      const doi = /10\.\d{4,9}\/[^\s]+/i
-        .exec(p.text)?.[0]
-        ?.replace(/[.,]$/, "")
-        .toLowerCase();
-      const key = doi ?? nameKey(p.text).slice(0, 80);
+      const key = referenceDuplicateKey(p.text);
       if (seen.has(key))
         issues.push(
           fail("R6", "A reference appears twice.", { quote: p.text }),

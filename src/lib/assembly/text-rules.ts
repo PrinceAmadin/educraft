@@ -375,6 +375,21 @@ export function nameKey(s: string): string {
     .replace(/[^a-z0-9]/g, "");
 }
 
+/**
+ * What makes two reference-list entries the same work (R6): the DOI when there is one, else the whole
+ * entry's letters and digits, without web addresses or the date it was accessed (one work read twice).
+ * Never a prefix: "… Consumer Lending Regulations 2025" and "… Consumer Lending Guidelines 2025" (the
+ * FCCPC's two instruments, EC-00034, 11 Dec 2026) share 100+ letters and are two works.
+ */
+export function referenceDuplicateKey(text: string): string {
+  const doi = /10\.\d{4,9}\/[^\s]+/i.exec(text)?.[0]?.replace(/[.,]$/, "").toLowerCase();
+  if (doi) return doi;
+  const body = text
+    .replace(/https?:\/\/\S+|www\.\S+/gi, " ")
+    .replace(/[([]?\b(?:accessed|retrieved|viewed)\b[^)\]]*[)\]]?/gi, " ");
+  return nameKey(body);
+}
+
 const YEAR = /(?:1[5-9]|20)\d{2}[a-z]?|n\.d\./;
 
 /** The first author of a name list: "Smith et al.", "Smith and Jones", "Smith & Jones", "World Health Organization [WHO]". */
