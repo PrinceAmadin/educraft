@@ -15,6 +15,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { AssemblyInput } from "../src/lib/assembly/assemble";
 import { referenceDuplicateKey } from "../src/lib/assembly/text-rules";
+import { distinctNoteNumbers } from "../src/lib/quality/structural-checks";
 import { isLawSection, NALT_RQ_SUBSECTION, NALT_SECTIONS } from "../src/lib/law/nalt";
 import { buildChapterBrief } from "../src/lib/generation/chapter-plan";
 import { extractDepartmentSection, type ChapterNumber } from "../src/lib/generation/prompt-loader";
@@ -255,6 +256,7 @@ const replaceOnce = (s: string, a: string | RegExp, b: string) => {
     check("R6: the same work with another web address or access date is a duplicate", referenceDuplicateKey("Okafor, C. (2021). Mobile money. Retrieved from https://a.example/x, accessed 3 May 2024.") === referenceDuplicateKey("Okafor, C. (2021). Mobile money. https://b.example/y (accessed 9 June 2025)"));
     check("R6: the same DOI is a duplicate however the rest is written", referenceDuplicateKey("A (2020). T. https://doi.org/10.1000/xyz.") === referenceDuplicateKey("A. 2020. Title. 10.1000/XYZ"));
   }
+  check("ST13: a note number used twice is one note (EC-00034 Chapter One: notes 1 and 4 reused)", distinctNoteNumbers("Credit is scarce.^1 Apps lend in minutes.^1 Rates are high.^2 Agents call.^{3} Families too.[3] Courts act.^[4]") === 4);
   l1("no List of Tables fails T8, LT1 and LT2", "T8",(p) => ({ ...p, document: p.document.replace(/\\t &quot;Table Caption,1&quot;/, "\\t &quot;Nothing,1&quot;") }), ["LT1", "LT2"]);
   {
     const res = formattingWith(prepared, (p) => ({ ...p, document: replaceOnce(p.document, "<w:t xml:space=\"preserve\">Mobile money has changed", '<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/></w:rPr><w:t xml:space="preserve">Mobile money has changed') }));

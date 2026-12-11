@@ -156,6 +156,15 @@ function footnoteLines(chapters: StructuralChapter[]): { number: number; text: s
  * notes for. Found by the 26 Nov 2026 NALT law pilot: a two-part Chapter One
  * wrote 19 + 1 notes for 20 markers, and both ST12 and ST13 read 19.
  */
+/**
+ * How many different notes the body's markers point at (^3, ^{12}, ^[3], or "[3]" right after a
+ * word): a number used twice is one note. ST13's note-style count.
+ */
+export function distinctNoteNumbers(body: string): number {
+  const matches = body.match(/\^\{?\[?\d{1,3}\]?\}?|(?<=[\p{L}.,;:!?)"'’”])\[\d{1,3}\](?![\p{L}\d])/gu) ?? [];
+  return new Set(matches.map((m) => m.replace(/\D/g, ""))).size;
+}
+
 function endnoteEntryCount(c: Parsed): number {
   return c.blocks
     .filter((b): b is Extract<Block, { kind: "endnotes" }> => b.kind === "endnotes")
@@ -470,10 +479,10 @@ export function runStructuralChecks(input: StructuralInput): CheckResult[] {
     } else if (input.citations.noteStyle) {
       const noteMarkerCount = (c: Parsed): number => {
         // ^3, ^{12}, ^[3] and a trailing "[3]" after a word or punctuation: the same set the assembly
-        // renders as superscripts.
-        const bare = readable(c.blocks.filter((b) => b.kind !== "endnotes"));
-        const matches = bare.match(/\^\{?\[?\d{1,3}\]?\}?|(?<=[\p{L}.,;:!?)"'’”])\[\d{1,3}\](?![\p{L}\d])/gu) ?? [];
-        return matches.length;
+        // renders as superscripts. Counted by NUMBER: a marker that reuses a note already cited ("^1"
+        // again) needs no entry of its own, and the assembly gives it its own footnote with that note's
+        // text (EC-00034's Chapter One, 11 Dec 2026: 27 markers for notes 1-25, notes 1 and 4 twice).
+        return distinctNoteNumbers(readable(c.blocks.filter((b) => b.kind !== "endnotes")));
       };
       const endnoteCount = endnoteEntryCount;
       for (const n of [1, 2]) {
