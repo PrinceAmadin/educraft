@@ -541,3 +541,18 @@ EC-00034's Chapter One (the client's chapter) kept failing ST13 ("27 note refere
 ### An old failed fix is not shown under a passed check (11 Dec 2026)
 
 EC-00034's Chapter One passed (50/50) once ST13 was corrected (85f2d12), but the card still showed the earlier fix's "Fixed what could be fixed; the new version still has the points below", which read as if HQ had waved it through. `ChapterCheckResult` now hides a fix that ended failed or with an error once the version's own check has passed. A fix that succeeded (passed or approved) still shows. Lint and typecheck clean.
+
+## Correction Arm: Corrections is its own client tab (11 Dec 2026)
+
+**Founder, 11 Dec:** corrections need a tab of their own so the client sees them, not a section of the Supervisor tab. The client project page now has six tabs: Progress, Documents, Supervisor, **Corrections**, Payments, Messages (`?tab=corrections`).
+- **The tab always shows.** When corrections are not open yet, it says why (for example, nothing received yet).
+- **The Supervisor tab** is back to the reference-list link only.
+
+**Layout.** Six tabs never fit one row with each label beside its icon: they need 786 px, and the page column is 672 px.
+- Phones: two rows of three, icon beside the label. Every label is whole at 320 px.
+- From `sm` up: six equal columns, icon over the label.
+- Nothing scrolls sideways.
+
+**The founder's client preview showed only the heading**, because the read-only preview hid the whole form. It now shows the form with its controls switched off, plus a note saying so.
+
+**Upload buttons.** "Add the marked Word file, photos or a PDF" ran off a 320 px screen. It now wraps.

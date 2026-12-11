@@ -119,7 +119,8 @@ export function ClientCorrectionsCard({ projectCode, initial, preview = false }:
     );
   }
 
-  const canEdit = view.window.open && !preview;
+  // The founder's client preview shows the same form, switched off.
+  const canEdit = view.window.open;
 
   return (
     <section className="space-y-6" aria-labelledby="corrections-heading">
@@ -151,9 +152,10 @@ export function ClientCorrectionsCard({ projectCode, initial, preview = false }:
 
       {canEdit ? (
         <div className="space-y-6 rounded-2xl bg-zone p-4 sm:p-6">
+          {preview ? <p className="text-xs text-muted-foreground">Preview: the client can record, upload and send here. The controls are switched off for you.</p> : null}
           <div className="space-y-1.5">
             <Label htmlFor="correction-chapter">{CORRECTION_TEXT.aboutLabel}</Label>
-            <Select id="correction-chapter" value={chapter} onChange={(e) => setChapter(e.target.value)} disabled={busy !== null}>
+            <Select id="correction-chapter" value={chapter} onChange={(e) => setChapter(e.target.value)} disabled={preview || busy !== null}>
               {view.chapters.map((c) => (
                 <option key={c.label} value={c.value ?? ""}>
                   {c.label}
@@ -162,7 +164,7 @@ export function ClientCorrectionsCard({ projectCode, initial, preview = false }:
             </Select>
           </div>
 
-          <VoiceRecorder onKeep={keepRecording} disabled={busy !== null || progress !== null} />
+          <VoiceRecorder onKeep={keepRecording} disabled={preview || busy !== null || progress !== null} />
 
           <div className="grid gap-2 sm:grid-cols-2">
             <FilePickButton
@@ -170,7 +172,7 @@ export function ClientCorrectionsCard({ projectCode, initial, preview = false }:
               label={CORRECTION_TEXT.uploadVoice}
               accept={AUDIO_ACCEPT}
               multiple
-              disabled={busy !== null || progress !== null}
+              disabled={preview || busy !== null || progress !== null}
               onPick={(f) => pickFiles(f, true)}
             />
             <FilePickButton
@@ -178,7 +180,7 @@ export function ClientCorrectionsCard({ projectCode, initial, preview = false }:
               label={CORRECTION_TEXT.uploadFiles}
               accept={FILE_ACCEPT}
               multiple
-              disabled={busy !== null || progress !== null}
+              disabled={preview || busy !== null || progress !== null}
               onPick={(f) => pickFiles(f, false)}
             />
           </div>
@@ -195,7 +197,7 @@ export function ClientCorrectionsCard({ projectCode, initial, preview = false }:
 
           <div className="space-y-2">
             <Label htmlFor="correction-note">{CORRECTION_TEXT.noteLabel}</Label>
-            <Textarea id="correction-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={MAX_NOTE_CHARS} rows={4} />
+            <Textarea id="correction-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={MAX_NOTE_CHARS} rows={4} disabled={preview} />
             <Button
               type="button"
               variant="outline"
@@ -224,7 +226,7 @@ export function ClientCorrectionsCard({ projectCode, initial, preview = false }:
                     item={item}
                     onRemove={() => run(`remove-${item.id}`, async () => void (await call({ action: "remove", inputId: item.id })))}
                     removing={busy === `remove-${item.id}`}
-                    disabled={busy !== null}
+                    disabled={preview || busy !== null}
                   />
                 ))}
               </ul>
@@ -234,7 +236,7 @@ export function ClientCorrectionsCard({ projectCode, initial, preview = false }:
           <Button
             type="button"
             className="min-h-12 w-full sm:w-auto"
-            disabled={busy !== null || progress !== null || (draftItems.length === 0 && !note.trim())}
+            disabled={preview || busy !== null || progress !== null || (draftItems.length === 0 && !note.trim())}
             onClick={() =>
               run("send", async () => {
                 const submissionId = await draftId();
@@ -275,9 +277,9 @@ function FilePickButton({
   const ref = React.useRef<HTMLInputElement>(null);
   return (
     <>
-      <Button type="button" variant="outline" className="min-h-12 justify-start" disabled={disabled} onClick={() => ref.current?.click()}>
+      <Button type="button" variant="outline" className="h-auto min-h-12 w-full min-w-0 justify-start whitespace-normal py-3 text-left [&>svg]:shrink-0" disabled={disabled} onClick={() => ref.current?.click()}>
         {icon}
-        <span className="truncate">{label}</span>
+        <span className="min-w-0">{label}</span>
       </Button>
       <input
         ref={ref}

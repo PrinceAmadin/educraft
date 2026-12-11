@@ -71,6 +71,7 @@ export async function ClientProjectScreen({
       {tab === "progress" ? <ProgressTab view={view} preview={preview} /> : null}
       {tab === "documents" ? <ClientDocumentsTab view={view} basePath={basePath} preview={preview} /> : null}
       {tab === "supervisor" ? <SupervisorTab view={view} preview={preview} /> : null}
+      {tab === "corrections" ? <CorrectionsTab view={view} preview={preview} /> : null}
       {tab === "payments" ? <PaymentsTab view={view} preview={preview} returnedFromPaystack={returnedFromPaystack} /> : null}
       {tab === "messages" ? <MessagesTab view={view} preview={preview} /> : null}
     </div>
@@ -78,33 +79,34 @@ export async function ClientProjectScreen({
 }
 
 async function SupervisorTab({ view, preview }: { view: ClientProjectView; preview: boolean }) {
-  const [job, corrections] = await Promise.all([
-    db.researchJob.findUnique({
-      where: { projectId: view.id },
-      select: { status: true, shareToken: true, supervisorViews: true, supervisorFirstViewedAt: true },
-    }),
-    // Correction Arm: the supervisor's corrections the client sends us (hidden until there is work to correct).
-    getClientCorrections(view.id).catch((e) => {
-      console.error("[client supervisor tab] corrections", e);
-      return null;
-    }),
-  ]);
+  const job = await db.researchJob.findUnique({
+    where: { projectId: view.id },
+    select: { status: true, shareToken: true, supervisorViews: true, supervisorFirstViewedAt: true },
+  });
   const supervisorUrl =
     job?.status === "PASSED" && job.shareToken ? `${siteUrl()}/research/${job.shareToken}` : null;
-  const showCorrections = corrections && (corrections.window.open || corrections.sent.length > 0 || corrections.draft);
   return (
-    <div className="space-y-12">
-      {showCorrections ? <ClientCorrectionsCard projectCode={view.code} initial={corrections} preview={preview} /> : null}
-      <ClientSupervisorTab
+    <ClientSupervisorTab
       projectCode={view.code}
       projectTitle={view.title}
       supervisorUrl={supervisorUrl}
       supervisorViews={job?.supervisorViews ?? 0}
       supervisorFirstViewedAt={job?.supervisorFirstViewedAt ? job.supervisorFirstViewedAt.toISOString() : null}
       preview={preview}
-      />
-    </div>
+    />
   );
+}
+
+/** Correction Arm: the supervisor's corrections the client sends us, in their own tab so they are easy to find. */
+async function CorrectionsTab({ view, preview }: { view: ClientProjectView; preview: boolean }) {
+  const corrections = await getClientCorrections(view.id).catch((e) => {
+    console.error("[client corrections tab]", e);
+    return null;
+  });
+  if (!corrections) {
+    return <p className="rounded-2xl bg-zone p-5 text-sm text-muted-foreground">This page could not be loaded just now. Refresh to try again.</p>;
+  }
+  return <ClientCorrectionsCard projectCode={view.code} initial={corrections} preview={preview} />;
 }
 
 async function ProgressTab({ view, preview }: { view: ClientProjectView; preview: boolean }) {
