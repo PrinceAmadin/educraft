@@ -588,3 +588,10 @@ EC-00034's Chapter One passed (50/50) once ST13 was corrected (85f2d12), but the
 **Checks:** `npm run check:formatting` (93): counting on real zipped .docx files, rounding, refusals, every pricing path, express on top, the catalogue, the form's rules, labels and groups, and the copy. `check:express`, `check:rbac`, `check:cart`, `check:degree-level`, `check:finance` and `check:cashflow-static` are green.
 
 **Not yet:** the four services exist only in `catalogue.ts` until `npm run catalogue:sync -- --only=FMT-UG,FMT-PG,EDFMT-UG,EDFMT-PG --apply`. The dry run shows exactly the four new services and nothing else; applying waits for the founder's word. Phase 2 (production: whole-document split, rebuild, word-fidelity check, rule profile, worker loop) and Phase 3 (the editing tier) are not built.
+
+### Specialists see what a chapter cost and the Claude credit left (12 Dec 2026, founder)
+
+Reverses "workers never see Claude costs" for these two figures only; everything else (quality report, papers, research approvals) still hides costs from them.
+
+- **Chapter cards (Report tab, worker and admin):** a finished or approved chapter shows "₦419.42 spent" at the right. It is the sum of every `AiUsageLog` row naming that project and chapter (writing, outline, checks, rewrites, the secondary-data reading), through `chapterCostsFor()` in `generation-dashboard.ts`, so finished projects show it without a backfill (all 19 completed chapters have logged costs). Calls that name no chapter (research, sources, preliminary pages) are not in it. The figure comes with the page, not the progress stream: a chapter finishing already refreshes the page. The worker stream still carries no cost.
+- **Worker topbar:** the same Claude credit the founder and the CFO see (`AiBalanceIndicator audience="worker"`), no link, from `GET /api/worker/ai-balance` (worker profile required; only the remaining figure and its level leave). Whole dollars below `sm`, because the topbar ran off a 360px phone with cents.

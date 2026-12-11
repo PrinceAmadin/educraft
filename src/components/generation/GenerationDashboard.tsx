@@ -248,6 +248,8 @@ export function GenerationDashboard({
           <ChapterStatusCard
             key={c.chapterNum}
             card={c}
+            // Read from the server's state, not the stream: a finished chapter refreshes the page, which brings its cost.
+            costNaira={initial.chapterCosts?.[c.chapterNum]}
             retryEndpoint={controls ? `${controls.generation}/retry` : undefined}
             onRestarted={(n) => setChapters((cs) => cs.map((x) => (x.chapterNum === n ? { ...x, status: "generating", error: null, retryingAttempt: null } : x)))}
           />

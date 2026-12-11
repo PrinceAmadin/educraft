@@ -182,6 +182,23 @@ export interface GenerationDashboardState {
   run: RunView | null;
   /** The timestamps the report timer reads (how long HQ took, per chapter). */
   timing: TimingInput;
+  /**
+   * What Claude has cost each chapter so far, in naira (12 Dec 2026, founder: the specialist sees it too).
+   * Every logged call that names the chapter counts: writing, checks, rewrites. Keyed by chapter number.
+   */
+  chapterCosts: Record<number, number>;
+}
+
+/** The naira each chapter of a project has spent on Claude, from the AI usage log (old projects included). */
+export async function chapterCostsFor(projectId: string): Promise<Record<number, number>> {
+  const rows = await db.aiUsageLog.groupBy({
+    by: ["chapterNumber"],
+    where: { projectId, chapterNumber: { not: null } },
+    _sum: { costNaira: true },
+  });
+  const out: Record<number, number> = {};
+  for (const r of rows) if (r.chapterNumber !== null) out[r.chapterNumber] = Math.round((r._sum.costNaira ?? 0) * 100) / 100;
+  return out;
 }
 
 /**
@@ -192,7 +209,7 @@ export interface GenerationDashboardState {
 export async function generationDashboardFor(projectId: string, audience: "admin" | "worker" = "admin"): Promise<GenerationDashboardState | null> {
   const ctx = await generationContext(projectId);
   if (!ctx) return null;
-  const [runs, pauses, dataset, runView, timing, questionnaire, approvals] = await Promise.all([
+  const [runs, pauses, dataset, runView, timing, questionnaire, approvals, chapterCosts] = await Promise.all([
     listGenerationSnapshots(projectId),
     listPauseSnapshots(projectId),
     ctx.mode === 5 || ctx.layout?.datasetNeeded ? db.projectFile.count({ where: { projectId, category: "secondary_data", deletedAt: null } }) : Promise.resolve(0),
@@ -200,6 +217,7 @@ export async function generationDashboardFor(projectId: string, audience: "admin
     reportTimingInput(projectId),
     ctx.mode === 2 ? db.questionnaire.findUnique({ where: { projectId: ctx.projectId }, select: { status: true, format: true } }) : Promise.resolve(null),
     approvedChapters(projectId, ctx.chapters),
+    chapterCostsFor(ctx.projectId),
   ]);
   const active = pauses.find(isPauseActive) ?? null;
   const words = await completedWords(runs);
@@ -213,6 +231,7 @@ export async function generationDashboardFor(projectId: string, audience: "admin
     queue: await queueStateFor(projectId, phase),
     run: runView && audience === "worker" ? runViewForWorker(runView) : runView,
     timing: { ...timing, expected: ctx.chapters.length },
+    chapterCosts,
   };
 }
 

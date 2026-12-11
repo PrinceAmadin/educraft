@@ -140,6 +140,8 @@ export function Topbar({ role, userRole, linkedExecRole = null, switchAccounts =
 
         {/* Claude credit: only the founder and the CFO, who pay for it */}
         {role === "admin" && showsAiBalance(userRole) ? <AiBalanceIndicator /> : null}
+        {/* Workers see the credit left too (12 Dec 2026, founder), without the link to the AI usage tab */}
+        {role === "worker" ? <AiBalanceIndicator audience="worker" /> : null}
 
         <NotificationBell />
 

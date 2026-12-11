@@ -4,7 +4,7 @@ import * as React from "react";
 import { LuCircleCheck, LuCircleX, LuClock, LuLoaderCircle, LuRotateCcw, LuTimerOff, LuTriangleAlert } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import { completeChapterLine, type ChapterCardView } from "@/lib/generation/progress-events";
-import { cn } from "@/lib/utils";
+import { cn, formatNaira } from "@/lib/utils";
 import { ProgressBar } from "./ProgressBar";
 
 const CHIP = {
@@ -36,7 +36,18 @@ export function formatDuration(seconds: number | null): string | null {
  * founder or the COO: `retryEndpoint` gives them the button; it asks first,
  * because a restart spends credits.
  */
-export function ChapterStatusCard({ card, retryEndpoint, onRestarted }: { card: ChapterCardView; retryEndpoint?: string; onRestarted?: (chapter: number) => void }) {
+export function ChapterStatusCard({
+  card,
+  costNaira,
+  retryEndpoint,
+  onRestarted,
+}: {
+  card: ChapterCardView;
+  /** What Claude spent on this chapter (naira); shown once the chapter is finished. */
+  costNaira?: number;
+  retryEndpoint?: string;
+  onRestarted?: (chapter: number) => void;
+}) {
   const [asking, setAsking] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -52,6 +63,7 @@ export function ChapterStatusCard({ card, retryEndpoint, onRestarted }: { card: 
           ? card.error
           : card.waitingFor;
   const action = card.status === "stalled" ? "Restart chapter" : "Try again";
+  const showCost = card.status === "complete" && typeof costNaira === "number" && costNaira > 0;
 
   React.useEffect(() => {
     if (!stopped) {
@@ -96,7 +108,16 @@ export function ChapterStatusCard({ card, retryEndpoint, onRestarted }: { card: 
         <ProgressBar value={card.progressPercent} label={`Chapter ${card.chapterNum} progress`} tone={card.status === "complete" ? "success" : stopped ? "danger" : "primary"} />
         <span className="w-10 shrink-0 text-right font-mono text-xs tabular-nums text-muted-foreground">{card.progressPercent}%</span>
       </div>
-      {detail ? <p className={cn("break-words text-sm", stopped ? "text-danger" : "text-muted-foreground")}>{detail}</p> : null}
+      {detail || showCost ? (
+        <div className="flex items-start justify-between gap-3">
+          {detail ? <p className={cn("min-w-0 break-words text-sm", stopped ? "text-danger" : "text-muted-foreground")}>{detail}</p> : <span />}
+          {showCost ? (
+            <p className="shrink-0 text-right text-sm text-muted-foreground" data-chapter-cost title="What Claude cost for this chapter: writing, checks and rewrites">
+              <span className="font-mono font-medium tabular-nums text-foreground">{formatNaira(costNaira, { decimals: true })}</span> spent
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {stopped && !retryEndpoint ? <p className="text-xs text-muted-foreground">The COO decides whether to {card.status === "stalled" ? "restart it" : "try it again"}.</p> : null}
 
       {stopped && retryEndpoint ? (
