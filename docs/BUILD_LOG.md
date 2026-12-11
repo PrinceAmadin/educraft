@@ -537,3 +537,7 @@ EC-00034's Chapter 1 showed "A new quality check of the AI text" with no Fix the
 ### ST13 counts note numbers, not markers (11 Dec 2026)
 
 EC-00034's Chapter One (the client's chapter) kept failing ST13 ("27 note references but only 25 entries"), and Fix these points found nothing it could change. The chapter reuses note 1 and note 4 (two later sentences repeat an earlier number), so its 27 markers point at 25 notes, and every note has its entry. The Word file was already right: `collectFootnotes` gives a reused marker its own footnote with that note's text. Only the note-style ST13 branch counted markers. It now counts distinct note numbers (`distinctNoteNumbers`, exported, `check:quality` 170). The free layers now pass Chapter One's ST13 on its live text. `chapter-gate` 77, `assembly` 266, `nalt`, `upload-fix` 122 unchanged.
+
+### An old failed fix is not shown under a passed check (11 Dec 2026)
+
+EC-00034's Chapter One passed (50/50) once ST13 was corrected (85f2d12), but the card still showed the earlier fix's "Fixed what could be fixed; the new version still has the points below", which read as if HQ had waved it through. `ChapterCheckResult` now hides a fix that ended failed or with an error once the version's own check has passed. A fix that succeeded (passed or approved) still shows. Lint and typecheck clean.

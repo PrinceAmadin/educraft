@@ -84,8 +84,12 @@ export function ChapterCheckResult({
   const [approveWhenPassed, setApproveWhenPassed] = React.useState(true);
   const t = CHAPTER_REVIEW_TEXT.check;
   const fixLive = Boolean(fix?.view?.live) || fixing;
-  // The last fix belongs on this card when it started from, or ended on, this version.
-  const lastFix = fix?.view && !fix.view.live && (fix.view.latestVersionId === fix.versionId || fix.view.sourceVersionId === fix.versionId) ? fix.view : null;
+  // The last fix belongs on this card when it started from, or ended on, this version. A fix that did
+  // not get its version through is stale once the version itself has since passed its check (EC-00034
+  // Chapter One, 11 Dec 2026: the failure was the check's own, corrected; the old "still has the points
+  // below" box under a passed check read as if nothing had been fixed).
+  const staleFix = !checking && check?.status === "PASSED" && (fix?.view?.outcome === "failed" || fix?.view?.outcome === "error");
+  const lastFix = fix?.view && !fix.view.live && !staleFix && (fix.view.latestVersionId === fix.versionId || fix.view.sourceVersionId === fix.versionId) ? fix.view : null;
 
   React.useEffect(() => {
     if (!checking && !fixLive) return;
