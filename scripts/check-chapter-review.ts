@@ -44,6 +44,8 @@ const item = (chapter: number, versions: ReviewVersion[], changeNote: string | n
 const draft = v({ submittedByRole: "SYSTEM", fileName: "Chapter 2 (AI draft).docx" });
 check("no version: being written", chapterReviewState(item(2, [])) === "WRITING");
 check("the AI draft: ready for the specialist", chapterReviewState(item(2, [draft])) === "DRAFT_READY");
+check("a replaced AI draft only (mode change): being written, not ready", chapterReviewState(item(4, [{ ...draft, status: "SUPERSEDED" }])) === "WRITING");
+check("a replaced draft and its successor: the successor is ready", chapterReviewState(item(4, [{ ...draft, status: "SUPERSEDED" }, v({ submittedByRole: "SYSTEM" })])) === "DRAFT_READY");
 check("the COO's notes on the AI draft: returned", chapterReviewState(item(2, [{ ...draft, status: "RETURNED" }])) === "RETURNED");
 const upload = v({});
 check("the specialist's upload: waiting for approval", chapterReviewState(item(2, [{ ...draft, status: "SUPERSEDED" }, upload])) === "AWAITING_APPROVAL");

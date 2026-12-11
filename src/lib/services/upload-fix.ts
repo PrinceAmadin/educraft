@@ -54,6 +54,7 @@ import {
 import type { QualityItem } from "@/lib/quality/types";
 import { getApprovedBrief } from "@/lib/research/source-stage-actions";
 import { chapterGateCurrentUploadHash, freeCheckOfText, loadUploadSubject, runChapterCheck } from "@/lib/services/chapter-gate";
+import { chapterTextHash } from "@/lib/quality/chapter-hash";
 import { readBackVersion } from "@/lib/services/chapter-readback";
 import { generatedReportPath, recordVersion, reviewVersion } from "@/lib/services/deliverables";
 
@@ -133,6 +134,11 @@ interface CurrentUpload {
   deliverableId: string;
   fileName: string;
   failures: QualityItem[];
+  /**
+   * An AI draft being fixed (11 Dec 2026, founder): its text, which the first round works on in place
+   * of an upload read back. The fixed result is saved as a staff version and checked like an upload.
+   */
+  aiText?: string;
 }
 
 /** The chapter's current upload and its settled failed check, or why it cannot be fixed. */
@@ -150,6 +156,7 @@ async function currentFailedUpload(projectDbId: string, chapter: number, version
     },
   });
   if (!v || v.deliverable.projectId !== projectDbId || v.deliverable.kind !== "CHAPTER" || v.deliverable.chapter !== chapter) throw new UploadFixError("That upload is not this chapter's.", 404, "NOT_FOUND");
+  if (v.submittedByRole === "SYSTEM") return currentFailedDraft(projectDbId, chapter, v);
   if (v.status !== "SUBMITTED" || v.submittedByRole === "SYSTEM" || v.file.deletedAt) throw new UploadFixError("Only the chapter's current upload, waiting for approval, can be fixed.");
   const hash = await chapterGateCurrentUploadHash(projectDbId, chapter, versionId);
   if (!hash) throw new UploadFixError("This upload could not be read back, so it cannot be fixed here.");
@@ -164,6 +171,37 @@ async function currentFailedUpload(projectDbId: string, chapter: number, version
   const failures = Array.isArray(check.failures) ? (check.failures as unknown as QualityItem[]) : [];
   if (!anyFixable(failures)) throw new UploadFixError("None of these points can be fixed here; they need a person in Word.");
   return { versionId: v.id, versionNo: v.version, deliverableId: v.deliverableId, fileName: v.file.fileName, failures };
+}
+
+/**
+ * The chapter's AI draft and the failed check of its text: what "Fix these points" works on when no one
+ * has uploaded a version. Only the draft still waiting for approval, and only while its text is the
+ * chapter's current text (the check is keyed by that text).
+ */
+async function currentFailedDraft(
+  projectDbId: string,
+  chapter: number,
+  v: { id: string; version: number; status: string; deliverableId: string; file: { fileName: string; deletedAt: Date | null } },
+): Promise<CurrentUpload> {
+  if (v.status !== "SUBMITTED" || v.file.deletedAt) throw new UploadFixError("Only the chapter's current AI draft, waiting for approval, can be fixed.");
+  const newer = await db.deliverableVersion.count({ where: { deliverableId: v.deliverableId, version: { gt: v.version }, status: { not: "SUPERSEDED" } } });
+  if (newer > 0) throw new UploadFixError("A newer version of this chapter exists; fix that one.");
+  const cp = await db.generationCheckpoint.findUnique({
+    where: { projectId_chapterNumber: { projectId: projectDbId, chapterNumber: chapter } },
+    select: { status: true, fullOutput: true },
+  });
+  if (cp?.status !== "COMPLETED" || !cp.fullOutput) throw new UploadFixError("This chapter's AI text is being written again; wait for it.");
+  const check = await db.chapterCheck.findUnique({
+    where: { projectId_chapterNumber_subject_textHash: { projectId: projectDbId, chapterNumber: chapter, subject: "AI_TEXT", textHash: chapterTextHash(cp.fullOutput) } },
+    select: { status: true, failures: true },
+  });
+  if (!check) throw new UploadFixError("This draft has not been checked yet.");
+  if (check.status === "RUNNING") throw new UploadFixError("This draft is being checked; wait for the result.");
+  if (check.status === "PASSED") throw new UploadFixError("This draft already passed its check.");
+  if (check.status !== "FAILED") throw new UploadFixError("This draft's check did not run; press Check again first.");
+  const failures = Array.isArray(check.failures) ? (check.failures as unknown as QualityItem[]) : [];
+  if (!anyFixable(failures)) throw new UploadFixError("None of these points can be fixed here; they need a person in Word.");
+  return { versionId: v.id, versionNo: v.version, deliverableId: v.deliverableId, fileName: v.file.fileName, failures, aiText: cp.fullOutput };
 }
 
 /**
@@ -384,7 +422,7 @@ async function runFix(
   try {
     for (let round = 1; round <= MAX_FIX_ROUNDS; round++) {
       state = await heartbeat(projectDbId, chapter, state, { stage: "fixing", round });
-      const subject = await loadUploadSubject(projectDbId, chapter, upload.versionId);
+      const subject = upload.aiText ? { text: upload.aiText, media: new Map() as AssemblyInput["media"] } : await loadUploadSubject(projectDbId, chapter, upload.versionId);
       if (!subject) throw new UploadFixError("The upload could not be read back.");
       const other = wrongChapterFile(subject.text, chapter);
       if (other !== null) throw new UploadFixError(`This file is Chapter ${other}, not Chapter ${chapter}: upload Chapter ${chapter}'s own file.`);

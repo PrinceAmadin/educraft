@@ -80,10 +80,14 @@ export function latestHumanVersion<V extends ReviewVersion>(versions: readonly V
   return best;
 }
 
-/** The newest AI draft still in play (not replaced by a newer draft or an upload). */
+/**
+ * The newest AI draft still in play (not replaced by a newer draft or an upload). A draft marked
+ * SUPERSEDED is out of play: a chapter whose only drafts were replaced (a mode change, 11 Dec 2026)
+ * is being written again, not waiting for approval.
+ */
 export function currentAiDraft<V extends ReviewVersion>(versions: readonly V[]): V | null {
   let best: V | null = null;
-  for (const v of versions) if (isAiDraft(v) && (!best || v.version > best.version)) best = v;
+  for (const v of versions) if (isAiDraft(v) && v.status !== "SUPERSEDED" && (!best || v.version > best.version)) best = v;
   return best;
 }
 
@@ -268,6 +272,8 @@ const LIST = (items: readonly string[]) => (items.length <= 1 ? (items[0] ?? "")
 const CHAPTERS = (ns: readonly number[]) => `${ns.length === 1 ? "Chapter" : "Chapters"} ${LIST(ns.map(String))}`;
 
 export const CHAPTER_REVIEW_TEXT = {
+  /** A chapter whose only drafts were replaced (a mode change): written again later, the old draft kept. */
+  replacedDraft: "This chapter will be written again for the new research design. The earlier draft is kept below for reference only; there is nothing to approve yet.",
   state: {
     WRITING: "Being written",
     DRAFT_READY: "AI draft ready",

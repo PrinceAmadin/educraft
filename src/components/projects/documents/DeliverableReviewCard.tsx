@@ -641,6 +641,17 @@ function ChapterReviewPanel({
           checkUrl={d.aiText?.stage === "checking" && !d.aiText.check ? checkUrl : null}
           checkBody={{ subject: "AI_TEXT" }}
         />
+      ) : draft && draft.status === "SUPERSEDED" && state === "WRITING" ? (
+        <div className="space-y-1.5" data-chapter-replaced>
+          <p className="text-sm text-foreground">{CHAPTER_REVIEW_TEXT.replacedDraft}</p>
+          <DownloadLink href={`/api/admin/projects/${code}/files/${draft.fileId}`} className="flex items-center gap-3 text-sm text-muted-foreground hover:underline">
+            <LuDownload className="size-4 shrink-0" aria-hidden />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate">{draft.fileName}</span>
+              <span className="block text-xs">Earlier draft · {formatDate(draft.createdAt)}{draft.reviewNote ? ` · ${draft.reviewNote}` : ""}</span>
+            </span>
+          </DownloadLink>
+        </div>
       ) : draft && (state === "DRAFT_READY" || state === "RETURNED" || state === "WRITING" || (state === "UPDATE_WAITING" && draftTarget)) ? (
         <div className="space-y-2">
           <DownloadLink href={`/api/admin/projects/${code}/files/${draft.fileId}`} className="flex items-center gap-3 text-sm text-foreground hover:underline">
@@ -660,6 +671,7 @@ function ChapterReviewPanel({
               checkBody={{ subject: "AI_TEXT" }}
               figuresUrl={figuresUrl}
               figuresToDraw={d.aiText.figuresToDraw}
+              fix={draftTarget && !aiChecking ? { url: `/api/admin/projects/${code}/chapters/${chapter}/fix`, versionId: draftTarget.id, view: d.fix, canApprove: true } : null}
             />
           ) : aiChecking ? (
             <ChapterCheckResult check={null} checking label="This draft was made before the chapter check; a checked draft replaces it" audience="staff" />
