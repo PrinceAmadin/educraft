@@ -45,6 +45,14 @@ export const STAFF_TEXT = {
   responses: (n: number, target: number | null) => (target ? `${n} of ${target} responses` : `${n} responses`),
   formLink: "Form link to share",
   closed: "The form is closed. The responses are on the data request as a data sheet.",
+  preview: "Try the online form",
+  copyPreview: "Copy preview link",
+  previewHint: "Opens the form exactly as respondents will see it. Nothing answered there is saved, so anyone can try it, the supervisor included.",
+  responsesTitle: "What respondents said so far",
+  downloadResponses: "Download responses (Excel)",
+  answeredOf: (n: number, total: number) => `${n} of ${total} answered`,
+  mean: (m: number) => `Mean ${m.toFixed(2)}`,
+  noOpenAnswers: "No written answers yet.",
   switchToOnline: "Change to online form",
   switchToPrinted: "Change to printed form",
   switchConfirm: (to: "PRINTED" | "ONLINE", approved: boolean) =>
@@ -74,6 +82,8 @@ export const CLIENT_TEXT = {
   final: "Approved by your supervisor.",
   collecting: "Share this link with your respondents:",
   closedOnline: "The form is closed. Thank you.",
+  previewHint: "Your supervisor can try the form from this link. Answers given there are not saved.",
+  copyPreview: "Copy preview link",
   nowOnlineTitle: "Your questionnaire is now an online form",
   nowOnline: "Your respondents will answer it online. Once your supervisor has approved it, you will get a link here to share with them.",
   nowPrintedTitle: "Your questionnaire is now a printed form",
@@ -88,6 +98,10 @@ export const PUBLIC_TEXT = {
   notFound: "This questionnaire link is not valid.",
   consentAgree: "I have read the letter above and I agree to take part.",
   tooFast: "Too many attempts. Please wait a few minutes and try again.",
+  previewBanner: "Preview. This is the form your respondents will see. Answers given here are not sent or saved.",
+  previewDone: "This is the screen respondents see after they submit. Nothing was saved, because this is a preview.",
+  previewAgain: "Back to the form",
+  previewPrinted: "This questionnaire is now a printed form, so there is no online form to preview.",
 } as const;
 
 export const QUESTIONNAIRE_ERRORS = {

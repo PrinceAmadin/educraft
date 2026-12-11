@@ -10,7 +10,8 @@ import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { normaliseContent, validateContent, itemCounts, AGREEMENT_SCALE, FREQUENCY_SCALE, onlineWording, wordingFor, DEFAULT_INSTRUCTION } from "../src/lib/questionnaire/rules";
 import { canSwitchFormat, switchEffects, SWITCH_REFUSALS, canDo, versionToWrite, questionnaireReady, questionnaireStopsClock, clientVisible, QUESTIONNAIRE_RULES } from "../src/lib/questionnaire/status";
-import { validateResponse, buildDataSheet, dataSheetCsv } from "../src/lib/questionnaire/responses";
+import { validateResponse, buildDataSheet, dataSheetCsv, summariseResponses } from "../src/lib/questionnaire/responses";
+import { signPreview, readPreview } from "../src/lib/questionnaire/preview-link";
 import { questionnairePromptText, QUESTIONNAIRE_CHAPTER_NOTE } from "../src/lib/questionnaire/report-text";
 import { buildQuestionnaireDocx, questionnaireAnnexureBlocks, ANNEXURE_TITLES, questionnaireFileName } from "../src/lib/questionnaire/build-docx";
 import type { QuestionnaireContent } from "../src/lib/questionnaire/types";
@@ -237,6 +238,40 @@ async function docxChecks() {
   eq("online wording: ticking", onlineWording("By ticking a box you agree."), "By selecting a box you agree.");
   eq("online wording leaves 'ticket' alone", onlineWording("Bring your ticket."), "Bring your ticket.");
   eq("printed wording untouched", wordingFor(DEFAULT_INSTRUCTION, "PRINTED"), DEFAULT_INSTRUCTION);
+}
+
+// ─── Preview link and the responses so far ──────────────────────────────────
+{
+  const secret = "test-secret-not-real";
+  const t = signPreview(secret, "cmq0abc123xyz", 2);
+  eq("preview link reads back", readPreview(secret, t), { questionnaireId: "cmq0abc123xyz", version: 2 });
+  eq("another secret refused", readPreview("other-secret", t), null);
+  eq("another version refused", readPreview(secret, t.replace(".2.", ".3.")), null);
+  const parts = t.split(".");
+  eq("another questionnaire refused", readPreview(secret, [Buffer.from("cmq0other999").toString("base64url"), parts[1], parts[2]].join(".")), null);
+  eq("junk refused", readPreview(secret, "not-a-token"), null);
+  ok("link is URL-safe", /^[A-Za-z0-9_.-]+$/.test(t));
+
+  const [secA, secB] = fixture.sections;
+  const q1 = secA.items[0];
+  const s1 = secB.items[0];
+  const scale = secB.scale!;
+  const responses = [
+    { answers: { [q1.id]: q1.options[0], [s1.id]: scale.scores[0] } },
+    { answers: { [q1.id]: q1.options[0], [s1.id]: scale.scores[1] } },
+    { answers: { [q1.id]: q1.options[1] } },
+  ];
+  const sum = summariseResponses(fixture, responses);
+  eq("summary total", sum.total, 3);
+  const a1 = sum.sections[0].items[0];
+  eq("choice counts in option order", a1.counts.slice(0, 2).map((c) => c.n), [2, 1]);
+  eq("choice answered", a1.answered, 3);
+  const b1 = sum.sections[1].items[0];
+  eq("likert answered (one skipped)", b1.answered, 2);
+  eq("likert mean", b1.mean, Math.round(((scale.scores[0] + scale.scores[1]) / 2) * 100) / 100);
+  eq("likert counts per point", b1.counts.map((c) => c.n), scale.scores.map((sc, k) => (k < 2 ? 1 : 0)));
+  eq("code like the data sheet", [a1.code, b1.code], ["A1", "B1"]);
+  eq("nobody answered: zeros, no mean", summariseResponses(fixture, []).sections[1].items[0].mean, null);
 }
 
 docxChecks().then(() => {

@@ -22,6 +22,8 @@ import { cn, formatDateTime } from "@/lib/utils";
 import { FORMAT_TEXT, STAFF_TEXT, type QuestionnaireFormatName } from "@/lib/questionnaire/copy";
 import type { QuestionnaireContent, QuestionnaireSection } from "@/lib/questionnaire/types";
 import type { QuestionnaireCardView } from "@/lib/services/questionnaire";
+import type { ResponseSummary } from "@/lib/questionnaire/responses";
+import { PreviewLink } from "@/components/questionnaire/PreviewLink";
 
 type Q = NonNullable<QuestionnaireCardView["questionnaire"]>;
 
@@ -314,6 +316,7 @@ function Actions({
 
   return (
     <div className="space-y-4">
+      {q.previewPath && q.status !== "CLOSED" ? <PreviewLink path={q.previewPath} openLabel={STAFF_TEXT.preview} copyLabel={STAFF_TEXT.copyPreview} hint={STAFF_TEXT.previewHint} /> : null}
       <div className="flex flex-wrap gap-2">
         {(q.status === "DRAFT" || q.status === "CORRECTIONS") && (
           <>
@@ -441,8 +444,74 @@ function Actions({
             </div>
           ) : null}
           {q.status === "CLOSED" ? <p className="text-sm text-muted-foreground">{STAFF_TEXT.closed}</p> : null}
+          {q.summary && q.summary.total > 0 ? <ResponsesSummary summary={q.summary} sheetHref={`${endpoint}?sheet=1`} /> : null}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** What the answers so far say: counts per option, the mean of each statement, the latest written answers. */
+function ResponsesSummary({ summary, sheetHref }: { summary: ResponseSummary; sheetHref: string }) {
+  return (
+    <div className="space-y-5 pt-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-foreground">{STAFF_TEXT.responsesTitle}</h3>
+        <a href={sheetHref} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-card px-3 text-sm font-semibold text-primary shadow-soft">
+          <LuDownload className="size-4" aria-hidden />
+          {STAFF_TEXT.downloadResponses}
+        </a>
+      </div>
+      {summary.sections.map((s) => (
+        <details key={s.letter} className="group space-y-3" open={s.letter === "A"}>
+          <summary className="cursor-pointer text-sm font-semibold text-foreground">
+            Section {s.letter}: {s.title}
+          </summary>
+          <div className="mt-3 space-y-4">
+            {s.items.map((it) => (
+              <div key={it.code} className="space-y-1.5">
+                <p className="text-sm text-foreground">
+                  <span className="font-mono text-xs text-muted-foreground">{it.code}</span> {it.text}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {STAFF_TEXT.answeredOf(it.answered, summary.total)}
+                  {it.mean !== null ? ` · ${STAFF_TEXT.mean(it.mean)}` : ""}
+                </p>
+                {it.kind === "OPEN" ? (
+                  it.texts.length ? (
+                    <ul className="space-y-1">
+                      {it.texts.map((t, i) => (
+                        <li key={i} className="rounded-md bg-card px-2 py-1 text-sm text-foreground">
+                          {t}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">{STAFF_TEXT.noOpenAnswers}</p>
+                  )
+                ) : (
+                  <ul className="space-y-1">
+                    {it.counts.map((c) => {
+                      const pct = it.answered ? Math.round((c.n / it.answered) * 100) : 0;
+                      return (
+                        <li key={c.label} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 text-xs">
+                          <span className="truncate text-foreground">{c.label}</span>
+                          <span className="font-mono text-muted-foreground">
+                            {c.n} · {pct}%
+                          </span>
+                          <span className="col-span-2 h-1.5 overflow-hidden rounded-full bg-card">
+                            <span className="block h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            ))}
+          </div>
+        </details>
+      ))}
     </div>
   );
 }

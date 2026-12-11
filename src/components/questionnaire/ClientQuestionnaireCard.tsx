@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { uploadPrivateFile, type UploadedRef } from "@/lib/files/upload-client";
 import { CLIENT_TEXT } from "@/lib/questionnaire/copy";
 import type { ClientQuestionnaireView } from "@/lib/services/questionnaire";
+import { PreviewLink } from "@/components/questionnaire/PreviewLink";
 
 /**
  * The client's questionnaire: download it for their supervisor, then tell us
@@ -86,6 +87,8 @@ export function ClientQuestionnaireCard({ projectCode, initial, preview = false 
           {CLIENT_TEXT.download}
         </a>
       ) : null}
+
+      {view.previewPath ? <PreviewLink path={view.previewPath} openLabel={CLIENT_TEXT.preview} copyLabel={CLIENT_TEXT.copyPreview} hint={CLIENT_TEXT.previewHint} /> : null}
 
       {link ? (
         <div className="flex flex-wrap items-center gap-2">

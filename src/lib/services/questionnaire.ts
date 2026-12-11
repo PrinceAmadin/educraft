@@ -34,7 +34,8 @@ import { releaseClock, stopProjectClock } from "@/lib/services/data-pause";
 import { hashDeviceSecret } from "@/lib/pro-bono";
 import { normaliseContent, onlineWording, validateContent } from "@/lib/questionnaire/rules";
 import { canDo, canSwitchFormat, clientVisible, switchEffects, type SwitchableFormat, questionnaireReady, questionnaireStopsClock, STATUS_TEXT, versionToWrite, type QuestionnaireAction, type QuestionnaireActor } from "@/lib/questionnaire/status";
-import { buildDataSheet, dataSheetCsv, validateResponse } from "@/lib/questionnaire/responses";
+import { buildDataSheet, dataSheetCsv, summariseResponses, validateResponse, type ResponseSummary } from "@/lib/questionnaire/responses";
+import { previewSecret, readPreview, signPreview } from "@/lib/questionnaire/preview-link";
 import { buildQuestionnaireDocx, questionnaireFileName } from "@/lib/questionnaire/build-docx";
 import { draftQuestionnaire, reviseQuestionnaire as reviseWithClaude, type DraftContext } from "@/lib/questionnaire/drafter";
 import { questionnairePromptText } from "@/lib/questionnaire/report-text";
@@ -501,6 +502,17 @@ async function dataSheetFor(questionnaireId: string, version: number): Promise<{
   return { bytes, csv: dataSheetCsv(sheet), rows: responses.length };
 }
 
+/** The responses so far as an Excel sheet (staff), at any time once someone has answered. */
+export async function questionnaireResponsesSheet(idOrCode: string): Promise<{ buffer: Buffer; fileName: string; contentType: string }> {
+  const p = await projectFor(idOrCode);
+  const q = await rowFor(p.id);
+  if (!q || q.format === "CLIENT_SUPPLIED") throw new QuestionnaireError(QUESTIONNAIRE_ERRORS.notFound, 404);
+  const n = await db.questionnaireResponse.count({ where: { questionnaireId: q.id, version: q.currentVersion } });
+  if (n === 0) throw new QuestionnaireError("No one has answered the form yet.", 404);
+  const sheet = await dataSheetFor(q.id, q.currentVersion);
+  return { buffer: Buffer.from(sheet.bytes), fileName: `Questionnaire responses - ${p.projectId}.xlsx`, contentType: XLSX };
+}
+
 /**
  * When the report pauses for data after Chapter 3 on a project whose online
  * form has closed, the responses ARE the data: the pause is EduCraft's to
@@ -552,6 +564,38 @@ export interface PublicFormView {
   content?: QuestionnaireContent;
 }
 
+/** The content as a respondent reads it on a phone (the printed wording adapted, display only). */
+function phoneContent(content: QuestionnaireContent): QuestionnaireContent {
+  return {
+    ...content,
+    instruction: onlineWording(content.instruction),
+    sections: content.sections.map((sec) => ({ ...sec, instruction: sec.instruction ? onlineWording(sec.instruction) : sec.instruction })),
+  };
+}
+
+/** The signed preview address of one version (null when the server has no secret to sign with). */
+function previewPath(questionnaireId: string, version: number): string | null {
+  const secret = previewSecret();
+  return secret ? `/q/preview/${signPreview(secret, questionnaireId, version)}` : null;
+}
+
+/**
+ * The preview: the version the link names, exactly as respondents will see it.
+ * Works before the form opens and while it collects; stops once the
+ * questionnaire is printed. Nothing answered in a preview is ever saved.
+ */
+export async function getPreviewForm(token: string): Promise<PublicFormView> {
+  const secret = previewSecret();
+  const link = secret ? readPreview(secret, token) : null;
+  if (!link) return { state: "missing" };
+  const q = await db.questionnaire.findUnique({ where: { id: link.questionnaireId }, select: { id: true, format: true } });
+  if (!q) return { state: "missing" };
+  if (q.format !== "ONLINE") return { state: "closed" };
+  const content = await currentContent(q.id, link.version);
+  if (!content) return { state: "missing" };
+  return { state: "open", title: content.title, content: phoneContent(content) };
+}
+
 export async function getPublicForm(token: string): Promise<PublicFormView> {
   if (!/^[A-Za-z0-9_-]{16,40}$/.test(token)) return { state: "missing" };
   const q = await db.questionnaire.findUnique({ where: { publicToken: token }, select: { id: true, status: true, currentVersion: true, closesAt: true } });
@@ -559,12 +603,7 @@ export async function getPublicForm(token: string): Promise<PublicFormView> {
   if (q.status !== "COLLECTING" || (q.closesAt && q.closesAt < new Date())) return { state: "closed" };
   const content = await currentContent(q.id, q.currentVersion);
   if (!content) return { state: "missing" };
-  const shown: QuestionnaireContent = {
-    ...content,
-    instruction: onlineWording(content.instruction),
-    sections: content.sections.map((sec) => ({ ...sec, instruction: sec.instruction ? onlineWording(sec.instruction) : sec.instruction })),
-  };
-  return { state: "open", title: content.title, content: shown };
+  return { state: "open", title: content.title, content: phoneContent(content) };
 }
 
 export type PublicSubmitResult = { ok: true } | { ok: false; reason: "missing" | "closed" | "duplicate" | "invalid"; problems?: string[] };
@@ -654,6 +693,10 @@ export interface QuestionnaireCardView {
     /** The other format it may switch to now, or why not (null for the client's own). */
     switchTo: SwitchableFormat | null;
     switchRefusal: string | null;
+    /** The online form to try before (and while) it collects: nothing answered there is saved. */
+    previewPath: string | null;
+    /** What the answers so far say, question by question (null until someone answers). */
+    summary: ResponseSummary | null;
   };
 }
 
@@ -673,6 +716,11 @@ export async function getQuestionnaireCard(idOrCode: string): Promise<Questionna
   if (!q) return { eligible, blocker, objectives: brief?.objectives ?? [], questionnaire: null };
   const switchTo: SwitchableFormat | null = q.format === "PRINTED" ? "ONLINE" : q.format === "ONLINE" ? "PRINTED" : null;
   const switchCheck = switchTo ? canSwitchFormat(q, switchTo, "approver", await switchFacts(q)) : null;
+  const content = q.format === "CLIENT_SUPPLIED" ? null : await currentContent(q.id, q.currentVersion);
+  const summary =
+    content && q._count.responses > 0
+      ? summariseResponses(content, await db.questionnaireResponse.findMany({ where: { questionnaireId: q.id, version: q.currentVersion }, orderBy: { submittedAt: "asc" }, select: { answers: true } }))
+      : null;
   return {
     eligible,
     blocker,
@@ -685,7 +733,7 @@ export async function getQuestionnaireCard(idOrCode: string): Promise<Questionna
       drafting: Boolean(q.draftingUntil && q.draftingUntil > new Date()),
       draftError: q.draftError,
       returnNote: q.returnNote,
-      content: q.format === "CLIENT_SUPPLIED" ? null : await currentContent(q.id, q.currentVersion),
+      content,
       versions: q.versions.map((v) => ({ version: v.version, origin: v.origin, by: v.createdByName, at: v.updatedAt.toISOString() })),
       corrections: q.corrections.map((c) => ({ id: c.id, version: c.version, fromRole: c.fromRole, note: c.note, fileId: c.fileId, resolved: Boolean(c.resolvedAt), at: c.createdAt.toISOString() })),
       responses: q._count.responses,
@@ -696,6 +744,8 @@ export async function getQuestionnaireCard(idOrCode: string): Promise<Questionna
       clockStopped: questionnaireStopsClock(q),
       switchTo,
       switchRefusal: switchCheck && !switchCheck.ok ? switchCheck.reason : null,
+      previewPath: q.format === "ONLINE" && content ? previewPath(q.id, q.currentVersion) : null,
+      summary,
     },
   };
 }
@@ -710,11 +760,13 @@ export interface ClientQuestionnaireView {
   canDownload: boolean;
   /** The upload target for the supervisor's marked-up copy (only while it is with them). */
   uploadTargetId: string | null;
+  /** An online form's preview, for the supervisor to try (the version that was sent; nothing is saved). */
+  previewPath: string | null;
 }
 
 /** What the client sees: nothing until it is sent, never a draft. */
 export async function getClientQuestionnaire(projectDbId: string): Promise<ClientQuestionnaireView | null> {
-  const q = await db.questionnaire.findUnique({ where: { projectId: projectDbId }, select: { id: true, status: true, format: true, publicToken: true } });
+  const q = await db.questionnaire.findUnique({ where: { projectId: projectDbId }, select: { id: true, status: true, format: true, publicToken: true, currentVersion: true } });
   if (!q || q.format === "CLIENT_SUPPLIED") return null;
   // After corrections the client still sees that we are working on it (DRAFT/SUBMITTED of a later version).
   const corrected = await db.questionnaireCorrection.count({ where: { questionnaire: { projectId: projectDbId }, fromRole: "CLIENT" } });
@@ -728,6 +780,7 @@ export async function getClientQuestionnaire(projectDbId: string): Promise<Clien
     publicPath: q.status === "COLLECTING" && q.publicToken ? `/q/${q.publicToken}` : null,
     canDownload: !working || corrected > 0,
     uploadTargetId: q.status === "SENT" ? q.id : null,
+    previewPath: q.format === "ONLINE" && q.status !== "COLLECTING" && q.status !== "CLOSED" ? previewPath(q.id, await sentVersion(q)) : null,
   };
 }
 

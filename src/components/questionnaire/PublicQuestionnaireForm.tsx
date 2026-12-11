@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { LuCheck, LuLoader } from "react-icons/lu";
+import { LuCheck, LuEye, LuLoader } from "react-icons/lu";
 import { cn } from "@/lib/utils";
 import { PUBLIC_TEXT } from "@/lib/questionnaire/copy";
 import type { QuestionnaireContent } from "@/lib/questionnaire/types";
@@ -38,7 +38,8 @@ function Choice({ name, label, checked, onPick }: { name: string; label: string;
   );
 }
 
-export function PublicQuestionnaireForm({ token, content }: { token: string; content: QuestionnaireContent }) {
+/** `preview`: the same form, but Submit only checks the answers; nothing is sent or saved. */
+export function PublicQuestionnaireForm({ token, content, preview = false }: { token: string; content: QuestionnaireContent; preview?: boolean }) {
   const [answers, setAnswers] = useState<Record<string, string | number>>({});
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -55,6 +56,7 @@ export function PublicQuestionnaireForm({ token, content }: { token: string; con
     setError(null);
     if (!consent) return setError("Tick the box to agree to take part first.");
     if (answered < required.length) return setError(`Answer every question (${required.length - answered} left).`);
+    if (preview) return setDone(PUBLIC_TEXT.previewDone);
     setBusy(true);
     try {
       const res = await fetch(`/api/q/${encodeURIComponent(token)}`, {
@@ -78,12 +80,23 @@ export function PublicQuestionnaireForm({ token, content }: { token: string; con
       <div className="rounded-xl bg-zone p-8 text-center">
         <LuCheck className="mx-auto h-8 w-8 text-primary" aria-hidden />
         <p className="mt-3 text-base text-foreground">{done}</p>
+        {preview ? (
+          <button type="button" className="mt-4 min-h-[48px] text-sm font-semibold text-primary" onClick={() => setDone(null)}>
+            {PUBLIC_TEXT.previewAgain}
+          </button>
+        ) : null}
       </div>
     );
   }
 
   return (
     <div className="space-y-10">
+      {preview ? (
+        <p className="flex items-start gap-2 rounded-lg bg-gold/10 p-3 text-sm text-foreground">
+          <LuEye className="mt-0.5 size-4 shrink-0 text-gold" aria-hidden />
+          {PUBLIC_TEXT.previewBanner}
+        </p>
+      ) : null}
       <header className="space-y-3">
         <h1 className="text-xl font-bold leading-snug text-foreground sm:text-2xl">{content.title}</h1>
         {content.note && <p className="text-sm text-muted-foreground">{content.note}</p>}

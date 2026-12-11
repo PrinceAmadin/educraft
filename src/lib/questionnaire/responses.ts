@@ -91,3 +91,48 @@ export function dataSheetCsv(sheet: DataSheet): string {
   const codebook = [["Code", "Question", "Values"], ...sheet.columns.map((c) => [c.code, c.question, c.values])].map((r) => r.map(csvCell).join(",")).join("\n");
   return `${body}\n\nCODEBOOK\n${codebook}\n`;
 }
+
+export interface ItemSummary {
+  code: string;
+  text: string;
+  kind: "CHOICE" | "LIKERT" | "OPEN";
+  /** Every option or scale point, in the questionnaire's order, with how many chose it. */
+  counts: { label: string; n: number }[];
+  /** Likert only: the mean score of those who answered, two decimals. */
+  mean: number | null;
+  /** Open questions only: the latest answers, newest first (at most five). */
+  texts: string[];
+  answered: number;
+}
+
+export interface ResponseSummary {
+  total: number;
+  sections: { letter: string; title: string; items: ItemSummary[] }[];
+}
+
+/** What the responses so far say, question by question (oldest first in). Pure. */
+export function summariseResponses(content: QuestionnaireContent, responses: { answers: unknown }[]): ResponseSummary {
+  const all = responses.map((r) => (r.answers ?? {}) as Record<string, unknown>);
+  return {
+    total: responses.length,
+    sections: content.sections.map((s) => ({
+      letter: s.letter,
+      title: s.title,
+      items: s.items.map((it, i) => {
+        const given = all.map((a) => a[it.id]).filter((v) => v !== undefined && v !== null && v !== "");
+        const base = { code: `${s.letter}${i + 1}`, text: it.text, kind: s.kind, answered: given.length };
+        if (s.kind === "LIKERT" && s.scale) {
+          const nums = given.filter((v): v is number => typeof v === "number");
+          const counts = s.scale.labels.map((label, k) => ({ label, n: nums.filter((v) => v === s.scale!.scores[k]).length }));
+          const mean = nums.length ? Math.round((nums.reduce((t, v) => t + v, 0) / nums.length) * 100) / 100 : null;
+          return { ...base, counts, mean, texts: [] };
+        }
+        if (s.kind === "CHOICE") {
+          return { ...base, counts: it.options.map((label) => ({ label, n: given.filter((v) => v === label).length })), mean: null, texts: [] };
+        }
+        const texts = given.filter((v): v is string => typeof v === "string").reverse().slice(0, 5);
+        return { ...base, counts: [], mean: null, texts };
+      }),
+    })),
+  };
+}
