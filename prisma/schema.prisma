@@ -781,6 +781,7 @@ model Project {
   orchestratorRun       OrchestratorRun?
   paperRuns             PaperRun[]
   businessReportRun     BusinessReportRun?
+  formattingRun         FormattingRun?
   /// Defence decks built from this report (each on a range of its chapters).
   presentationRuns      PresentationRun[]      @relation("DeckReport")
   /// The deck this project pays for, when it is a linked slides order.
@@ -3836,6 +3837,27 @@ model PaperRun {
 /// proposes the business's INPUTS only (capital items, prices, volumes, staff, costs); every table
 /// is computed from them by `src/lib/ent/finance.ts`, frozen here as `model`, and placed by code.
 /// The .docx is built on demand, so a recheck or a download needs no Claude call.
+/// The Formatting arm's production (12 Dec 2026): a Formatting order's check results. The formatted
+/// copy itself is never stored: it is built from the client's own file each time it is downloaded.
+model FormattingRun {
+  id           String    @id @default(cuid())
+  projectId    String    @unique
+  project      Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// The client's Word file that was formatted (a ProjectFile id).
+  sourceFileId String
+  /// HQ's own copy: its checks, what was done, what is left for the specialist, the writing issues.
+  draft        Json
+  draftAt      DateTime
+  /// The last finished file that was checked, and its result; versionId is set once the file was accepted.
+  upload       Json?
+  uploadAt     DateTime?
+  versionId    String?
+  /// Rules the founder let through on this order: { ruleId: { reason, by, at } }.
+  waived       Json?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
 model BusinessReportRun {
   id            String                  @id @default(cuid())
   projectId     String                  @unique

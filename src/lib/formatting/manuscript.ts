@@ -15,8 +15,8 @@ export function manuscriptOf(attachments: readonly IntakeAttachment[] | null | u
   return (attachments ?? []).find((a) => a.category === "manuscript") ?? null;
 }
 
-/** Fetch one of OUR intake uploads (never another address) and count it. Never throws. */
-export async function countManuscriptUrl(url: string): Promise<DocxCount> {
+/** Fetch one of OUR intake uploads (never another address). Never throws. */
+export async function fetchManuscript(url: string): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; error: string }> {
   // The intake's own rule: https, our Blob store only (re-checked here, on the server, where the store is known).
   const link = attachmentSchema.shape.url.safeParse(url);
   if (!link.success || !new URL(url).pathname.startsWith("/intake/")) {
@@ -29,10 +29,16 @@ export async function countManuscriptUrl(url: string): Promise<DocxCount> {
     if (declared > MAX_MANUSCRIPT_BYTES) return { ok: false, error: "The file is over 25 MB." };
     const bytes = new Uint8Array(await res.arrayBuffer());
     if (bytes.byteLength > MAX_MANUSCRIPT_BYTES) return { ok: false, error: "The file is over 25 MB." };
-    return countDocx(bytes);
+    return { ok: true, bytes };
   } catch {
     return { ok: false, error: "We could not open your file. Please try again in a moment." };
   }
+}
+
+/** Fetch one of our intake uploads and count it. Never throws. */
+export async function countManuscriptUrl(url: string): Promise<DocxCount> {
+  const got = await fetchManuscript(url);
+  return got.ok ? countDocx(got.bytes) : got;
 }
 
 /** The count for an order's attachments: the manuscript's, or why there is none. */

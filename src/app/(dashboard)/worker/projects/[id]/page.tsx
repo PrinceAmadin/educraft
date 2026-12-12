@@ -39,6 +39,8 @@ import { isPublicationService } from "@/lib/publication-pricing";
 import { isFinishedWork } from "@/lib/deliverables";
 import { PapersCard } from "@/components/publication/PapersCard";
 import { EntReportCard } from "@/components/ent/EntReportCard";
+import { FormattingCard } from "@/components/formatting/FormattingCard";
+import { formatTierFor } from "@/lib/formatting/rules";
 import { isEntService } from "@/lib/ent/ent-rules";
 import { PresentationCard } from "@/components/presentation/PresentationCard";
 import { hasDeckTab } from "@/lib/presentation/deck-plan";
@@ -313,6 +315,9 @@ export default async function WorkerAssignmentPage({
           },
           ...(hasDeckTab(project.service.serviceCode, project.service.intakeFormTemplate, project.parentProjectId)
             ? [{ id: "presentation", label: "Presentation", content: <PresentationCard endpoint={`${routeBase}/presentation`} specialist /> }]
+            : []),
+          ...(formatTierFor(project.service.serviceCode) === "FORMAT_ONLY"
+            ? [{ id: "formatting", label: "Formatting", content: <FormattingCard endpoint={`${routeBase}/formatting`} /> }]
             : []),
           ...(isEntService(project.service.serviceCode)
             ? [{ id: "ent", label: "ENT report", content: <EntReportCard endpoint={`${routeBase}/ent`} specialist /> }]

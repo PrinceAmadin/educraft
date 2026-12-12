@@ -216,7 +216,8 @@ function splitNumber(heading: string): { number: string; words: string } {
 const join = (number: string, words: string) => (number ? `${number} ${words}` : words);
 
 function capitaliseParts(word: string): string {
-  return word.replace(/(^|[-/(‘'"“])([a-z])/g, (_m, p: string, c: string) => p + c.toUpperCase());
+  // Never after an apostrophe or a bracket inside a word: "Company's", "Supervisor(s)".
+  return word.replace(/(^|[-/]|(?<![A-Za-z])[(‘'"“])([a-z])/g, (_m, p: string, c: string) => p + c.toUpperCase());
 }
 
 function isAllCaps(words: string): boolean {

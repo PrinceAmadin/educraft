@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { LuReplace, LuZap } from "react-icons/lu";
+import { LuListChecks, LuReplace, LuZap } from "react-icons/lu";
 import { auth } from "@/lib/auth";
 import { SettingsTabs } from "@/components/settings/SettingsTabs";
 import { ServiceCatalogManager } from "@/components/settings/ServiceCatalogManager";
@@ -50,6 +50,13 @@ export default async function ServiceSettingsPage() {
               >
                 <LuReplace className="size-4 text-primary" aria-hidden />
                 Topic changes
+              </Link>
+              <Link
+                href="/admin/settings/services/formatting"
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-zone px-4 text-sm font-medium text-foreground hover:bg-muted"
+              >
+                <LuListChecks className="size-4 text-primary" aria-hidden />
+                Formatting rules
               </Link>
             </div>
           ) : null}

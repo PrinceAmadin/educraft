@@ -8,7 +8,7 @@ import { deliverableTemplate, expectedChapters, orderedChapters, orderedPapers }
 import { deliverableGate, type Gate } from "@/lib/files/policy";
 import { checkUploadedFile, type UploadedFileInput } from "@/lib/files/register";
 import { buildPrivatePath } from "@/lib/files/paths";
-import { deleteStoredFile, putPrivateFile } from "@/lib/files/storage";
+import { deleteStoredFile, putPrivateFile, readFileBytes } from "@/lib/files/storage";
 import { releaseAnnouncement } from "@/lib/client-document-text";
 import { draftSourceHash } from "@/lib/quality/chapter-hash";
 import {
@@ -503,6 +503,16 @@ export async function submitVersion(input: {
     throw new DeliverableError(CHAPTER_REVIEW_TEXT.refuse.notWord, 400, "NOT_WORD");
   }
   const note = input.note?.trim() || null;
+  // A Formatting order: the file is only taken once every required rule passes and the client's words are unchanged.
+  const formatting = deliverable.kind === "FINAL" ? await formattingGate(project.id) : null;
+  if (formatting) {
+    try {
+      await formatting.upload(checked.pathname, checked.fileName);
+    } catch (error) {
+      await deleteStoredFile(checked.pathname).catch(() => undefined);
+      throw error;
+    }
+  }
 
   const { versionId } = await recordVersion({
     projectDbId: project.id,
@@ -512,6 +522,8 @@ export async function submitVersion(input: {
     submittedByRole: "WORKER",
     note,
   });
+
+  await formatting?.accept(versionId);
 
   if (underReview && deliverable.kind === "CHAPTER") {
     // Read it back now, so the COO sees what the report will contain (and anything that would stop approval).
@@ -570,6 +582,34 @@ async function uploadCheck(projectDbId: string, chapter: number | null, versionI
   if (current && current !== row.textHash) return null;
   const failures = Array.isArray(row.failures) ? (row.failures as unknown as QualityItem[]) : [];
   return { status: row.status, lines: failureLines(failures, 8) };
+}
+
+/** The Formatting arm's gate on a Formatting order's finished document; null for every other project. */
+async function formattingGate(projectDbId: string) {
+  const run = await import("@/lib/formatting/run");
+  if (!(await run.formattingApplies(projectDbId))) return null;
+  const refuse = async <T>(work: () => Promise<T>): Promise<T> => {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof run.FormattingRunError) throw new DeliverableError(error.message, error.status, "FORMATTING_REFUSED");
+      throw error;
+    }
+  };
+  const stop = (blocking: Awaited<ReturnType<typeof run.blockingForVersion>>) => {
+    if (blocking.length) throw new DeliverableError(run.refusalLine(blocking), 422, "FORMATTING_REFUSED");
+  };
+  return {
+    upload: (pathname: string, fileName: string) =>
+      refuse(async () => {
+        if (!isWordFile(fileName)) throw new DeliverableError("Upload the finished document as a Word file (.docx): it is checked against every formatting rule.", 400, "NOT_WORD");
+        const bytes = await readFileBytes(pathname, 50 * 1024 * 1024);
+        if (!bytes) throw new DeliverableError("The upload could not be opened. Upload it again.", 502);
+        stop(await run.checkFinishedFormatting(projectDbId, bytes, fileName));
+      }),
+    accept: (versionId: string) => run.acceptCheckedVersion(projectDbId, versionId),
+    release: (versionId: string) => refuse(async () => stop(await run.blockingForVersion(projectDbId, versionId))),
+  };
 }
 
 /** Where the gate stores the assembled report: a deliverable path with a 12-byte random name, like an upload's. */
@@ -774,6 +814,9 @@ export async function reviewVersion(input: {
   if (deliverable.archivedAt) throw new DeliverableError("Restore this document before releasing it.");
   const qaWait = isFinishedWork(deliverable) ? qaReleaseWait(project.status) : null;
   if (qaWait) throw new DeliverableError(`${deliverable.title}: ${qaWait.text}`, 409);
+
+  // A Formatting order's document is released only when it passes every required rule, whoever uploaded it.
+  if (deliverable.kind === "FINAL") await (await formattingGate(project.id))?.release(version.id);
 
   // Chapter review: releasing a chapter of a generated report is the COO's approval. The AI draft or a
   // specialist's corrected upload can be approved, read back cleanly, once its chapter check passed.

@@ -1,4 +1,6 @@
 import { LuCalendarClock, LuCircleCheck, LuHourglass, LuPause, LuTriangleAlert } from "react-icons/lu";
+import { ClientFormattingReportCard } from "@/components/client/ClientFormattingReportCard";
+import { clientFormattingReport } from "@/lib/formatting/run";
 import { FormattingTierPanel } from "@/components/formatting/FormattingTierPanel";
 import { formatTierFor, pagesLine } from "@/lib/formatting/rules";
 import { TIER_COPY } from "@/lib/formatting/tier-copy";
@@ -127,7 +129,7 @@ async function ProgressTab({ view, preview }: { view: ClientProjectView; preview
       </div>
     );
   }
-  const [updates, dataPause, topicChanges, questionnaire] = await Promise.all([
+  const [updates, dataPause, topicChanges, questionnaire, formattingReport] = await Promise.all([
     listUpdates(view.id, { take: 40, before: view.hideUpdatesFrom ? new Date(view.hideUpdatesFrom) : null }),
     // D4: the report waiting for the client's data files (only while one is active).
     view.dataPause ? getClientPauseView(view.id) : Promise.resolve(null),
@@ -141,6 +143,12 @@ async function ProgressTab({ view, preview }: { view: ClientProjectView; preview
       }),
     // Mode 2: the questionnaire for their supervisor (nothing until it is sent).
     getClientQuestionnaire(view.id).catch(() => null),
+    // Formatting delivered: the writing problems we noticed, free.
+    formatTierFor(view.serviceCode) === "FORMAT_ONLY"
+      ? Promise.all([clientFormattingReport(view.id), getHqContact()])
+          .then(([report, hq]) => (report ? { report, whatsapp: hq.whatsapp } : null))
+          .catch(() => null)
+      : Promise.resolve(null),
   ]);
   const { progress, countdown } = view;
   const tone = progress.tone;
@@ -223,6 +231,8 @@ async function ProgressTab({ view, preview }: { view: ClientProjectView; preview
         <h2 className="mb-4 text-base font-semibold text-foreground">Steps</h2>
         <StatusStepper steps={progress.steps} />
       </section>
+
+      {formattingReport ? <ClientFormattingReportCard report={formattingReport.report} projectCode={view.code} whatsapp={formattingReport.whatsapp} /> : null}
 
       {formatTier ? (
         <div className="space-y-3">
