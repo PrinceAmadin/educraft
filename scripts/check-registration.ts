@@ -19,9 +19,12 @@ import {
   mainRegistrationService,
   nextRegistrationStage,
   otherProjectTitle,
+  registrationChoiceName,
+  registrationChoices,
   registrationPicksProblem,
   registrationServicesOf,
   registrationTopicsProblem,
+  toggleChoice,
 } from "@/lib/registration/rules";
 import { DEFAULT_CASHFLOW } from "@/lib/finance/cashflow-default";
 import { expectedBucketAllocation, personLegs, workerLeg, type ProjectLegs } from "@/lib/finance/commission-config";
@@ -55,6 +58,14 @@ check("codes are read in any case", registrationPicksProblem([pick(" fyp-full ")
 check("the same project twice is refused", registrationPicksProblem([pick("SEM"), pick("sem")]) !== null);
 check("a service that cannot be registered is refused", registrationPicksProblem([pick("TOPIC")]) !== null);
 check("too many is refused", registrationPicksProblem(REGISTRATION_SERVICE_CODES.slice(0, MAX_REGISTRATION_SERVICES + 1).map(pick)) !== null);
+
+const fyp = registrationChoices({ serviceCode: "FYP-FULL", serviceName: "Final Year Project (Full)", basePrice: 75000, variants: [{ id: "da", name: "With Data Analysis", priceAddon: 20000 }] });
+const [sem] = registrationChoices({ serviceCode: "SEM", serviceName: "Seminar Report", basePrice: 35000, variants: [] });
+check("a project with an option is two lines, each at its own price", fyp.map((c) => `${c.label} ${c.price}`).join("|") === "Final Year Project (Full), without data analysis 75000|Final Year Project (Full), with data analysis 95000", fyp);
+check("a project with no option is one plain line", sem.label === "Seminar Report" && sem.variantId === null && sem.key === "SEM", sem);
+check("ticking the other option replaces the first and keeps its place", toggleChoice(toggleChoice([fyp[0]], sem), fyp[1]).map((c) => c.key).join() === "FYP-FULL:da,SEM");
+check("ticking again unticks", toggleChoice([fyp[1], sem], fyp[1]).map((c) => c.key).join() === "SEM");
+check("an unknown option keeps the plain name", registrationChoiceName("X", [{ id: "a", name: "With Y" }], "gone") === "X");
 
 const stored = registrationServicesOf([
   { serviceId: "a", serviceCode: "FYP-FULL", serviceName: "Final year project", variantId: "", main: false },

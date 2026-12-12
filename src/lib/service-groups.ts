@@ -1,6 +1,9 @@
 import { formatNaira } from "@/lib/utils";
 import { isPerPageService } from "@/lib/formatting/rules";
+import { baseOptionLabel } from "@/lib/variant-label";
 import { isRegistrationTemplate } from "@/lib/registration/rules";
+
+export { baseOptionLabel };
 
 /**
  * How the public catalogue is organised.
@@ -232,14 +235,6 @@ export function priceLabel(service: PricedService): string {
   }
   const from = service.variants.length > 0 || service.pricingModel === "VARIABLE";
   return `${from ? "from " : ""}${formatNaira(service.basePrice)}`;
-}
-
-/** "With Data Analysis" means the base option reads "Without Data Analysis". */
-export function baseOptionLabel(variants: { name: string }[]): string {
-  if (variants.length > 0 && variants.every((v) => /^with\s/i.test(v.name))) {
-    return `Without ${variants[0].name.replace(/^with\s/i, "")}`;
-  }
-  return "Standard";
 }
 
 export function turnaroundLabel(days: number): string {

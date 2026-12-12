@@ -24,6 +24,7 @@
 import type { RegistrationStage } from "@prisma/client";
 import { TOPIC_UPGRADE_SERVICE_CODES } from "@/lib/topics/rules";
 import { upgradeLegs, type UpgradeLegs } from "@/lib/topics/rules";
+import { baseOptionLabel } from "@/lib/variant-label";
 
 /** The intake template a registration service carries (the service code is the founder's choice). */
 export const REGISTRATION_TEMPLATE = "project_registration";
@@ -54,6 +55,46 @@ export const MAX_REGISTRATION_SERVICES = 4;
 export interface RegistrationPick {
   serviceCode: string;
   variantId?: string | null;
+}
+
+/** One line of the tick list: a project, or one of its options at its own price. */
+export interface RegistrationChoice {
+  /** "FYP-FULL" or "FYP-FULL:<variantId>". */
+  key: string;
+  serviceCode: string;
+  variantId: string | null;
+  label: string;
+  price: number;
+}
+
+/** "Final Year Project (Full), with data analysis"; a project with no options keeps its plain name. */
+export function registrationChoiceName(serviceName: string, variants: { id: string; name: string }[], variantId: string | null): string {
+  if (variants.length === 0) return serviceName;
+  const chosen = variantId ? variants.find((v) => v.id === variantId)?.name : baseOptionLabel(variants);
+  return chosen ? `${serviceName}, ${chosen.toLowerCase()}` : serviceName;
+}
+
+/** Every line a project is listed as: the base first, then each option. */
+export function registrationChoices(s: {
+  serviceCode: string;
+  serviceName: string;
+  basePrice: number;
+  variants: { id: string; name: string; priceAddon: number }[];
+}): RegistrationChoice[] {
+  return [null, ...s.variants].map((v) => ({
+    key: v ? `${s.serviceCode}:${v.id}` : s.serviceCode,
+    serviceCode: s.serviceCode,
+    variantId: v?.id ?? null,
+    label: registrationChoiceName(s.serviceName, s.variants, v?.id ?? null),
+    price: s.basePrice + (v?.priceAddon ?? 0),
+  }));
+}
+
+/** Tick or untick a line. The options of one project replace each other, keeping its place in the list. */
+export function toggleChoice(picked: RegistrationChoice[], choice: RegistrationChoice): RegistrationChoice[] {
+  if (picked.some((p) => p.key === choice.key)) return picked.filter((p) => p.key !== choice.key);
+  if (picked.some((p) => p.serviceCode === choice.serviceCode)) return picked.map((p) => (p.serviceCode === choice.serviceCode ? choice : p));
+  return picked.length >= MAX_REGISTRATION_SERVICES ? picked : [...picked, choice];
 }
 
 /** What is stored on the project (`Project.registrationServices`). */

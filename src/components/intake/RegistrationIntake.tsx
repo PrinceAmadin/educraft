@@ -13,7 +13,7 @@ import { LuCheck } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import { IntakeForm, type ServiceProp } from "@/components/intake/IntakeForm";
 import { degreeLevelForService, isPostgraduate } from "@/lib/degree-level";
-import { MAX_REGISTRATION_SERVICES, REGISTRATION_TEXT, type RegistrationPick } from "@/lib/registration/rules";
+import { REGISTRATION_TEXT, registrationChoices, toggleChoice, type RegistrationChoice, type RegistrationPick } from "@/lib/registration/rules";
 import type { FormTemplate } from "@/lib/intake-templates";
 import { cn, formatNaira } from "@/lib/utils";
 
@@ -22,6 +22,7 @@ export interface RegistrationOptionProp {
   serviceName: string;
   basePrice: number;
   template: FormTemplate | null;
+  variants: { id: string; name: string; priceAddon: number }[];
 }
 
 type UniversityOption = { id: string; name: string; abbreviation: string };
@@ -42,22 +43,20 @@ export function RegistrationIntake({
 }) {
   const usable = options.filter((o) => o.template);
   const [withTopics, setWithTopics] = React.useState(startWithTopics);
-  const [picked, setPicked] = React.useState<string[]>([]);
+  const [picked, setPicked] = React.useState<RegistrationChoice[]>([]);
   const [phase, setPhase] = React.useState<"pick" | "form">("pick");
   const [error, setError] = React.useState<string | null>(null);
 
-  const main = usable.find((o) => o.serviceCode === picked[0]) ?? null;
-  const picks: RegistrationPick[] = picked.map((serviceCode) => ({ serviceCode }));
-  const names = picked.map((c) => usable.find((o) => o.serviceCode === c)?.serviceName ?? c);
+  const main = usable.find((o) => o.serviceCode === picked[0]?.serviceCode) ?? null;
+  const picks: RegistrationPick[] = picked.map((p) => ({ serviceCode: p.serviceCode, variantId: p.variantId }));
+  const names = picked.map((p) => p.label);
 
-  function toggle(code: string) {
+  function toggle(choice: RegistrationChoice) {
     setError(null);
-    setPicked((list) =>
-      list.includes(code) ? list.filter((c) => c !== code) : list.length >= MAX_REGISTRATION_SERVICES ? list : [...list, code],
-    );
+    setPicked((list) => toggleChoice(list, choice));
   }
-  function makeMain(code: string) {
-    setPicked((list) => [code, ...list.filter((c) => c !== code)]);
+  function makeMain(choice: RegistrationChoice) {
+    setPicked((list) => [choice, ...list.filter((p) => p.key !== choice.key)]);
   }
   function proceed() {
     if (!main) {
@@ -71,7 +70,7 @@ export function RegistrationIntake({
   if (phase === "form" && main?.template) {
     return (
       <IntakeForm
-        key={`${withTopics}:${main.template}:${picked.join(",")}`}
+        key={`${withTopics}:${main.template}:${picked.map((p) => p.key).join(",")}`}
         template={main.template}
         service={service}
         universities={universities}
@@ -81,9 +80,9 @@ export function RegistrationIntake({
     );
   }
 
-  const groups: { label: string; rows: RegistrationOptionProp[] }[] = [
-    { label: "Undergraduate", rows: usable.filter((o) => !isPostgraduate(degreeLevelForService(o.serviceCode))) },
-    { label: "Postgraduate", rows: usable.filter((o) => isPostgraduate(degreeLevelForService(o.serviceCode))) },
+  const groups = [
+    { label: "Undergraduate", rows: usable.filter((o) => !isPostgraduate(degreeLevelForService(o.serviceCode))).flatMap(registrationChoices) },
+    { label: "Postgraduate", rows: usable.filter((o) => isPostgraduate(degreeLevelForService(o.serviceCode))).flatMap(registrationChoices) },
   ].filter((g) => g.rows.length > 0);
 
   return (
@@ -121,15 +120,15 @@ export function RegistrationIntake({
             <p className="eyebrow">{g.label}</p>
             <ul className="divide-y divide-border/70">
               {g.rows.map((o) => {
-                const on = picked.includes(o.serviceCode);
-                const isMain = picked[0] === o.serviceCode;
+                const on = picked.some((p) => p.key === o.key);
+                const isMain = picked[0]?.key === o.key;
                 return (
-                  <li key={o.serviceCode} className="flex items-center gap-3 py-2">
+                  <li key={o.key} className="flex items-center gap-3 py-2">
                     <button
                       type="button"
                       role="checkbox"
                       aria-checked={on}
-                      onClick={() => toggle(o.serviceCode)}
+                      onClick={() => toggle(o)}
                       className="flex min-h-[48px] flex-1 items-center gap-3 rounded-lg text-left"
                     >
                       <span
@@ -142,8 +141,8 @@ export function RegistrationIntake({
                         {on ? <LuCheck className="size-3.5" /> : null}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-medium text-foreground">{o.serviceName}</span>
-                        <span className="block font-mono text-xs text-muted-foreground">from {formatNaira(o.basePrice)}</span>
+                        <span className="block text-sm font-medium text-foreground">{o.label}</span>
+                        <span className="block font-mono text-xs text-muted-foreground">{formatNaira(o.price)}</span>
                       </span>
                     </button>
                     {isMain ? (
@@ -153,7 +152,7 @@ export function RegistrationIntake({
                     ) : on ? (
                       <button
                         type="button"
-                        onClick={() => makeMain(o.serviceCode)}
+                        onClick={() => makeMain(o)}
                         className="min-h-[44px] shrink-0 px-2 text-xs font-medium text-primary hover:underline"
                       >
                         Make main

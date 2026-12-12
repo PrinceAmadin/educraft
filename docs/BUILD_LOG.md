@@ -642,3 +642,8 @@ The founder could not find where a student types the topics they already hold. I
 - Both registration pages now open with two tabs, **No topic yet** and **I have topics, not approved** (`/register/topics` opens on the second). On the topics tab, typing the 3 to 10 topics is the first step after picking the project, and it cannot be passed with fewer than 3.
 - Projects has a **Registration links** button that jumps to both links on the Registration tab, each with Open and Copy link.
 - Browser-checked at 375 px and 1280 px on the local test copy; `check:registration`, `check:client-copy`, tsc clean.
+
+### Registration: with and without data analysis listed separately (12 Dec 2026, founder)
+
+The tick list only showed each project's base price, so a student could not register for a project **with** data analysis. Each option of a service is now its own line at its own price (`registrationChoices`), for the final year project, master's and PhD; ticking one option replaces the other. The choice is stored with its name, shown to client and staff, and used as the price at activation. New options added on Settings > Services appear by themselves.
+- `check:registration` 117; local DB run register -> topic -> activate at the with-data-analysis price; browser-checked at 375 px.
