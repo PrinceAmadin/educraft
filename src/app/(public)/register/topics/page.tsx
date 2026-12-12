@@ -29,7 +29,7 @@ export default async function RegisterTopicsPage({ searchParams }: { searchParam
       <BackToServices href="/services" />
       <div className="mb-9 mt-3">
         <h1 className="font-display text-[1.75rem] font-bold leading-tight tracking-tight text-foreground sm:text-[2rem]">
-          Register your project topics
+          Project registration
         </h1>
         {service ? (
           <p className="mt-1 font-mono text-sm text-muted-foreground">{formatNaira(service.basePrice)} · comes off your project</p>

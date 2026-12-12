@@ -635,3 +635,10 @@ Every student in HQ before their topic is approved, for a ₦1,500 commitment fe
 - **Client page:** once the document is released, the writing problems noticed, and a WhatsApp button to move up to Editing & Formatting for the difference in rate × pages.
 - **Verified:** nine real student files formatted, words proved unchanged in all nine, opened in real Word with no repair prompt; `check:formatting` (99 + 130: each rule family and the word check are made to fail on a broken file); assembly, quality, upload-fix, chapter suites; production build; the whole flow in a browser at 375 px and 1280 px on a made-up order (deleted after). Not tested: a real Formatting client order, dark mode.
 - **Known limits:** a floating picture can still run over the footer (told to the specialist); broken reference entries need the specialist. `assemble.ts` still joins "CHAPTER ONE" to its title when Word refreshes a contents page.
+
+### Registration: the topics option made easy to find (12 Dec 2026, founder)
+
+The founder could not find where a student types the topics they already hold. It only existed on `/register/topics`, as the second-last step, and the ordinary form never mentioned it.
+- Both registration pages now open with two tabs, **No topic yet** and **I have topics, not approved** (`/register/topics` opens on the second). On the topics tab, typing the 3 to 10 topics is the first step after picking the project, and it cannot be passed with fewer than 3.
+- Projects has a **Registration links** button that jumps to both links on the Registration tab, each with Open and Copy link.
+- Browser-checked at 375 px and 1280 px on the local test copy; `check:registration`, `check:client-copy`, tsc clean.

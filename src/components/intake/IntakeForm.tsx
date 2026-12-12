@@ -53,6 +53,7 @@ import {
   MIN_REGISTRATION_TOPICS,
   REGISTRATION_TEXT,
   cleanTopics,
+  registrationTopicsProblem,
   type RegistrationPick,
 } from "@/lib/registration/rules";
 import { INSTALMENT_TEXT, dueOf, legsForPlan, planAmounts } from "@/lib/finance/instalment-rules";
@@ -365,7 +366,7 @@ export function IntakeForm({
     const own = TEMPLATE_STEPS[template];
     const all =
       registration?.withTopics
-        ? [...own.filter((s) => s.id !== "review"), { id: "regtopics", label: "Your topics" }, ...own.filter((s) => s.id === "review")]
+        ? [{ id: "regtopics", label: "Your topics" }, ...own]
         : own;
     if (!cart) return all;
     const parsed = intakeSubmitSchema.safeParse({ ...defaults, agreeTerms: true });
@@ -398,7 +399,7 @@ export function IntakeForm({
   const draftKey = proBono || cart
     ? null
     : registration
-      ? `intake:${service.serviceCode}:${template}:${registration.withTopics ? "topics" : "plain"}`
+      ? `intake:${service.serviceCode}:${template}:${registration.withTopics ? "topics-first" : "plain"}`
       : `intake:${service.serviceCode}`;
   const [draftChecked, setDraftChecked] = React.useState(!draftKey);
   const [restored, setRestored] = React.useState<null | "kept" | "password">(null);
@@ -614,6 +615,14 @@ export function IntakeForm({
     if (uploading) {
       setSubmitError("Please wait for your files to finish uploading.");
       return;
+    }
+    // Checked on its own: the form's cross-field rules only run once every other step is filled in.
+    if (steps[step]?.id === "regtopics") {
+      const problem = registrationTopicsProblem(getValues("registrationTopics"));
+      if (problem) {
+        setError("registrationTopics", { type: "required", message: problem });
+        return;
+      }
     }
     if (chapterService && step === 0 && normalizeChapters(chosenChapters, service.serviceCode).length === 0) {
       setSubmitError("Choose at least one chapter to continue.");

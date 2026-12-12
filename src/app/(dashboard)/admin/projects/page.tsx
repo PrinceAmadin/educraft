@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { LuFlaskConical, LuFolderKanban, LuGift, LuPlus, LuSearchX, LuWallet } from "react-icons/lu";
+import { LuFlaskConical, LuFolderKanban, LuGift, LuLink, LuPlus, LuSearchX, LuWallet } from "react-icons/lu";
 import { TopicPackagesPanel } from "@/components/projects/TopicPackagesPanel";
 import { RegistrationPanel } from "@/components/projects/RegistrationPanel";
 import { db } from "@/lib/db";
@@ -100,6 +100,12 @@ export default async function ProjectsListPage({ searchParams }: { searchParams:
                 </Link>
               </Button>
             ) : null}
+            <Button asChild size="sm" variant="outline">
+              <Link href="/admin/projects?view=registration#registration-links">
+                <LuLink className="size-4" aria-hidden />
+                Registration links
+              </Link>
+            </Button>
             <Button asChild size="sm" variant="outline">
               <Link href="/admin/projects/payment-plans">
                 <LuWallet className="size-4" aria-hidden />
