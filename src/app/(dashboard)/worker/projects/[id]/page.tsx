@@ -408,7 +408,13 @@ export default async function WorkerAssignmentPage({
                 <WorkerDeliverablesPanel
                   projectCode={project.projectId}
                   deliverables={deliverables}
-                  intro={publication ? WRITTEN_PAPERS_TEXT.uploadIntro : undefined}
+                  intro={
+                    publication
+                      ? WRITTEN_PAPERS_TEXT.uploadIntro
+                      : formatTierFor(project.service.serviceCode) === "FORMAT_ONLY"
+                        ? "Upload the finished Word file here. HQ checks it against the formatting rules and the client's own words before it goes to the QA review."
+                        : undefined
+                  }
                 />
                 {earlierLinks.length > 0 ? (
                   <FileGroup title="Earlier submissions (links)" files={earlierLinks} routeBase={routeBase} emptyHint="" />

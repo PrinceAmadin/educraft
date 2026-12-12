@@ -32,6 +32,8 @@ const TEXT = {
   accepted: "Accepted.",
   refused: "Not taken: correct the rules below and upload again.",
   allPass: (n: number) => `Every required rule passes. ${n.toLocaleString("en-NG")} words compared with the client's file, none changed.`,
+  allLetThrough: "Nothing stops this file: every required rule passes or was let through.",
+  uploadAgain: "Nothing stops this file now: upload it again under Documents.",
   blocking: (n: number) => `${n} required rule${n === 1 ? "" : "s"} not met`,
   advisory: (n: number) => `${n} more to know about`,
   advisoryHint: "These do not stop the order: only the client can settle them, or the founder has let them through.",
@@ -105,7 +107,7 @@ function Result({ result, onWaive }: { result: ResultView; onWaive?: Waive }) {
       {result.blocking.length === 0 ? (
         <p className="flex items-start gap-2 text-sm text-foreground">
           <LuCircleCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
-          {TEXT.allPass(result.words)}
+          {result.advisory.some((r) => r.id === "W1") ? TEXT.allLetThrough : TEXT.allPass(result.words)}
         </p>
       ) : (
         <div>
@@ -249,7 +251,7 @@ export function FormattingCard({ endpoint }: { endpoint: string }) {
               <div>
                 <h3 className="text-[15px] font-semibold text-foreground">{TEXT.upload}</h3>
                 <p className="break-words text-sm text-muted-foreground">
-                  {data.upload.fileName}, {formatDateTime(data.upload.at)}. {data.upload.accepted ? TEXT.accepted : data.upload.blocking.length ? TEXT.refused : ""}
+                  {data.upload.fileName}, {formatDateTime(data.upload.at)}. {data.upload.accepted ? TEXT.accepted : data.upload.blocking.length ? TEXT.refused : TEXT.uploadAgain}
                 </p>
               </div>
               <Result result={data.upload} onWaive={waive} />
