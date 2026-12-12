@@ -9,7 +9,7 @@ import { AddDeliverableForm, ResearchShareControl } from "@/components/projects/
 import { formatDate } from "@/lib/utils";
 import { hasPdf } from "@/lib/services/research-files";
 import { currentOwnPages } from "@/lib/services/own-pages";
-import { MIN_MERGE } from "@/lib/chapter-merge";
+import { reviewedRuns } from "@/lib/chapter-merge-staff";
 import { MergeChaptersControl } from "@/components/documents/MergeChaptersControl";
 import { LuFileArchive } from "react-icons/lu";
 
@@ -56,32 +56,8 @@ export async function DocumentsTab({
   const chapterReview = deliverables.some((d) => d.review != null);
   // The founder's own preliminary and supplementary pages, shown on the complete document.
   const ownPages = chapterReview ? await currentOwnPages(project.id) : {};
-  // Merged download: every chapter of the order is choosable; the route builds approved-only or a working copy.
-  const chapterNumbers = [...new Set(active.filter((d) => d.kind === "CHAPTER" && d.chapter != null).map((d) => d.chapter as number))].sort((a, b) => a - b);
-  const mergeRuns: number[][] = [];
-  for (const n of chapterNumbers) {
-    const last = mergeRuns[mergeRuns.length - 1];
-    if (last && last[last.length - 1] === n - 1) last.push(n);
-    else mergeRuns.push([n]);
-  }
-  const runs = mergeRuns.filter((r) => r.length >= MIN_MERGE);
-  // "Approved only" offers just the chapters that have an approved version (else the route refuses with a 409).
-  const hasApproval = new Set(["APPROVED", "CHANGES_REQUESTED", "UPDATE_WAITING"]);
-  const approvedNumbers = active
-    .filter((d) => d.kind === "CHAPTER" && d.chapter != null && d.review && hasApproval.has(d.review.state))
-    .map((d) => d.chapter as number);
-  const approvedRuns = runs
-    .flatMap((r) => {
-      const parts: number[][] = [];
-      for (const n of r) {
-        if (!approvedNumbers.includes(n)) continue;
-        const last = parts[parts.length - 1];
-        if (last && last[last.length - 1] === n - 1) last.push(n);
-        else parts.push([n]);
-      }
-      return parts;
-    })
-    .filter((r) => r.length >= MIN_MERGE);
+  // Merged download: only chapters that are written can be picked ("Approved only" offers just the approved ones).
+  const runs = reviewedRuns(active);
 
   return (
     <div className="space-y-12">
@@ -99,8 +75,8 @@ export async function DocumentsTab({
             {payState(project)}
           </p>
         </div>
-        {chapterReview && runs.length > 0 ? (
-          <MergeChaptersControl runs={runs} approvedRuns={approvedRuns} href={`/api/admin/projects/${encodeURIComponent(project.projectId)}/documents/merged`} variant="admin" />
+        {chapterReview && (runs.latest.length > 0 || runs.approved.length > 0) ? (
+          <MergeChaptersControl runs={runs.latest} approvedRuns={runs.approved} href={`/api/admin/projects/${encodeURIComponent(project.projectId)}/documents/merged`} variant="admin" />
         ) : null}
         <div className="divide-y divide-border/80">
           {active.map((d) => (

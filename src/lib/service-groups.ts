@@ -1,5 +1,6 @@
 import { formatNaira } from "@/lib/utils";
 import { isPerPageService } from "@/lib/formatting/rules";
+import { isRegistrationTemplate } from "@/lib/registration/rules";
 
 /**
  * How the public catalogue is organised.
@@ -10,6 +11,10 @@ import { isPerPageService } from "@/lib/formatting/rules";
  * list (EduCraft_Price_List.docx, Sept 2026), in its order, and a service is
  * placed by its code so a new service lands in the right group without a
  * schema change. Anything unmatched falls back on its category.
+ *
+ * Since 12 Dec 2026 the founder may place a service himself on Settings >
+ * Services: `catalogueTabs` (which tabs) and `catalogueGroup` (which section).
+ * Null in either = the automatic placement below.
  */
 
 export interface ServiceGroup {
@@ -66,6 +71,19 @@ export const SERVICE_TABS: ServiceTab[] = [
   },
 ];
 
+/** The tabs a service can be ticked into; "All" always lists everything. */
+export const PLACEABLE_TABS = [
+  { key: "undergraduate", label: "Undergraduate" },
+  { key: "postgraduate", label: "Postgraduate" },
+  { key: "chapters", label: "Chapter-based" },
+] as const;
+
+export type PlaceableTabKey = (typeof PLACEABLE_TABS)[number]["key"];
+
+export function isPlaceableTab(value: unknown): value is PlaceableTabKey {
+  return PLACEABLE_TABS.some((t) => t.key === value);
+}
+
 export function isServiceTabKey(value: unknown): value is ServiceTabKey {
   return SERVICE_TABS.some((t) => t.key === value);
 }
@@ -105,23 +123,85 @@ const CATEGORY_FALLBACK: Record<string, string> = {
   DIGITAL: "academic",
 };
 
-export function groupKeyFor(service: { serviceCode: string; category: string }): string {
+/** What placement reads off a service. */
+export interface PlacedService {
+  serviceCode: string;
+  category: string;
+  intakeFormTemplate?: string;
+  /** The founder's own tabs (Json column); null = automatic. */
+  catalogueTabs?: unknown;
+  /** The founder's own section; null = automatic. */
+  catalogueGroup?: string | null;
+}
+
+/** The chapter calculators live in their own section, whatever tabs they are on. */
+export function hasFixedSection(serviceCode: string): boolean {
+  return CHAPTER_SUBTABS.some((t) => t.serviceCode === serviceCode.toUpperCase());
+}
+
+export function isGroupKey(value: unknown): value is string {
+  return SERVICE_GROUPS.some((g) => g.key === value);
+}
+
+/** The section a service lands in when nobody has chosen one. */
+export function autoGroupKey(service: PlacedService): string {
+  if (isRegistrationTemplate(service.intakeFormTemplate)) return "topic";
   const code = service.serviceCode.toUpperCase();
   for (const [rule, key] of CODE_RULES) if (rule.test(code)) return key;
   return CATEGORY_FALLBACK[service.category] ?? "academic";
 }
 
-export function groupServices<T extends { serviceCode: string; category: string }>(
-  services: T[],
-  /** Only these groups (in SERVICE_GROUPS order); left out = every group. */
-  only?: string[]
-): { group: ServiceGroup; services: T[] }[] {
+export function groupKeyFor(service: PlacedService): string {
+  if (isGroupKey(service.catalogueGroup) && !hasFixedSection(service.serviceCode)) return service.catalogueGroup;
+  return autoGroupKey(service);
+}
+
+/** The saved tabs, or null when they were never set (or cannot be read). */
+export function parseTabs(value: unknown): PlaceableTabKey[] | null {
+  if (!Array.isArray(value)) return null;
+  return PLACEABLE_TABS.map((t) => t.key).filter((k) => value.includes(k));
+}
+
+/** The tabs a section is listed under by default. */
+export function autoTabsFor(groupKey: string): PlaceableTabKey[] {
+  return PLACEABLE_TABS.map((t) => t.key).filter((k) => SERVICE_TABS.find((t) => t.key === k)!.groups.includes(groupKey));
+}
+
+/** The tabs a service is on, besides "All". */
+export function tabsFor(service: PlacedService): PlaceableTabKey[] {
+  return parseTabs(service.catalogueTabs) ?? autoTabsFor(groupKeyFor(service));
+}
+
+/**
+ * What to store for a placement chosen on Settings > Services. A choice that is
+ * the same as the automatic one is stored as null, so it keeps following it.
+ */
+export function placementToStore(
+  service: PlacedService,
+  chosen: { tabs: PlaceableTabKey[]; group: string },
+): { catalogueTabs: PlaceableTabKey[] | null; catalogueGroup: string | null } {
+  const auto = autoGroupKey(service);
+  const group = hasFixedSection(service.serviceCode) || !isGroupKey(chosen.group) ? auto : chosen.group;
+  const tabs = parseTabs(chosen.tabs) ?? [];
+  return {
+    catalogueTabs: tabs.join() === autoTabsFor(group).join() ? null : tabs,
+    catalogueGroup: group === auto ? null : group,
+  };
+}
+
+/** The services one tab shows. "All" shows everything but the retired combos (unless placed by hand). */
+export function servicesOnTab<T extends PlacedService>(services: T[], tab: ServiceTabKey): T[] {
+  if (tab === "all") return services.filter((s) => groupKeyFor(s) !== "combos" || tabsFor(s).length > 0);
+  return services.filter((s) => tabsFor(s).includes(tab));
+}
+
+export function groupServices<T extends PlacedService>(services: T[]): { group: ServiceGroup; services: T[] }[] {
   const buckets = new Map<string, T[]>();
   for (const s of services) {
     const key = groupKeyFor(s);
     buckets.set(key, [...(buckets.get(key) ?? []), s]);
   }
-  return SERVICE_GROUPS.filter((g) => buckets.has(g.key) && (!only || only.includes(g.key))).map((group) => ({
+  return SERVICE_GROUPS.filter((g) => buckets.has(g.key)).map((group) => ({
     group,
     services: buckets.get(group.key) ?? [],
   }));
@@ -163,5 +243,7 @@ export function baseOptionLabel(variants: { name: string }[]): string {
 }
 
 export function turnaroundLabel(days: number): string {
+  // Only a project registration has no days of its own: it is done on the spot.
+  if (days <= 0) return "Same day";
   return `~${days} day${days === 1 ? "" : "s"}`;
 }

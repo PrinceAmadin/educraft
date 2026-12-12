@@ -2,9 +2,12 @@ import { Prisma, type ServiceCategory, type PricingModel } from "@prisma/client"
 import { db } from "@/lib/db";
 import type { CreateServiceInput, UpdateServiceInput } from "@/lib/validations/settings";
 import { serviceDaysProblem } from "@/lib/validations/settings";
+import { groupKeyFor, placementToStore, tabsFor, type PlaceableTabKey, type PlacedService } from "@/lib/service-groups";
+import { deleteOutcome, deleteProblem, type DeleteOutcome } from "@/lib/service-delete";
 import {
   parseExpressGroup,
   parseRule,
+  sourcesOf,
   validateRule,
   type ExpressGroup,
   type PriceChange,
@@ -34,6 +37,9 @@ export interface ServiceRow {
   expressGroup: ExpressGroup | null;
   /** The cart: copies a client may order at once (1 = one only). */
   maxQuantity: number;
+  /** Where it sits on the price list today (chosen, or automatic). */
+  tabs: PlaceableTabKey[];
+  section: string;
   variants: { name: string; priceAddon: number; isActive: boolean }[];
   variantCount: number;
   projectCount: number;
@@ -41,6 +47,7 @@ export interface ServiceRow {
 
 export async function listServices(): Promise<ServiceRow[]> {
   const rows = await db.service.findMany({
+    where: { deletedAt: null },
     orderBy: [{ category: "asc" }, { sortOrder: "asc" }, { serviceName: "asc" }],
     include: {
       _count: { select: { variants: true, projects: true } },
@@ -66,10 +73,49 @@ export async function listServices(): Promise<ServiceRow[]> {
     pricingRule: parseRule(r.pricingRule),
     expressGroup: parseExpressGroup(r.expressGroup),
     maxQuantity: r.allowsQuantity ? Math.max(1, r.maxQuantity) : 1,
+    tabs: tabsFor(r),
+    section: groupKeyFor(r),
     variants: r.variants,
     variantCount: r._count.variants,
     projectCount: r._count.projects,
   }));
+}
+
+export interface DeletedServiceRow {
+  id: string;
+  serviceCode: string;
+  serviceName: string;
+  projectCount: number;
+  deletedAt: string;
+}
+
+/** Deleted services that are kept because past projects were priced against them. */
+export async function listDeletedServices(): Promise<DeletedServiceRow[]> {
+  const rows = await db.service.findMany({
+    where: { deletedAt: { not: null } },
+    orderBy: { deletedAt: "desc" },
+    select: { id: true, serviceCode: true, serviceName: true, deletedAt: true, _count: { select: { projects: true } } },
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    serviceCode: r.serviceCode,
+    serviceName: r.serviceName,
+    projectCount: r._count.projects,
+    deletedAt: r.deletedAt!.toISOString(),
+  }));
+}
+
+/** The two placement columns for a save that names tabs, a section, or both. */
+function placementData(
+  service: PlacedService,
+  input: { tabs?: PlaceableTabKey[]; section?: string },
+): { catalogueTabs?: Prisma.InputJsonValue | typeof Prisma.DbNull; catalogueGroup?: string | null } {
+  if (input.tabs === undefined && input.section === undefined) return {};
+  const store = placementToStore(service, {
+    tabs: input.tabs ?? tabsFor(service),
+    group: input.section ?? groupKeyFor(service),
+  });
+  return { catalogueTabs: store.catalogueTabs ?? Prisma.DbNull, catalogueGroup: store.catalogueGroup };
 }
 
 /** Refuse a rule that points at nothing, itself, a switched-off service or a circle. */
@@ -92,6 +138,14 @@ export async function createService(
     const daysProblem = serviceDaysProblem(input.intakeFormTemplate, input.estimatedDays);
     if (daysProblem) throw new ServiceCatalogError(`Estimated days: ${daysProblem}`);
     return await db.$transaction(async (tx) => {
+      const deleted = await tx.service.findFirst({
+        where: { serviceCode: input.serviceCode, deletedAt: { not: null } },
+        select: { serviceName: true },
+      });
+      if (deleted)
+        throw new ServiceCatalogError(
+          `${input.serviceCode} belonged to ${deleted.serviceName}, which you deleted. Restore it under Deleted services, or use another code.`,
+        );
       await assertRule(tx, input.serviceCode, input.pricingRule);
       const created = await tx.service.create({
         data: {
@@ -112,6 +166,7 @@ export async function createService(
           expressGroup: input.expressGroup ?? null,
           allowsQuantity: (input.maxQuantity ?? 1) > 1,
           maxQuantity: input.maxQuantity ?? 1,
+          ...placementData(input, input),
         },
         select: { id: true },
       });
@@ -159,18 +214,40 @@ export async function updateService(
     data.maxQuantity = input.maxQuantity;
   }
 
-  if (Object.keys(data).length === 0) return { repriced: [] };
+  if (Object.keys(data).length === 0 && input.tabs === undefined && input.section === undefined) return { repriced: [] };
 
   try {
     return await db.$transaction(async (tx) => {
-      const current = await tx.service.findUnique({ where: { id }, select: { serviceCode: true, intakeFormTemplate: true, estimatedDays: true } });
-      if (!current) throw new ServiceCatalogError("Service not found");
+      const current = await tx.service.findUnique({
+        where: { id },
+        select: {
+          serviceCode: true,
+          category: true,
+          intakeFormTemplate: true,
+          estimatedDays: true,
+          catalogueTabs: true,
+          catalogueGroup: true,
+          deletedAt: true,
+        },
+      });
+      if (!current || current.deletedAt) throw new ServiceCatalogError("Service not found");
       const daysProblem = serviceDaysProblem(
         input.intakeFormTemplate ?? current.intakeFormTemplate,
         input.estimatedDays ?? current.estimatedDays,
       );
       if (daysProblem) throw new ServiceCatalogError(`Estimated days: ${daysProblem}`);
       await assertRule(tx, current.serviceCode, input.pricingRule);
+      Object.assign(
+        data,
+        placementData(
+          {
+            ...current,
+            category: input.category ?? current.category,
+            intakeFormTemplate: input.intakeFormTemplate ?? current.intakeFormTemplate,
+          },
+          input,
+        ),
+      );
       await tx.service.update({ where: { id }, data });
       const repriced = await repriceAll(tx, actorUserId, `Service ${current.serviceCode} edited`);
       return { repriced };
@@ -184,4 +261,99 @@ export async function updateService(
     }
     throw err;
   }
+}
+
+/**
+ * Delete a service. One nobody has ever ordered goes for good. One with
+ * projects is switched off and hidden everywhere except "Deleted services",
+ * because those projects still need its name and price.
+ */
+export async function deleteService(id: string, actorUserId: string): Promise<{ outcome: DeleteOutcome }> {
+  return db.$transaction(async (tx) => {
+    const service = await tx.service.findUnique({
+      where: { id },
+      include: { variants: true, _count: { select: { projects: true } } },
+    });
+    if (!service || service.deletedAt) throw new ServiceCatalogError("Service not found");
+    const code = service.serviceCode;
+
+    const [others, deposits, atCheckout, invites, plans] = await Promise.all([
+      tx.service.findMany({ where: { id: { not: id }, deletedAt: null }, select: { serviceCode: true, serviceName: true, pricingRule: true } }),
+      // Registrations and topic packages name the service they will become without a relation.
+      tx.project.findMany({
+        where: { OR: [{ lockedUpgradeServiceId: id }, { registrationStage: { not: null } }] },
+        select: {
+          projectId: true,
+          status: true,
+          topicDeposit: true,
+          lockedUpgradeServiceId: true,
+          registrationServices: true,
+          registrationStage: true,
+          topicStage: true,
+        },
+      }),
+      tx.pendingIntake.count({ where: { serviceCode: code, status: "PENDING", createdAt: { gte: new Date(Date.now() - 60 * 60 * 1000) } } }),
+      tx.proBonoInvite.count({ where: { serviceCode: code } }),
+      tx.paymentPlanOffer.count({ where: { serviceCode: code } }),
+    ]);
+
+    const naming = deposits.filter(
+      (p) =>
+        p.lockedUpgradeServiceId === id ||
+        (Array.isArray(p.registrationServices) &&
+          p.registrationServices.some((r) => !!r && typeof r === "object" && !Array.isArray(r) && r.serviceId === id)),
+    );
+    const problem = deleteProblem({
+      name: service.serviceName,
+      pricedFromIt: others.filter((s) => sourcesOf(parseRule(s.pricingRule)).includes(code)).map((s) => s.serviceName),
+      // Still a deposit = not yet turned into its project.
+      waitingProjects: naming
+        .filter((p) => p.topicDeposit && p.status !== "CANCELLED" && p.status !== "REFUNDED")
+        .filter((p) => p.registrationStage !== "CLOSED" && p.topicStage !== "LAPSED")
+        .map((p) => p.projectId),
+      atCheckout,
+    });
+    if (problem) throw new ServiceCatalogError(problem);
+
+    const outcome = deleteOutcome({ projects: service._count.projects, links: invites + plans + naming.length });
+    if (outcome === "REMOVED") {
+      await tx.service.delete({ where: { id } });
+    } else {
+      // Its price is frozen where it stands, so the service it followed can go too.
+      await tx.service.update({ where: { id }, data: { isActive: false, deletedAt: new Date(), pricingRule: Prisma.DbNull } });
+    }
+    await tx.cashflowAuditLog.create({
+      data: {
+        actorUserId,
+        action: outcome === "REMOVED" ? "deleted_service" : "archived_service",
+        entityType: "Service",
+        entityId: id,
+        beforeJson: {
+          serviceCode: code,
+          serviceName: service.serviceName,
+          basePrice: service.basePrice,
+          intakeFormTemplate: service.intakeFormTemplate,
+          estimatedDays: service.estimatedDays,
+          downpaymentPercentage: service.downpaymentPercentage,
+          description: service.description,
+          deliverables: service.deliverables,
+          isActive: service.isActive,
+          variants: service.variants.map((v) => ({ name: v.name, priceAddon: v.priceAddon })),
+        },
+        reason: `Deleted on Settings > Services (${service._count.projects} projects)`,
+      },
+    });
+    return { outcome };
+  }, PRICING_TX);
+}
+
+/** Bring a deleted service back, switched off, so nothing goes on sale by surprise. */
+export async function restoreService(id: string, actorUserId: string): Promise<void> {
+  await db.$transaction(async (tx) => {
+    const { count } = await tx.service.updateMany({ where: { id, deletedAt: { not: null } }, data: { deletedAt: null } });
+    if (count === 0) throw new ServiceCatalogError("Service not found");
+    await tx.cashflowAuditLog.create({
+      data: { actorUserId, action: "restored_service", entityType: "Service", entityId: id, reason: "Restored on Settings > Services" },
+    });
+  });
 }
