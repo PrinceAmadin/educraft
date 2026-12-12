@@ -200,6 +200,11 @@ export async function lookupWorkByDoi(doi: string): Promise<OpenAlexWork | null>
  * its own). Never throws.
  */
 export async function searchWorksByTitle(title: string, perPage = 5): Promise<OpenAlexWork[]> {
+  return (await titleLookup(title, perPage)) ?? [];
+}
+
+/** The same, told apart: an empty list is "nothing with this title", null is "the index did not answer". */
+export async function titleLookup(title: string, perPage = 5): Promise<OpenAlexWork[] | null> {
   const clean = title.replace(/[,:;|"()[\]{}]/g, " ").replace(/\s+/g, " ").trim().slice(0, 250);
   if (clean.length < 6) return [];
   const params = new URLSearchParams({
@@ -214,11 +219,11 @@ export async function searchWorksByTitle(title: string, perPage = 5): Promise<Op
     const res = await fetch(`${OPENALEX_BASE_URL}/works?${params.toString()}`, { signal: AbortSignal.timeout(15_000) });
     if (!res.ok) {
       console.error(`[openalex] title lookup failed: ${res.status}`);
-      return [];
+      return null;
     }
     const json = await res.json().catch(() => null);
     return (json?.results ?? []).map(toWork).filter((w: OpenAlexWork | null): w is OpenAlexWork => Boolean(w));
   } catch {
-    return [];
+    return null;
   }
 }

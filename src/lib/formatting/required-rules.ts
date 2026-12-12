@@ -10,6 +10,8 @@
  */
 
 import { ARM_RULE_LIST } from "./engine/checks";
+import { WRITING_ADVICE, WRITING_RULES } from "./edit/writing-checks";
+import type { FormatTier } from "./rules";
 
 export const REQUIRED_RULES_KEY = "formatting_required_rules";
 
@@ -58,3 +60,32 @@ export interface RuleResult {
 export function blockingFailures<T extends RuleResult>(checks: readonly T[], required: ReadonlySet<string>, waived: ReadonlySet<string> = new Set()): T[] {
   return checks.filter((c) => c.status === "FAIL" && required.has(c.id) && !waived.has(c.id));
 }
+
+// ─── Editing & Formatting ────────────────────────────────────────────────────
+
+/**
+ * On the editing service the specialist may write, so what a Formatting order can only tell the
+ * client about must be put right here: captions, mentions of tables and figures, a missing list
+ * of references, a work listed twice. C3 (a chapter with no title) and FG4 (where a figure came
+ * from) still need the student, so they are told and never block.
+ */
+export const EDITOR_SETTLES: ReadonlySet<string> = new Set(["C1", "C2", "T5", "FG1", "R1", "R6"]);
+
+/**
+ * The rules an order of this tier must pass: the founder's formatting rules for both. On the
+ * editing service the words may change, so W1 goes, and the writing checks come in.
+ */
+export function requiredFor(tier: FormatTier, saved: string | null | undefined): Set<string> {
+  const base = requiredRules(saved);
+  if (tier === "FORMAT_ONLY") return base;
+  base.delete("W1");
+  for (const id of EDITOR_SETTLES) base.add(id);
+  for (const r of WRITING_RULES) base.add(r.id);
+  return base;
+}
+
+/** A rule's name, whichever list it is on; null when there is no such rule. */
+export const ruleTitle = (id: string): string | null => [...ARM_RULE_LIST, ...WRITING_RULES, ...WRITING_ADVICE].find((r) => r.id === id)?.title ?? null;
+
+/** May the founder let this rule through on one order? Only a rule that can stop it. */
+export const canWaive = (tier: FormatTier, id: string): boolean => requiredFor(tier, null).has(id);

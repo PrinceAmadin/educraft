@@ -316,8 +316,8 @@ export default async function WorkerAssignmentPage({
           ...(hasDeckTab(project.service.serviceCode, project.service.intakeFormTemplate, project.parentProjectId)
             ? [{ id: "presentation", label: "Presentation", content: <PresentationCard endpoint={`${routeBase}/presentation`} specialist /> }]
             : []),
-          ...(formatTierFor(project.service.serviceCode) === "FORMAT_ONLY"
-            ? [{ id: "formatting", label: "Formatting", content: <FormattingCard endpoint={`${routeBase}/formatting`} /> }]
+          ...(formatTierFor(project.service.serviceCode)
+            ? [{ id: "formatting", label: formatTierFor(project.service.serviceCode) === "FORMAT_ONLY" ? "Formatting" : "Editing & formatting", content: <FormattingCard endpoint={`${routeBase}/formatting`} /> }]
             : []),
           ...(isEntService(project.service.serviceCode)
             ? [{ id: "ent", label: "ENT report", content: <EntReportCard endpoint={`${routeBase}/ent`} specialist /> }]

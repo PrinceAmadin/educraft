@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 export default async function FormattingRulesPage() {
   const session = await auth();
   if (session?.user?.role !== "SUPER_ADMIN") redirect("/admin/settings");
-  const required = await currentRequired();
+  const required = await currentRequired("FORMAT_ONLY");
   const option = (r: { id: string; title: string }) => ({ id: r.id, title: r.title });
   const groups: RuleGroup[] = RULE_GROUPS.map(([title, re]) => ({ title, rules: SWITCHABLE_RULES.filter((r) => re.test(r.id)).map(option) }));
 
