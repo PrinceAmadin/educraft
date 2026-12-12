@@ -1,4 +1,5 @@
 import { INSTALMENT_TEXT } from "@/lib/finance/instalment-rules";
+import { REGISTRATION_TEXT, isOpenRegistration } from "@/lib/registration/rules";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { LuCircleCheck } from "react-icons/lu";
@@ -40,6 +41,7 @@ export default async function IntakeSuccessPage({
             downpaymentAmount: true,
             downpaymentStatus: true,
             trustOpen: true,
+            registrationStage: true,
             startedOnTrustAt: true,
             service: { select: { serviceName: true, pricingModel: true, downpaymentPercentage: true } },
             client: { select: { clientId: true, email: true, userId: true } },
@@ -72,6 +74,8 @@ export default async function IntakeSuccessPage({
   // Pay-first intakes arrive here with the downpayment already verified —
   // nothing left to collect, so skip straight to "you're all set".
   const downpaymentAlreadyPaid = project?.downpaymentStatus === "Verified";
+  // A registration is paid but no project has started: no balance, no specialist yet.
+  const registered = downpaymentAlreadyPaid && isOpenRegistration(project?.registrationStage);
   // Ordered through a trusted link: work has started and nothing is charged now.
   const trustedOwed = Boolean(project?.trustOpen && project.startedOnTrustAt) && !downpaymentAlreadyPaid;
 
@@ -82,7 +86,7 @@ export default async function IntakeSuccessPage({
         <LuCircleCheck className="size-8" aria-hidden />
       </span>
       <h1 className="mt-4 font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-        Your project has been submitted
+        {registered ? REGISTRATION_TEXT.successTitle : "Your project has been submitted"}
       </h1>
 
       {project ? (
@@ -141,12 +145,14 @@ export default async function IntakeSuccessPage({
 
           <div className="mt-6 w-full surface p-4 text-left text-sm">
             <p className="font-semibold text-foreground">
-              {downpaymentAlreadyPaid ? "Downpayment received" : trustedOwed ? INSTALMENT_TEXT.trustedHeading : "Payment instructions"}
+              {registered ? REGISTRATION_TEXT.paidHeading : downpaymentAlreadyPaid ? "Downpayment received" : trustedOwed ? INSTALMENT_TEXT.trustedHeading : "Payment instructions"}
             </p>
             {trustedOwed ? (
               <p className="mt-1 text-muted-foreground">
                 {INSTALMENT_TEXT.trustedLine(formatNaira(project.downpaymentAmount))} You can pay from your dashboard.
               </p>
+            ) : registered ? (
+              <p className="mt-1 text-muted-foreground">{REGISTRATION_TEXT.paidLine(project.price)}</p>
             ) : downpaymentAlreadyPaid ? (
               <p className="mt-1 text-muted-foreground">
                 Your {formatNaira(project.downpaymentAmount)} downpayment is confirmed. Balance of{" "}
@@ -201,7 +207,7 @@ export default async function IntakeSuccessPage({
             ) : null}
 
             <p className="mt-3 border-t border-border pt-3 text-xs text-muted-foreground">
-              After payment, your project is assigned to a specialist within 24 hours. Message us on{" "}
+              {registered ? REGISTRATION_TEXT.afterPaid : "After payment, your project is assigned to a specialist within 24 hours."} Message us on{" "}
               {hq.phone} if you have questions.
             </p>
           </div>

@@ -42,7 +42,8 @@ export function ClientTopicCard({ projectCode, initial, preview = false }: { pro
       setConfirmId(null);
       setAnswering(null);
       setNote("");
-      if (body.action === "upgrade") router.refresh();
+      // On a registration an approved answer moves the whole page on to "we are checking your topic".
+      if (body.action === "upgrade" || body.answer === "approved") router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong. Try again.");
     } finally {

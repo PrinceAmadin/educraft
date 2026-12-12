@@ -695,6 +695,17 @@ model Project {
   topicStageAt           DateTime?
   topicOptions           TopicOption[]
 
+  // ── Project registration (11 Dec 2026) ──
+  /// A paid registration (₦1,500, credited like the topic deposit: topicDeposit is
+  /// true while it is open): the student is in HQ before their topic is approved.
+  /// Parked on the Registration tab with no clock until staff press Activate.
+  registrationStage    RegistrationStage?
+  registrationStageAt  DateTime?
+  /// The project services the client ticked: [{ serviceId, variantId, main }].
+  registrationServices Json?
+  /// Came through the public link with topics EduCraft (or anyone) gave before.
+  registeredWithTopics Boolean            @default(false)
+
   // ── Started on trust (7 Dec 2026, CEO only) ──
   /// The CEO let work start before the downpayment, for someone he knows will
   /// pay (church members, trusted friends). The whole pipeline opens; the
@@ -814,6 +825,21 @@ model Project {
   @@index([couponId])
   @@index([broughtByCouponId])
   @@index([topicDeposit, topicStage])
+  @@index([registrationStage])
+}
+
+/// A project registration's stage (11 Dec 2026).
+enum RegistrationStage {
+  /// Registered, no topic yet.
+  AWAITING_TOPIC
+  /// Registered with a list of topics the supervisor has not approved yet.
+  TOPICS_UNAPPROVED
+  /// The client has told us the approved topic: ready for staff to activate.
+  TOPIC_SUBMITTED
+  /// Became a real project (or projects); the clock started.
+  ACTIVATED
+  /// Closed without a project.
+  CLOSED
 }
 
 enum TopicStage {

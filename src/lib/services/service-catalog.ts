@@ -1,6 +1,7 @@
 import { Prisma, type ServiceCategory, type PricingModel } from "@prisma/client";
 import { db } from "@/lib/db";
 import type { CreateServiceInput, UpdateServiceInput } from "@/lib/validations/settings";
+import { serviceDaysProblem } from "@/lib/validations/settings";
 import {
   parseExpressGroup,
   parseRule,
@@ -88,6 +89,8 @@ export async function createService(
   actorUserId: string,
 ): Promise<{ id: string; repriced: PriceChange[] }> {
   try {
+    const daysProblem = serviceDaysProblem(input.intakeFormTemplate, input.estimatedDays);
+    if (daysProblem) throw new ServiceCatalogError(`Estimated days: ${daysProblem}`);
     return await db.$transaction(async (tx) => {
       await assertRule(tx, input.serviceCode, input.pricingRule);
       const created = await tx.service.create({
@@ -160,8 +163,13 @@ export async function updateService(
 
   try {
     return await db.$transaction(async (tx) => {
-      const current = await tx.service.findUnique({ where: { id }, select: { serviceCode: true } });
+      const current = await tx.service.findUnique({ where: { id }, select: { serviceCode: true, intakeFormTemplate: true, estimatedDays: true } });
       if (!current) throw new ServiceCatalogError("Service not found");
+      const daysProblem = serviceDaysProblem(
+        input.intakeFormTemplate ?? current.intakeFormTemplate,
+        input.estimatedDays ?? current.estimatedDays,
+      );
+      if (daysProblem) throw new ServiceCatalogError(`Estimated days: ${daysProblem}`);
       await assertRule(tx, current.serviceCode, input.pricingRule);
       await tx.service.update({ where: { id }, data });
       const repriced = await repriceAll(tx, actorUserId, `Service ${current.serviceCode} edited`);

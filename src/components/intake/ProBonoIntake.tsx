@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { LuCircleCheck } from "react-icons/lu";
 import { IntakeForm } from "@/components/intake/IntakeForm";
-import type { IntakeTemplate } from "@/lib/intake-templates";
+import type { FormTemplate as IntakeTemplate } from "@/lib/intake-templates";
 
 type Props = {
   token: string;

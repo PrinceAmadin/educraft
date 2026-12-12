@@ -222,8 +222,22 @@ export async function initializeIntakePayment(
     variantAddon = variant.priceAddon;
   }
 
-  const template = resolveTemplate(service.intakeFormTemplate);
-  if (!template || template !== input.template) {
+  // A registration (11 Dec 2026) is filled on the main ticked project's form.
+  const registration = isRegistrationTemplate(service.intakeFormTemplate);
+  let template = resolveTemplate(service.intakeFormTemplate);
+  if (registration) {
+    try {
+      template = (await resolveRegistrationPicks(input.registrationServices)).mainTemplate;
+    } catch (error) {
+      if (error instanceof RegistrationError) throw new PaystackPaymentError(error.message);
+      throw error;
+    }
+    if (input.registrationWithTopics) {
+      const problem = registrationTopicsProblem(input.registrationTopics);
+      if (problem) throw new PaystackPaymentError(problem);
+    }
+  }
+  if (!template || (!registration && input.registrationServices?.length) || template !== input.template) {
     throw new PaystackPaymentError("This form does not match the selected service");
   }
 
@@ -239,7 +253,9 @@ export async function initializeIntakePayment(
     pages = counted.pages;
   }
   const basePrice = intakeBasePrice({ serviceCode: input.serviceCode, basePrice: service.basePrice, variantAddon, chapters, papers: input.papers, pages });
-  const express = expressPriceFields(service, basePrice, input, (m) => new PaystackPaymentError(m));
+  const express = registration
+    ? { pick: null, expressSurcharge: 0, isExpressDelivery: false }
+    : expressPriceFields(service, basePrice, input, (m) => new PaystackPaymentError(m));
   const priceInputs = {
     basePrice,
     expressSurcharge: express.expressSurcharge,
@@ -259,7 +275,7 @@ export async function initializeIntakePayment(
   let broughtByCouponId: string | null = null;
   let discountAmount = 0;
   // A topic package is a deposit credited in full later, so no code ever discounts it.
-  if (input.couponCode?.trim() && !isTopicService(input.serviceCode)) {
+  if (input.couponCode?.trim() && !isTopicService(input.serviceCode) && !registration) {
     const typedEmail = input.email?.trim() || "";
     const returning = typedEmail
       ? await db.client.findFirst({
@@ -463,6 +479,7 @@ async function creditProjectPayment(
   }
 
   const metadata = verified.metadata ?? {};
+  if (metadata.leg === TOPIC_FEE_LEG) return creditTopicFee(payment, verified);
   const leg = metadata.leg as Leg | undefined;
   const projectDbId = (metadata.projectDbId as string | undefined) ?? payment.projectId ?? undefined;
   if (!leg || !projectDbId) return { status: "missing_metadata" };
@@ -668,6 +685,173 @@ async function creditProjectPayment(
   return { status: "confirmed" };
 }
 
+// ─────────────────────────────────────────────────────────────
+// The topic fee on a registration (11 Dec 2026)
+// ─────────────────────────────────────────────────────────────
+
+/** The `leg` in the Paystack metadata of a topic fee paid on an existing registration. */
+const TOPIC_FEE_LEG = "topic";
+
+/**
+ * The student registered without a topic and their supervisor now wants three:
+ * they pay the topic package's own price on the SAME project. It is a second
+ * deposit (no commission, Operations Reserve, credited at activation), so it
+ * has its own checkout and never touches the project's downpayment leg.
+ */
+export async function initializeTopicFeePayment(projectDbId: string): Promise<InitializePaystackPaymentResult> {
+  const project = await db.project.findUnique({
+    where: { id: projectDbId },
+    select: {
+      id: true,
+      projectId: true,
+      registrationStage: true,
+      registeredWithTopics: true,
+      topicStage: true,
+      ambassadorId: true,
+      client: { select: { fullName: true, email: true } },
+    },
+  });
+  if (!project || !canBuyTopics(project)) throw new PaystackPaymentError("Topics can't be bought on this project now");
+  const fee = await topicFee();
+  if (!fee) throw new PaystackPaymentError("Topics are not on sale right now. Message us.");
+
+  const reference = `${project.projectId}-TOP-${Date.now()}`;
+  let authorizationUrl: string;
+  try {
+    const tx = await initializeTransaction({
+      email: project.client.email?.trim() || `${project.projectId.toLowerCase()}@no-email.educraft.ng`,
+      amountNaira: fee,
+      reference,
+      callbackUrl: `${callbackBaseUrl()}/client/projects/${encodeURIComponent(project.projectId)}?tab=topic&payment=success`,
+      metadata: { projectDbId: project.id, projectCode: project.projectId, leg: TOPIC_FEE_LEG },
+    });
+    authorizationUrl = tx.authorizationUrl;
+  } catch (error) {
+    if (error instanceof PaystackError) throw new PaystackPaymentError(error.message);
+    throw error;
+  }
+  await db.payment.updateMany({
+    where: { projectId: project.id, type: "CLIENT_DOWNPAYMENT", status: "Pending", source: "PAYSTACK" },
+    data: { status: "Failed" },
+  });
+  await db.payment.create({
+    data: {
+      paymentId: await nextId("PAYMENT"),
+      type: "CLIENT_DOWNPAYMENT",
+      direction: "INFLOW",
+      projectId: project.id,
+      personName: project.client.fullName,
+      personRole: "Client",
+      amount: fee,
+      paymentMethod: "Paystack",
+      reference,
+      status: "Pending",
+      source: "PAYSTACK",
+      ambassadorId: project.ambassadorId,
+      isAmbassadorDriven: project.ambassadorId != null,
+      date: new Date(),
+    },
+  });
+  return { authorizationUrl };
+}
+
+async function creditTopicFee(
+  payment: { id: string; projectId: string | null; amount: number; reference: string | null },
+  verified: PaystackTransactionData,
+): Promise<CreditReferenceResult> {
+  if (!payment.projectId) return { status: "missing_metadata" };
+  const project = await db.project.findUnique({
+    where: { id: payment.projectId },
+    select: { id: true, projectId: true, registrationServices: true, client: { select: { fullName: true } } },
+  });
+  if (!project) return { status: "no_local_record" };
+  const main = mainRegistrationService(registrationServicesOf(project.registrationServices));
+  const service = main
+    ? await db.service.findUnique({ where: { id: main.serviceId }, select: { basePrice: true, variants: { select: { id: true, priceAddon: true } } } })
+    : null;
+  const paidOn = verified.paid_at ? new Date(verified.paid_at) : new Date();
+  const method = verified.channel ? `Paystack (${verified.channel})` : "Paystack";
+
+  // The payment row is claimed first, then the topics are started only if the
+  // registration still waits for them; money that comes too late (already
+  // bought, activated or closed) is held for a refund, never credited twice.
+  const outcome = await db.$transaction(
+    async (tx) => {
+      const claim = await tx.payment.updateMany({
+        where: { id: payment.id, status: { notIn: [...SETTLED_STATUSES] } },
+        data: { status: "Confirmed", paymentMethod: method, date: paidOn },
+      });
+      if (claim.count !== 1) return "already" as const;
+      const started = await tx.project.updateMany({
+        where: { id: project.id, registrationStage: "AWAITING_TOPIC", registeredWithTopics: false, topicStage: null },
+        data: {
+          topicStage: "TOPICS_DRAFTING",
+          topicStageAt: paidOn,
+          // No hold: a registration never lapses, and it is priced on the day it is activated.
+          topicHoldUntil: null,
+          lockedUpgradeServiceId: main?.serviceId ?? null,
+          lockedUpgradeVariantId: main?.variantId ?? null,
+          lockedUpgradePrice: service ? Math.round(service.basePrice + (service.variants.find((v) => v.id === main?.variantId)?.priceAddon ?? 0)) : null,
+          price: { increment: payment.amount },
+          downpaymentAmount: { increment: payment.amount },
+          educraftRevenue: { increment: payment.amount },
+        },
+      });
+      if (started.count !== 1) {
+        await tx.payment.update({ where: { id: payment.id }, data: { status: "Duplicate" } });
+        return "held" as const;
+      }
+      await recordUpdate(tx, {
+        projectId: project.id,
+        kind: "PAYMENT",
+        title: "Payment received",
+        body: REGISTRATION_TEXT.topicPaid(payment.amount),
+        dedupeKey: `payment:${payment.id}`,
+      });
+      await syncProjectBuckets(tx, project.id, { reason: "PAYMENT", paymentId: payment.id, month: monthKeyOf(paidOn) });
+      return "started" as const;
+    },
+    { timeout: 60_000, maxWait: 10_000 },
+  );
+  if (outcome === "already") return { status: "already_confirmed" };
+  if (outcome === "held") {
+    await notifyFinance({
+      title: "Topic fee to refund",
+      message: `${project.projectId}: Paystack confirmed ${formatNaira(payment.amount)} for topics, but this registration no longer needs them. It is held as a duplicate in the Revenue Tracker: refund it.`,
+      type: "urgent",
+      link: "/admin/finance/revenue?status=Duplicate",
+    });
+    return { status: "already_confirmed" };
+  }
+
+  await notifyOperations({
+    title: "Topics bought on a registration",
+    message: `${project.projectId}: ${project.client.fullName} paid ${formatNaira(payment.amount)} for three topics. HQ is drafting them for you to check.`,
+    type: "success",
+    link: `/admin/projects/${project.projectId}?tab=topic`,
+  });
+  await notifyRole(["CO_CEO_CFO"], {
+    title: "Topic package paid",
+    message: `Paystack confirmed ${formatNaira(payment.amount)} for ${project.projectId}, topics on a registration (a deposit credited to their project later).`,
+    type: "success",
+    link: "/admin/finance/revenue",
+  });
+  await notifyClient(project.id, {
+    title: "Payment received",
+    message: REGISTRATION_TEXT.topicPaid(payment.amount),
+    type: "success",
+    tab: "topic",
+    email: {
+      kind: "payment",
+      heading: "Payment received",
+      lines: [REGISTRATION_TEXT.topicPaid(payment.amount), "You'll find them on the Topic tab of your dashboard."],
+      ctaLabel: "Open your dashboard",
+    },
+  });
+  await kickTopicWork(project.id);
+  return { status: "confirmed" };
+}
+
 /**
  * The pay-first counterpart to creditProjectPayment: no Client/Project exists
  * yet, so a confirmed payment both creates them (via submitIntake, the same
@@ -801,12 +985,17 @@ export async function settleIntakeProject(
       ambassador: { select: { userId: true } },
       client: { select: { fullName: true } },
       topicDeposit: true,
+      registrationStage: true,
     },
   });
   if (!project) return { status: "no_local_record" };
+  // A registration (11 Dec 2026): a deposit like the topic package, but nothing
+  // is drafted; it waits on the Registration tab for the approved topic.
+  const registration = project.registrationStage != null;
   // A topic package: the whole fee is paid now (no balance), nobody's commission
   // is triggered, and the topics are drafted straight after.
-  const topic = project.topicDeposit;
+  const topic = project.topicDeposit && !registration;
+  const deposit = project.topicDeposit;
 
   const amountNaira = verified.amount / 100;
   if (opts.checkAmount && amountNaira < project.downpaymentAmount - 1) {
@@ -824,6 +1013,7 @@ export async function settleIntakeProject(
         where: { id: project.id, downpaymentStatus: { not: "Verified" } },
         data: {
           ...(topic ? { balanceStatus: "Verified", topicStageAt: paidOn } : {}),
+          ...(registration ? { balanceStatus: "Verified", registrationStageAt: paidOn } : {}),
           downpaymentStatus: "Verified",
           downpaymentDate: paidOn,
           downpaymentReference: reference,
@@ -878,7 +1068,9 @@ export async function settleIntakeProject(
         projectId: project.id,
         kind: "PAYMENT",
         title: "Payment received",
-        body: topic
+        body: registration
+          ? `Your ${formatNaira(project.downpaymentAmount)} is confirmed. You're registered with EduCraft.`
+          : topic
           ? `Your ${formatNaira(project.downpaymentAmount)} is confirmed. We're preparing your topics.`
           : `Your downpayment of ${formatNaira(project.downpaymentAmount)} is confirmed.`,
         dedupeKey: `payment-ref:${reference}`,
@@ -906,16 +1098,20 @@ export async function settleIntakeProject(
   });
 
   await notifyOperations({
-    title: topic ? "Topic package paid" : "Downpayment received",
-    message: topic
+    title: registration ? "New project registration" : topic ? "Topic package paid" : "Downpayment received",
+    message: registration
+      ? `${project.projectId}: ${project.client.fullName} paid ${formatNaira(project.downpaymentAmount)} to register a project. It waits on the Registration tab until they bring an approved topic.`
+      : topic
       ? `${project.projectId}: a student paid ${formatNaira(project.downpaymentAmount)} for a topic package. HQ is drafting their topics for you to check.`
       : `Paystack confirmed the downpayment for ${project.projectId} — new project created.`,
     type: "success",
     link: `/admin/projects/${project.projectId}`,
   });
   await notifyRole(["CO_CEO_CFO"], {
-    title: topic ? "Topic package paid" : "Downpayment received",
-    message: topic
+    title: registration ? "Project registration paid" : topic ? "Topic package paid" : "Downpayment received",
+    message: registration
+      ? `Paystack confirmed ${formatNaira(project.downpaymentAmount)} for ${project.projectId}, a project registration (a deposit credited to their project later).`
+      : topic
       ? `Paystack confirmed ${formatNaira(project.downpaymentAmount)} for ${project.projectId}, a topic package (a deposit credited to their project later).`
       : `Paystack confirmed ${formatNaira(project.downpaymentAmount)} for ${project.projectId} — a new order.`,
     type: "success",
@@ -923,16 +1119,23 @@ export async function settleIntakeProject(
   });
 
   await notifyClient(project.id, {
-    title: "Payment received",
-    message: topic
+    title: registration ? "You're registered" : "Payment received",
+    message: registration
+      ? `Your ${formatNaira(project.downpaymentAmount)} for ${project.projectId} is confirmed. You're registered with EduCraft.`
+      : topic
       ? `Your ${formatNaira(project.downpaymentAmount)} for ${project.projectId} is confirmed. We're preparing your three topics.`
       : `Your downpayment for ${project.projectId} is confirmed.`,
     type: "success",
-    tab: topic ? "progress" : "payments",
+    tab: deposit ? "progress" : "payments",
     email: {
       kind: "payment",
-      heading: "Payment received",
-      lines: topic
+      heading: registration ? "You're registered" : "Payment received",
+      lines: registration
+        ? [
+            `Your ${formatNaira(project.downpaymentAmount)} is confirmed. Thank you.`,
+            "When your supervisor approves your topic, tell us on your dashboard and we start your project. The fee comes off your project.",
+          ]
+        : topic
         ? [
             `Your ${formatNaira(project.downpaymentAmount)} is confirmed. Thank you.`,
             "Your three topics will be on your dashboard soon. It all comes off your project when you start it.",
@@ -944,6 +1147,19 @@ export async function settleIntakeProject(
       ctaLabel: "Open your dashboard",
     },
   });
+
+  if (registration) {
+    // The referrer earns on the project once it is activated; nothing to draft.
+    if (project.ambassador?.userId) {
+      await notifyUsers([project.ambassador.userId], {
+        title: "A student you referred registered a project",
+        message: `${project.projectId}: once their topic is approved and the project starts, they count as a paying client for you.`,
+        type: "info",
+        link: "/ambassador/referrals",
+      });
+    }
+    return { status: "confirmed" };
+  }
 
   if (topic) {
     // The referrer earns on the project, not the deposit: tell them who to follow up, and stop here.
@@ -1013,6 +1229,15 @@ export { isReconciled, RECONCILED_STATUSES, type ReconciliationRow } from "@/lib
 import { isReconciled, type ReconciliationRow } from "@/lib/paystack-reconciliation";
 import { IntakeAccountError, passwordHashForNewLogin } from "@/lib/services/intake-account";
 import { isTopicService } from "@/lib/topics/rules";
+import {
+  REGISTRATION_TEXT,
+  canBuyTopics,
+  isRegistrationTemplate,
+  mainRegistrationService,
+  registrationServicesOf,
+  registrationTopicsProblem,
+} from "@/lib/registration/rules";
+import { RegistrationError, resolveRegistrationPicks, topicFee } from "@/lib/services/registration-view";
 import { awaitingTrustPayment } from "@/lib/trust";
 import { kickTopicWork } from "@/lib/services/topics";
 
@@ -1024,7 +1249,7 @@ export interface PaystackReconciliation {
 
 /** Reference format is `<projectCode>-DP-<ts>` or `<projectCode>-BAL-<ts>`. */
 function projectCodeFromReference(reference: string): string | null {
-  const match = reference.match(/^(EC-\d+)-(DP|BAL)-/);
+  const match = reference.match(/^(EC-\d+)-(DP|BAL|TOP)-/);
   return match ? match[1] : null;
 }
 

@@ -10,6 +10,7 @@ import {
   LuLoaderCircle as Loader2,
   LuPlus as Plus,
   LuTrash2 as Trash2,
+  LuX,
 } from "react-icons/lu";
 import { COLOUR_PRESETS, defenceOptions, normalizeHexColour } from "@/lib/defence-slides";
 import { ENT_COVER_WORDINGS, ENT_FUNDING_SOURCES, ENT_IDEA_STAGE_HREF, ENT_TEXT } from "@/lib/ent-intake";
@@ -23,7 +24,7 @@ import { UniversityCombobox } from "@/components/forms/UniversityCombobox";
 import { FormProgress } from "@/components/intake/FormProgress";
 import { DEPARTMENT_TEMPLATES, intakeSubmitSchema, type IntakeSubmitInput } from "@/lib/validations/intake";
 import { PAGE_REQUIREMENT_RANGE } from "@/lib/degree-level";
-import { TEMPLATE_STEPS, type IntakeTemplate } from "@/lib/intake-templates";
+import { TEMPLATE_STEPS, type FormTemplate as IntakeTemplate } from "@/lib/intake-templates";
 import { ACADEMIC_LEVELS, PROJECT_TYPES, REFERENCING_STYLES, COMMON_SKILLS } from "@/lib/constants";
 import { computePrice } from "@/lib/pricing";
 import { expressQuote, expressRange, parseSchedule } from "@/lib/express";
@@ -47,6 +48,13 @@ import { NamePartsFields } from "@/components/forms/NamePartsFields";
 import { composeFullName } from "@/lib/call-name";
 import { INTAKE_ACCOUNT_TEXT, INTAKE_PASSWORD_MIN } from "@/lib/intake-account";
 import { TOPIC_TEXT, topicModeForService, topicTextFor } from "@/lib/topics/rules";
+import {
+  MAX_REGISTRATION_TOPICS,
+  MIN_REGISTRATION_TOPICS,
+  REGISTRATION_TEXT,
+  cleanTopics,
+  type RegistrationPick,
+} from "@/lib/registration/rules";
 import { INSTALMENT_TEXT, dueOf, legsForPlan, planAmounts } from "@/lib/finance/instalment-rules";
 import { clearDraft, draftValues, readDraft, readDraftPassword, useDraftAutosave, writeDraftPassword } from "@/hooks/useFormDraft";
 
@@ -138,6 +146,20 @@ export interface TopicUpgradeOption {
 }
 
 const TopicOptionsContext = React.createContext<TopicUpgradeOption[]>([]);
+
+/**
+ * A project registration (11 Dec 2026): the main ticked project's form, with
+ * the topic optional; on the public link, a step for the topics they hold.
+ */
+export interface RegistrationMode {
+  picks: RegistrationPick[];
+  /** The ticked projects' names, in order (the first is the main one). */
+  names: string[];
+  withTopics: boolean;
+  /** Back from the first step: choose the projects again. */
+  onChangeProjects: () => void;
+}
+const RegistrationContext = React.createContext<RegistrationMode | null>(null);
 
 const DATA_OPTIONS = [
   { value: "PRIMARY", label: "Primary (I will collect data)" },
@@ -232,6 +254,7 @@ export function IntakeForm({
   topicUpgradeOptions = [],
   plan = null,
   cart = null,
+  registration = null,
 }: {
   template: IntakeTemplate;
   service: ServiceProp;
@@ -247,8 +270,12 @@ export function IntakeForm({
   topicUpgradeOptions?: TopicUpgradeOption[];
   plan?: IntakePlan | null;
   cart?: CartMode | null;
+  registration?: RegistrationMode | null;
 }) {
   const router = useRouter();
+  /** The fields a step asks for (a registration's topics step is its own). */
+  const stepFields = (id: string): (keyof IntakeSubmitInput)[] =>
+    id === "regtopics" ? ["registrationTopics"] : (STEP_FIELDS[template][id] ?? []);
   const [step, setStep] = React.useState(0);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
   // What the email is to us (new / has a login / ordered before): decides the login part of the details step.
@@ -320,6 +347,13 @@ export function IntakeForm({
       acknowledgmentDetails: "",
       // In a cart: the details typed on the first line, this line's own answers
       // if the client came back, and the terms, agreed once on the order review.
+      ...(registration
+        ? {
+            registrationServices: registration.picks,
+            registrationWithTopics: registration.withTopics,
+            ...(registration.withTopics ? { registrationTopics: ["", "", ""] } : {}),
+          }
+        : {}),
       ...(cart?.shared ?? {}),
       ...(cart?.initial ?? {}),
       ...(cart ? { template, serviceCode: service.serviceCode, agreeTerms: true } : {}),
@@ -328,7 +362,11 @@ export function IntakeForm({
   // A cart line has no review step, and skips a step whose every field the
   // shared details already answer correctly (worked out once, on mount).
   const [steps] = React.useState(() => {
-    const all = TEMPLATE_STEPS[template];
+    const own = TEMPLATE_STEPS[template];
+    const all =
+      registration?.withTopics
+        ? [...own.filter((s) => s.id !== "review"), { id: "regtopics", label: "Your topics" }, ...own.filter((s) => s.id === "review")]
+        : own;
     if (!cart) return all;
     const parsed = intakeSubmitSchema.safeParse({ ...defaults, agreeTerms: true });
     const bad = new Set(parsed.success ? [] : parsed.error.issues.map((i) => String(i.path[0])));
@@ -336,7 +374,7 @@ export function IntakeForm({
     const kept = all.filter((s) => {
       if (s.id === "review") return false;
       if (!cart.shared) return true;
-      const fields = STEP_FIELDS[template][s.id] ?? [];
+      const fields = stepFields(s.id);
       const sharedStep = fields.length > 0 && fields.every((f) => shared.has(f));
       return !(sharedStep && fields.every((f) => !bad.has(f)));
     });
@@ -357,7 +395,11 @@ export function IntakeForm({
   // cart keeps its own). Since 10 Dec 2026 a reload loses nothing: the password
   // is kept for this tab only, and each step comes back scrolled to where the
   // client stopped (see useFormDraft).
-  const draftKey = proBono || cart ? null : `intake:${service.serviceCode}`;
+  const draftKey = proBono || cart
+    ? null
+    : registration
+      ? `intake:${service.serviceCode}:${template}:${registration.withTopics ? "topics" : "plain"}`
+      : `intake:${service.serviceCode}`;
   const [draftChecked, setDraftChecked] = React.useState(!draftKey);
   const [restored, setRestored] = React.useState<null | "kept" | "password">(null);
   // A password was typed in an earlier visit: keep asking for it after a restore.
@@ -447,6 +489,7 @@ export function IntakeForm({
       const fromLink: Partial<IntakeSubmitInput> = {
         template,
         serviceCode: service.serviceCode,
+        ...(registration ? { registrationServices: registration.picks, registrationWithTopics: registration.withTopics } : {}),
         ...(initialChapters.length ? { chapters: initialChapters } : {}),
         ...(initialVariantId ? { serviceVariantId: initialVariantId } : {}),
         ...(initialPapers !== 1 ? { papers: initialPapers } : {}),
@@ -465,7 +508,7 @@ export function IntakeForm({
       keptNeedsPassword.current = Boolean(d.needsPassword);
       // The password lives only as long as the tab: a new tab asks for it again.
       const retype = Boolean(d.needsPassword) && !pw;
-      const detailsAt = steps.findIndex((s) => (STEP_FIELDS[template][s.id] ?? []).includes("email"));
+      const detailsAt = steps.findIndex((s) => stepFields(s.id).includes("email"));
       const at = Math.max(0, Math.min(retype && detailsAt >= 0 ? Math.min(d.step, detailsAt) : d.step, steps.length - 1));
       scrollByStep.current = { ...(d.scroll ?? {}) };
       scrollFrozen.current = true;
@@ -576,7 +619,7 @@ export function IntakeForm({
       setSubmitError("Choose at least one chapter to continue.");
       return;
     }
-    const fields = STEP_FIELDS[template][stepId] ?? [];
+    const fields = stepFields(stepId);
     const fieldOk = await trigger(fields as never[], { shouldFocus: true });
     const ok = requiredOk(fields) && fieldOk && (!fields.includes("email") || accountOk());
     if (ok) goToStep(step + 1);
@@ -641,7 +684,7 @@ export function IntakeForm({
 
   /** The final button was pressed with something still wrong: go to it and say so. */
   function onInvalid(errors: Record<string, unknown>) {
-    const at = steps.findIndex((s) => (STEP_FIELDS[template][s.id] ?? []).some((f) => errors[f as string]));
+    const at = steps.findIndex((s) => stepFields(s.id).some((f) => errors[f as string]));
     if (at >= 0 && at !== step) goToStep(at);
     setSubmitError(
       at >= 0 && at !== step
@@ -656,13 +699,17 @@ export function IntakeForm({
       cart.onBack();
       return;
     }
+    if (step === 0 && registration) {
+      registration.onChangeProjects();
+      return;
+    }
     goToStep(step - 1);
   }
 
   const onSubmit = async (data: IntakeSubmitInput) => {
     setSubmitError(null);
     if (!accountOk()) {
-      const at = steps.findIndex((s) => (STEP_FIELDS[template][s.id] ?? []).includes("email"));
+      const at = steps.findIndex((s) => stepFields(s.id).includes("email"));
       if (at >= 0 && at !== step) goToStep(at);
       return;
     }
@@ -746,6 +793,7 @@ export function IntakeForm({
   const isSubmitting = form.formState.isSubmitting;
 
   return (
+    <RegistrationContext.Provider value={registration}>
     <CartWaitContext.Provider value={cart?.waitsFor ?? null}>
     <AccountStateContext.Provider value={accountCtx}>
     <TopicOptionsContext.Provider value={topicUpgradeOptions}>
@@ -797,7 +845,7 @@ export function IntakeForm({
         ) : null}
 
         <div className="sticky bottom-0 -mx-4 flex items-center justify-between gap-3 bg-background/95 px-4 py-3 pb-safe shadow-[0_-12px_24px_-18px_rgb(15_23_42/0.25)] backdrop-blur sm:static sm:mx-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:backdrop-blur-none">
-          <Button type="button" variant="ghost" onClick={back} disabled={(step === 0 && !cart?.onBack) || isSubmitting}>
+          <Button type="button" variant="ghost" onClick={back} disabled={(step === 0 && !cart?.onBack && !registration) || isSubmitting}>
             Back
           </Button>
           {isReview ? (
@@ -836,6 +884,7 @@ export function IntakeForm({
     </TopicOptionsContext.Provider>
     </AccountStateContext.Provider>
     </CartWaitContext.Provider>
+    </RegistrationContext.Provider>
   );
 }
 
@@ -917,6 +966,8 @@ function StepContent({
       return <FormattingDeliveryStep service={service} />;
     case "files":
       return <FilesStep template={template} service={service} />;
+    case "regtopics":
+      return <RegistrationTopicsStep />;
     case "review":
       return <ReviewStep template={template} service={service} price={price} coupon={coupon} onCoupon={onCoupon} />;
     default:
@@ -969,6 +1020,59 @@ function PublicationPicker({ service }: { service: ServiceProp }) {
 }
 
 /** Publication source step: the topic, the report the paper is drawn from, and what we deliver. */
+/** A registration through the public link: the topics the student already holds. */
+function RegistrationTopicsStep() {
+  const {
+    watch,
+    setValue,
+    formState: { errors },
+  } = useFormContext<IntakeSubmitInput>();
+  const topics = watch("registrationTopics") ?? [];
+  const list = topics.length ? topics : ["", "", ""];
+  const update = (next: string[]) => setValue("registrationTopics", next, { shouldDirty: true, shouldValidate: false });
+  const error = (errors.registrationTopics as { message?: string } | undefined)?.message;
+  return (
+    <div className="space-y-5">
+      <h2 className="text-lg font-semibold tracking-tight text-foreground">{REGISTRATION_TEXT.topicsLabel}</h2>
+      <p className="text-sm text-muted-foreground">{REGISTRATION_TEXT.topicsHint}</p>
+      <div className="space-y-3">
+        {list.map((t, i) => (
+          <div key={i} className="flex items-start gap-2">
+            <span className="mt-3 w-5 shrink-0 text-right font-mono text-sm text-muted-foreground">{i + 1}</span>
+            <Textarea
+              aria-label={`Topic ${i + 1}`}
+              rows={2}
+              value={t}
+              onChange={(e) => update(list.map((x, j) => (j === i ? e.target.value : x)))}
+            />
+            {list.length > MIN_REGISTRATION_TOPICS ? (
+              <button
+                type="button"
+                aria-label={`Remove topic ${i + 1}`}
+                className="mt-2 flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-zone hover:text-foreground"
+                onClick={() => update(list.filter((_, j) => j !== i))}
+              >
+                <LuX className="size-4" aria-hidden />
+              </button>
+            ) : null}
+          </div>
+        ))}
+      </div>
+      {list.length < MAX_REGISTRATION_TOPICS ? (
+        <Button type="button" variant="outline" size="sm" onClick={() => update([...list, ""])}>
+          <Plus className="size-4" aria-hidden />
+          {REGISTRATION_TEXT.addTopic}
+        </Button>
+      ) : null}
+      {error ? (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /** The topic package: what the student wants to research, and the project they plan to order. */
 function TopicStep() {
   const {
@@ -1320,10 +1424,17 @@ function FypProjectStep() {
     register,
     formState: { errors },
   } = useFormContext<IntakeSubmitInput>();
+  const registration = React.useContext(RegistrationContext);
   return (
     <div className="space-y-5">
       <h2 className="text-lg font-semibold tracking-tight text-foreground">Project</h2>
-      <Field label="Project topic" required htmlFor="projectTitle" error={errors.projectTitle?.message as string | undefined}>
+      <Field
+        label={registration ? REGISTRATION_TEXT.topicOptionalLabel : "Project topic"}
+        required={!registration}
+        hint={registration ? REGISTRATION_TEXT.topicOptionalHint : undefined}
+        htmlFor="projectTitle"
+        error={errors.projectTitle?.message as string | undefined}
+      >
         <Input id="projectTitle" {...register("projectTitle")} />
       </Field>
       <ModeAnswerField />
@@ -1452,10 +1563,17 @@ function SeminarStep() {
     register,
     formState: { errors },
   } = useFormContext<IntakeSubmitInput>();
+  const registration = React.useContext(RegistrationContext);
   return (
     <div className="space-y-5">
       <h2 className="text-lg font-semibold tracking-tight text-foreground">Seminar details</h2>
-      <Field label="Seminar topic" required htmlFor="projectTitle" error={errors.projectTitle?.message as string | undefined}>
+      <Field
+        label={registration ? REGISTRATION_TEXT.topicOptionalLabel : "Seminar topic"}
+        required={!registration}
+        hint={registration ? REGISTRATION_TEXT.topicOptionalHint : undefined}
+        htmlFor="projectTitle"
+        error={errors.projectTitle?.message as string | undefined}
+      >
         <Input id="projectTitle" {...register("projectTitle")} />
       </Field>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -2185,10 +2303,16 @@ function ReviewStep({
   const plan = React.useContext(PlanContext);
   const planParts = plan && plan.shares.length && !variablePrice ? planAmounts(price.payable, plan.shares) : null;
   const trusted = Boolean(plan?.trusted) && !variablePrice;
+  const registration = React.useContext(RegistrationContext);
 
   return (
     <div className="space-y-5">
       <h2 className="text-lg font-semibold tracking-tight text-foreground">Review &amp; submit</h2>
+      {registration ? (
+        <p className="rounded-xl bg-zone p-3.5 text-sm text-muted-foreground">
+          {registration.withTopics ? REGISTRATION_TEXT.linkIntro(service.basePrice) : REGISTRATION_TEXT.formIntro(service.basePrice)}
+        </p>
+      ) : null}
       {template === "academic_topic" ? (
         <p className="rounded-xl bg-zone p-3.5 text-sm text-muted-foreground">
           {TOPIC_TEXT.serviceLine(service.basePrice)}
@@ -2197,6 +2321,10 @@ function ReviewStep({
 
       <dl className="divide-y divide-border/80 text-sm">
         <Row label="Service" value={service.serviceName} />
+        {registration ? <Row label="Registering for" value={registration.names.join(", ")} /> : null}
+        {registration?.withTopics ? (
+          <Row label="Your topics" value={cleanTopics(v.registrationTopics).join("; ")} />
+        ) : null}
         <Row label="Name" value={composeFullName({ surname: v.surname ?? "", firstName: v.firstName ?? "", middleName: v.middleName })} />
         <Row label="Phone" value={v.phone} />
         {v.projectTitle ? <Row label="Topic" value={v.projectTitle} /> : null}
@@ -2240,7 +2368,7 @@ function ReviewStep({
           />
         ) : null}
         {v.clientDeadline ? <Row label="Needed by" value={v.clientDeadline} /> : null}
-        {!proBono && template !== "editing" && template !== "career_cv" && template !== "academic_topic" ? (
+        {!proBono && !registration && template !== "editing" && template !== "career_cv" && template !== "academic_topic" ? (
           <Row
             label="Delivery"
             value={v.expressDays != null && price.expressSurcharge > 0 ? `Express, ${v.expressDays} days (+${formatNaira(price.expressSurcharge)})` : "Standard"}
@@ -2249,7 +2377,7 @@ function ReviewStep({
         {v.referralCode ? <Row label="Referral code" value={v.referralCode} /> : null}
       </dl>
 
-      {proBono || variablePrice || template === "academic_topic" ? null : (
+      {proBono || variablePrice || registration || template === "academic_topic" ? null : (
         <CouponField serviceCode={service.serviceCode} coupon={coupon} onCoupon={onCoupon} />
       )}
 
@@ -2293,14 +2421,18 @@ function ReviewStep({
               <span>
                 {trusted
                   ? `Part 1 (${service.downpaymentPercentage}%, before Chapters 1 and 2 are opened to you)`
-                  : `Pay now (${service.downpaymentPercentage}% downpayment)`}
+                  : registration
+                    ? REGISTRATION_TEXT.payNow
+                    : `Pay now (${service.downpaymentPercentage}% downpayment)`}
               </span>
               <span className="font-mono tabular-nums">{formatNaira(price.downpaymentAmount)}</span>
             </div>
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span>Balance after approval</span>
-              <span className="font-mono tabular-nums">{formatNaira(price.balanceAmount)}</span>
-            </div>
+            {registration ? null : (
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span>Balance after approval</span>
+                <span className="font-mono tabular-nums">{formatNaira(price.balanceAmount)}</span>
+              </div>
+            )}
           </>
         ) : null}
       </div>
@@ -2311,6 +2443,8 @@ function ReviewStep({
         <p className="mt-1">
           {proBono
             ? "There is nothing to pay. Once you submit, your project goes straight to our team. This link works once, so check your details before you send. Track progress any time with your project ID."
+            : registration
+            ? REGISTRATION_TEXT.nextSteps
             : trusted
             ? `${INSTALMENT_TEXT.trustedReviewNote} Track progress any time with your project ID.`
             : variablePrice
@@ -2324,7 +2458,9 @@ function ReviewStep({
         <span>
           {proBono
             ? "I agree to EduCraft's terms: up to 3 rounds of revisions within scope."
-            : trusted
+            : registration
+              ? REGISTRATION_TEXT.terms(service.basePrice)
+              : trusted
               ? `I agree to EduCraft's terms: I pay ${plan && plan.shares.length ? INSTALMENT_TEXT.trustedSummary(plan.shares) : INSTALMENT_TEXT.trustedStandardSummary(service.downpaymentPercentage)}, my complete project is released once everything is paid, and up to 3 rounds of revisions within scope.`
               : plan && !variablePrice
               ? `I agree to EduCraft's terms: I pay in parts (${INSTALMENT_TEXT.summary(plan.shares)}), my complete project is released once every part is paid, and up to 3 rounds of revisions within scope.`

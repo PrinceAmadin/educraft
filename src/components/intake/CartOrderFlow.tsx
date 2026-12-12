@@ -9,7 +9,7 @@ import { cartSaving, spreadSaving, unitLabel, type CartUnit } from "@/lib/cart";
 import { intakeBasePrice, normalizeChapters } from "@/lib/chapter-pricing";
 import { computePrice } from "@/lib/pricing";
 import { expressQuote, parseSchedule } from "@/lib/express";
-import type { IntakeTemplate } from "@/lib/intake-templates";
+import type { FormTemplate as IntakeTemplate } from "@/lib/intake-templates";
 import type { IntakeSubmitInput } from "@/lib/validations/intake";
 import { formatNaira } from "@/lib/utils";
 import { clearDraft, draftValues, readDraft, useDraftAutosave } from "@/hooks/useFormDraft";

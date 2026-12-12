@@ -151,7 +151,8 @@ function ProjectCard({ project: p }: { project: ClientProjectCard }) {
         </div>
       ) : (
         <>
-          {!closed ? (
+          {/* A registration has no steps yet: its headline says what we wait for. */}
+          {!closed && p.progress.steps.length > 0 ? (
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-zone" aria-hidden>
               <div className="h-full rounded-full bg-primary" style={{ width: `${p.progress.percent}%` }} />
             </div>

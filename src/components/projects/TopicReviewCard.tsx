@@ -361,7 +361,7 @@ export function TopicReviewCard({ endpoint }: { endpoint: string }) {
         </section>
       ) : null}
 
-      {open && view.stage !== "TOPICS_DRAFTING" ? (
+      {open && view.stage !== "TOPICS_DRAFTING" && !view.onRegistration ? (
         <div>
           <Button
             type="button"

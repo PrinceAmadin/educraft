@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { LuCalendarClock, LuCircleCheck, LuHourglass, LuPause, LuTriangleAlert } from "react-icons/lu";
 import { FormattingTierPanel } from "@/components/formatting/FormattingTierPanel";
 import { formatTierFor, pagesLine } from "@/lib/formatting/rules";
@@ -6,7 +7,10 @@ import type { ClientProjectView } from "@/lib/services/client-portal";
 import { getClientPayments } from "@/lib/services/client-portal";
 import { listUpdates } from "@/lib/services/client-updates";
 import { getThread } from "@/lib/services/client-messages";
-import { ClientProjectTabs, type ClientTabKey } from "@/components/client/ClientProjectTabs";
+import { ClientRegistrationCard, RegistrationSummary } from "@/components/client/ClientRegistrationCard";
+import { getRegistrationView } from "@/lib/services/registration-view";
+import { REGISTRATION_TEXT } from "@/lib/registration/rules";
+import { ClientProjectTabs, REGISTRATION_TABS, type ClientTabKey } from "@/components/client/ClientProjectTabs";
 import { StatusStepper } from "@/components/client/StatusStepper";
 import { ClientActivityFeed } from "@/components/client/ClientActivityFeed";
 import { ClientPaymentsPanel } from "@/components/client/ClientPaymentsPanel";
@@ -38,7 +42,7 @@ import { cn, formatDate, formatNaira } from "@/lib/utils";
  */
 export async function ClientProjectScreen({
   view,
-  tab,
+  tab: asked,
   basePath,
   preview = false,
   returnedFromPaystack = false,
@@ -49,6 +53,9 @@ export async function ClientProjectScreen({
   preview?: boolean;
   returnedFromPaystack?: boolean;
 }) {
+  const registration = view.registrationStage != null;
+  // A link to a tab this project does not have opens Progress.
+  const tab: ClientTabKey = (registration ? REGISTRATION_TABS.some((t) => t.key === asked) : asked !== "topic") ? asked : "progress";
   return (
     <div className="space-y-6">
       <header>
@@ -62,6 +69,7 @@ export async function ClientProjectScreen({
       <ClientProjectTabs
         basePath={basePath}
         active={tab}
+        registration={registration}
         badges={{
           messages: tab === "messages" ? 0 : view.unreadMessages,
           payments:
@@ -71,12 +79,33 @@ export async function ClientProjectScreen({
         }}
       />
 
-      {tab === "progress" ? <ProgressTab view={view} preview={preview} /> : null}
+      {tab === "progress" ? <ProgressTab view={view} basePath={basePath} preview={preview} /> : null}
+      {tab === "topic" ? <TopicTab view={view} preview={preview} returnedFromPaystack={returnedFromPaystack} /> : null}
       {tab === "documents" ? <ClientDocumentsTab view={view} basePath={basePath} preview={preview} /> : null}
       {tab === "supervisor" ? <SupervisorTab view={view} preview={preview} /> : null}
       {tab === "corrections" ? <CorrectionsTab view={view} preview={preview} /> : null}
       {tab === "payments" ? <PaymentsTab view={view} preview={preview} returnedFromPaystack={returnedFromPaystack} /> : null}
       {tab === "messages" ? <MessagesTab view={view} preview={preview} /> : null}
+    </div>
+  );
+}
+
+/** A registered project's Topic tab: the approved topic, or the topics they bought (in their own card). */
+async function TopicTab({ view, preview, returnedFromPaystack }: { view: ClientProjectView; preview: boolean; returnedFromPaystack: boolean }) {
+  const registration = await getRegistrationView(view.id);
+  if (!registration) return null;
+  const waiting = registration.stage === "AWAITING_TOPIC" || registration.stage === "TOPICS_UNAPPROVED";
+  const topic = waiting && view.topicStage ? await getTopicView(view.id, "client") : null;
+  return (
+    <div className="space-y-10">
+      {returnedFromPaystack && registration.canBuyTopics ? (
+        <p className="flex items-start gap-2 rounded-2xl bg-gold/10 p-4 text-sm text-foreground">
+          <LuHourglass className="mt-0.5 size-4 shrink-0 text-gold" aria-hidden />
+          If you have just paid, we&apos;re confirming it with Paystack. Refresh in a minute.
+        </p>
+      ) : null}
+      {topic ? <ClientTopicCard key={topic.stage} projectCode={view.code} initial={topic} preview={preview} /> : null}
+      <ClientRegistrationCard projectCode={view.code} view={registration} preview={preview} />
     </div>
   );
 }
@@ -112,7 +141,31 @@ async function CorrectionsTab({ view, preview }: { view: ClientProjectView; prev
   return <ClientCorrectionsCard projectCode={view.code} initial={corrections} preview={preview} />;
 }
 
-async function ProgressTab({ view, preview }: { view: ClientProjectView; preview: boolean }) {
+async function ProgressTab({ view, basePath, preview }: { view: ClientProjectView; basePath: string; preview: boolean }) {
+  if (view.registrationStage) {
+    const [updates, registration] = await Promise.all([listUpdates(view.id, { take: 40 }), getRegistrationView(view.id)]);
+    return (
+      <div className="space-y-10">
+        {registration ? (
+          <div className="space-y-4">
+            <RegistrationSummary view={registration} />
+            {registration.stage === "AWAITING_TOPIC" || registration.stage === "TOPICS_UNAPPROVED" ? (
+              <Link
+                href={`${basePath}?tab=topic`}
+                className="inline-flex min-h-12 items-center rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+              >
+                {REGISTRATION_TEXT.openTopic}
+              </Link>
+            ) : null}
+          </div>
+        ) : null}
+        <section>
+          <h2 className="mb-4 text-base font-semibold text-foreground">Updates</h2>
+          <ClientActivityFeed updates={updates} />
+        </section>
+      </div>
+    );
+  }
   // A topic package shows its own card (topics, the page, the supervisor's
   // answer, Start my project) in place of the project's progress and steps.
   if (view.topicStage) {

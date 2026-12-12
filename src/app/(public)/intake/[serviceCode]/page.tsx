@@ -7,6 +7,8 @@ import { db } from "@/lib/db";
 import { getServiceByCode } from "@/lib/services/intake";
 import { resolveTemplate } from "@/lib/intake-templates";
 import { IntakeForm } from "@/components/intake/IntakeForm";
+import { RegistrationIntake } from "@/components/intake/RegistrationIntake";
+import { listRegistrationOptions } from "@/lib/services/registration-view";
 import { formatNaira } from "@/lib/utils";
 import { isChapterService, normalizeChapters } from "@/lib/chapter-pricing";
 import { isPublicationService, normalizePaperCount } from "@/lib/publication-pricing";
@@ -98,7 +100,7 @@ export default async function IntakeServicePage({
                 : isPerPageService(service.serviceCode)
                 ? `${formatNaira(service.basePrice)} / page`
                 : `${service.variants.length > 0 ? "from " : ""}${formatNaira(service.basePrice)}`}
-          {" · "}~{service.estimatedDays} days
+          {template === "project_registration" ? " · comes off your project" : ` · ~${service.estimatedDays} days`}
         </p>
       </div>
 
@@ -152,6 +154,27 @@ export default async function IntakeServicePage({
             </Link>
           </div>
         </div>
+      ) : template === "project_registration" ? (
+        <RegistrationIntake
+          withTopics={false}
+          options={await listRegistrationOptions()}
+          service={{
+            serviceCode: service.serviceCode,
+            serviceName: service.serviceName,
+            basePrice: service.basePrice,
+            estimatedDays: service.estimatedDays,
+            expressDeliverySurcharge: null,
+            expressSchedule: null,
+            pricingModel: service.pricingModel,
+            downpaymentPercentage: service.downpaymentPercentage,
+            variants: [],
+          }}
+          universities={await db.university.findMany({
+            orderBy: { name: "asc" },
+            select: { id: true, name: true, abbreviation: true },
+          })}
+          initialReferralCode={initialReferralCode}
+        />
       ) : template ? (
         <IntakeForm
           plan={plan}

@@ -23,6 +23,9 @@ import { DocumentsTab } from "@/components/projects/tabs/DocumentsTab";
 import { PapersCard } from "@/components/publication/PapersCard";
 import { PresentationCard } from "@/components/presentation/PresentationCard";
 import { TopicReviewCard } from "@/components/projects/TopicReviewCard";
+import { RegistrationCard } from "@/components/projects/RegistrationCard";
+import { getRegistrationView } from "@/lib/services/registration-view";
+import { isOpenRegistration } from "@/lib/registration/rules";
 import { TopicChangesCard } from "@/components/projects/TopicChangesCard";
 import { StartOnTrust } from "@/components/projects/StartOnTrust";
 import { TRUST_REASON_MIN, trustRefusals } from "@/lib/trust";
@@ -156,7 +159,12 @@ export default async function ProjectDetailPage({
     { ...project, onPaymentPlan: project.paymentPlan != null },
     project.status === "APPROVED" ? await remindersSent(project.id) : 0,
   );
-  const transitions: TransitionOption[] = allowedTransitions(candidate).map((r) => ({
+  // A registration is not work yet: only Activate moves it on (or a cancellation).
+  const registration = project.registrationStage ? await getRegistrationView(project.id) : null;
+  const registrationOpen = isOpenRegistration(project.registrationStage);
+  const transitions: TransitionOption[] = allowedTransitions(candidate)
+    .filter((r) => !registrationOpen || r.to === "CANCELLED" || r.to === "REFUNDED")
+    .map((r) => ({
     to: r.to,
     label: r.action,
     blocked: r.guard?.(candidate) ?? null,
@@ -164,6 +172,15 @@ export default async function ProjectDetailPage({
   }));
 
   const tabs: ProjectTab[] = [
+    ...(registration
+      ? [
+          {
+            id: "registration",
+            label: "Registration",
+            content: <RegistrationCard view={registration} endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/registration`} />,
+          },
+        ]
+      : []),
     // A topic package opens on its topics and approval page (it stays readable after the upgrade).
     ...(project.topicStage
       ? [{ id: "topic", label: "Topic", content: <TopicReviewCard endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/topic`} /> }]
@@ -372,9 +389,11 @@ export default async function ProjectDetailPage({
         }
       />
 
-      <ProjectActions
-        project={{ code: project.projectId, candidate }}
-      />
+      {registrationOpen ? null : (
+        <ProjectActions
+          project={{ code: project.projectId, candidate }}
+        />
+      )}
 
       {holdView ? (
         <BalanceHoldCard

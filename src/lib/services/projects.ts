@@ -53,6 +53,7 @@ import { statusFeedEntry } from "@/lib/client-updates";
 import { recordUpdate } from "@/lib/services/client-updates";
 import { notifyClient } from "@/lib/services/client-notify";
 import { loginForEmail } from "@/lib/services/account-links";
+import { isOpenRegistration } from "@/lib/registration/rules";
 import type { CreateProjectInput } from "@/lib/validations/projects";
 import { NOT_SUB_ORDER } from "@/lib/presentation/sub-order";
 
@@ -93,7 +94,7 @@ export interface ProjectListFilters {
   view?: ProjectListView;
 }
 
-export type ProjectListView = "active" | "finished" | "balance" | "all" | "topics";
+export type ProjectListView = "active" | "finished" | "balance" | "all" | "topics" | "registration";
 
 /**
  * A topic package that has not become a project (still at its topic stage, or
@@ -103,10 +104,19 @@ export type ProjectListView = "active" | "finished" | "balance" | "all" | "topic
  * silently drop every row whose stage is NULL.
  */
 const TOPIC_PACKAGE: Prisma.ProjectWhereInput = { AND: [{ topicStage: { not: null } }, { topicStage: { not: "UPGRADED" } }] };
-const NOT_TOPIC_PACKAGE: Prisma.ProjectWhereInput = { OR: [{ topicStage: null }, { topicStage: "UPGRADED" }] };
+const NO_TOPIC_STAGE: Prisma.ProjectWhereInput = { OR: [{ topicStage: null }, { topicStage: "UPGRADED" }] };
+
+/** A project registration waiting for its approved topic (or closed): its own tab until it is activated. */
+const REGISTRATION: Prisma.ProjectWhereInput = { AND: [{ registrationStage: { not: null } }, { registrationStage: { not: "ACTIVATED" } }] };
+const NOT_REGISTRATION: Prisma.ProjectWhereInput = { OR: [{ registrationStage: null }, { registrationStage: "ACTIVATED" }] };
+
+/** Real projects only: neither deposit (topic package, registration) belongs in the work lists. */
+const NOT_TOPIC_PACKAGE: Prisma.ProjectWhereInput = { AND: [NO_TOPIC_STAGE, NOT_REGISTRATION] };
 
 function viewWhere(view: ProjectListView): Prisma.ProjectWhereInput | null {
-  if (view === "topics") return TOPIC_PACKAGE;
+  if (view === "registration") return REGISTRATION;
+  // Topics bought on a registration stay with the registration.
+  if (view === "topics") return { AND: [TOPIC_PACKAGE, NOT_REGISTRATION] };
   if (view === "finished") return { AND: [{ status: { in: [...FINISHED_STATUSES] } }, NOT_TOPIC_PACKAGE] };
   // The balance hold is not active work (src/lib/balance-hold.ts): its own tab.
   if (view === "active") return { AND: [{ status: { notIn: [...FINISHED_STATUSES, ...NOT_ACTIVE_WORK_STATUSES] } }, NOT_TOPIC_PACKAGE] };
@@ -248,7 +258,7 @@ export interface ProjectListResult {
   total: number;
   /** The view used, and how many projects each view holds under the same filters. */
   view: ProjectListView;
-  counts: Record<"active" | "finished" | "balance" | "topics", number>;
+  counts: Record<"active" | "finished" | "balance" | "topics" | "registration", number>;
   page: number;
   pageCount: number;
 }
@@ -264,7 +274,7 @@ export async function listProjects(
   const scoped = viewWhere(view);
   const where = scoped ? { AND: [base, scoped] } : base;
 
-  const [rows, total, active, finished, balance, topics] = await db.$transaction([
+  const [rows, total, active, finished, balance, topics, registration] = await db.$transaction([
     db.project.findMany({
       where,
       select: listSelect,
@@ -278,13 +288,14 @@ export async function listProjects(
     db.project.count({ where: { AND: [base, viewWhere("finished")!] } }),
     db.project.count({ where: { AND: [base, viewWhere("balance")!] } }),
     db.project.count({ where: { AND: [base, viewWhere("topics")!] } }),
+    db.project.count({ where: { AND: [base, viewWhere("registration")!] } }),
   ]);
 
   return {
     rows,
     total,
     view,
-    counts: { active, finished, balance, topics },
+    counts: { active, finished, balance, topics, registration },
     page,
     pageCount: Math.max(1, Math.ceil(total / PAGE_SIZE)),
   };
@@ -464,6 +475,7 @@ export async function transitionProject(
       expressOnTime: true,
       qaFirstPassDate: true,
       supervisorCorrectionCount: true,
+      registrationStage: true,
       worker: { select: { userId: true } },
       files: { where: { category: "from_worker" }, select: { id: true } },
       _count: { select: { files: true, correctionRounds: true, pauses: { where: { status: { in: ["OPEN", "SUBMITTED"] } } } } },
@@ -476,6 +488,10 @@ export async function transitionProject(
   });
 
   if (!project) throw new TransitionError("Project not found");
+  // A registration is not work yet: it starts with Activate, or is cancelled or refunded like any order.
+  if (isOpenRegistration(project.registrationStage) && to !== "CANCELLED" && to !== "REFUNDED") {
+    throw new TransitionError("This is a registration. Activate it on its Registration tab first.");
+  }
 
   const hasRequirementDetail =
     Boolean(project.specialInstructions?.trim()) ||
