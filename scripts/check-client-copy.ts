@@ -35,6 +35,10 @@ const TARGETS = [
   // The topic package: every sentence the student reads (their topics, the
   // page for their supervisor, reminders, Start my project).
   "src/lib/topics/rules.ts",
+  // Project registration: the order form, the Topic tab and what the student is told.
+  "src/lib/registration/rules.ts",
+  "src/app/(public)/register",
+  "src/components/intake/RegistrationIntake.tsx",
   // Instalment plans: the client reads the plan, the due notice and the reminders.
   "src/lib/finance/instalment-rules.ts",
   // The public ambassador recruitment page. Not a client page, but public —

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { LuFlaskConical, LuFolderKanban, LuGift, LuPlus, LuSearchX, LuWallet } from "react-icons/lu";
 import { TopicPackagesPanel } from "@/components/projects/TopicPackagesPanel";
+import { RegistrationPanel } from "@/components/projects/RegistrationPanel";
 import { db } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
@@ -121,7 +122,7 @@ export default async function ProjectsListPage({ searchParams }: { searchParams:
 
       <div className="space-y-5">
         <h2 className="text-[15px] font-semibold text-foreground">
-          {view === "finished" ? "Finished projects" : view === "active" ? "Active projects" : view === "balance" ? "Waiting for balance" : view === "topics" ? "Topic packages" : "All projects"}
+          {view === "finished" ? "Finished projects" : view === "active" ? "Active projects" : view === "balance" ? "Waiting for balance" : view === "topics" ? "Topic packages" : view === "registration" ? "Registrations" : "All projects"}
           <span className="ml-2 font-mono text-[13px] font-normal tabular-nums text-muted-foreground">{total}</span>
         </h2>
         {/* Delivered work kept apart from the work that needs a hand (founder, 5 Dec 2026). A status or
@@ -150,13 +151,17 @@ export default async function ProjectsListPage({ searchParams }: { searchParams:
               { id: "all", label: "All", count: counts.active + counts.balance + counts.finished },
               // Topic packages are deposits, not work in progress: their own tab, never in the others (founder, 7 Dec 2026).
               { id: "topics", label: "Topic packages", count: counts.topics },
+              // Students registered before their topic is approved: no days count until Activate (founder, 11 Dec 2026).
+              { id: "registration", label: "Registration", count: counts.registration },
             ]}
           />
         )}
-        {view === "topics" ? null : <ProjectsFilterBar facets={facets} />}
+        {view === "topics" || view === "registration" ? null : <ProjectsFilterBar facets={facets} />}
 
         {view === "topics" ? (
           <TopicPackagesPanel />
+        ) : view === "registration" ? (
+          <RegistrationPanel />
         ) : enriched.length === 0 ? (
           hasFilters ? (
             <EmptyState icon={LuSearchX} title="No projects match these filters" description="Try widening the date range or clearing a filter." />

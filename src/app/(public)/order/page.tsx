@@ -40,7 +40,7 @@ export default async function OrderPage({ searchParams }: { searchParams: { cart
   for (const l of lines) {
     const s = byCode.get(l.serviceCode)!;
     const template = resolveTemplate(s.intakeFormTemplate);
-    if (!template) continue;
+    if (!template || template === "project_registration") continue;
     flowServices[s.serviceCode] = {
       template,
       serviceCode: s.serviceCode,

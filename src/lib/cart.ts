@@ -94,7 +94,8 @@ export function isCartable(s: Pick<CartService, "pricingModel" | "basePrice" | "
   if (s.pricingModel === "VARIABLE" && s.basePrice === 0) return false;
   // Per-page formatting is priced from the client's own file, one order at a time (11 Dec 2026).
   if (s.intakeFormTemplate === "formatting") return false;
-  return s.intakeFormTemplate !== "academic_topic";
+  // A topic package and a project registration are deposits with their own form, one at a time.
+  return s.intakeFormTemplate !== "academic_topic" && s.intakeFormTemplate !== "project_registration";
 }
 
 /** The most copies a client may order of this service. */

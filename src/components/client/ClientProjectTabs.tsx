@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { LuActivity, LuFilePen, LuFileText, LuMessageCircle, LuUserRound, LuWallet } from "react-icons/lu";
+import { LuActivity, LuBookOpen, LuFilePen, LuFileText, LuMessageCircle, LuUserRound, LuWallet } from "react-icons/lu";
 import type { IconType } from "react-icons";
 import { cn } from "@/lib/utils";
 
@@ -19,33 +19,46 @@ export const CLIENT_TABS = [
   { key: "messages", label: "Messages", icon: LuMessageCircle },
 ] as const satisfies readonly { key: string; label: string; icon: IconType }[];
 
-export type ClientTabKey = (typeof CLIENT_TABS)[number]["key"];
+/** A registration waiting for its topic (11 Dec 2026): only the tabs it can use. */
+export const REGISTRATION_TABS = [
+  { key: "progress", label: "Progress", icon: LuActivity },
+  { key: "topic", label: "Topic", icon: LuBookOpen },
+  { key: "payments", label: "Payments", icon: LuWallet },
+  { key: "messages", label: "Messages", icon: LuMessageCircle },
+] as const satisfies readonly { key: string; label: string; icon: IconType }[];
+
+export type ClientTabKey = (typeof CLIENT_TABS)[number]["key"] | "topic";
 
 export function parseClientTab(v: string | undefined): ClientTabKey {
+  if (v === "topic") return "topic";
   return (CLIENT_TABS.find((t) => t.key === v)?.key ?? "progress") as ClientTabKey;
 }
 
 export function ClientProjectTabs({
   basePath,
   active,
+  registration = false,
   badges = {},
 }: {
   /** The page the tabs live on (the client's project page, or the admin preview). */
   basePath: string;
   active: ClientTabKey;
+  /** A registered project still waiting for its topic: the shorter set, with Topic. */
+  registration?: boolean;
   /** A number shows a gold count; "dot" shows a small marker (e.g. balance due). */
   badges?: Partial<Record<ClientTabKey, number | "dot">>;
 }) {
   const base = basePath;
+  const tabs = registration ? REGISTRATION_TABS : CLIENT_TABS;
   return (
     <nav
       aria-label="Project sections"
       className="sticky top-16 z-20 -mx-4 bg-background/85 px-4 py-2 backdrop-blur-md sm:static sm:mx-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none"
     >
       <div
-        className="grid grid-cols-3 gap-1 rounded-xl bg-zone p-1 sm:grid-cols-6"
+        className={cn("grid gap-1 rounded-xl bg-zone p-1", registration ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3 sm:grid-cols-6")}
       >
-        {CLIENT_TABS.map((t) => {
+        {tabs.map((t) => {
           const Icon = t.icon;
           const badge = badges[t.key];
           const isActive = t.key === active;

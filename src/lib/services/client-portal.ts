@@ -1,5 +1,6 @@
+import { REGISTRATION_TEXT } from "@/lib/registration/rules";
 import { waitingLineHold } from "@/lib/cart";
-import type { Prisma, ProjectStatus, TopicStage } from "@prisma/client";
+import type { Prisma, ProjectStatus, TopicStage, RegistrationStage } from "@prisma/client";
 import { awaitingTrustPayment, clientFacingStatus, hiddenUpdatesFrom } from "@/lib/trust";
 import { INSTALMENT_TEXT, isDue, planOf } from "@/lib/finance/instalment-rules";
 import { instalmentNumbersFor, progressFor, receiptPartLabel } from "@/lib/services/finance/instalments";
@@ -84,6 +85,7 @@ const viewSelect = {
   // D4: the report waiting for the client's data files (a ready request only).
   pauses: CLIENT_PAUSE_SELECT,
   topicStage: true,
+  registrationStage: true,
   startedOnTrustAt: true,
   trustOpen: true,
   // The cart: a line waiting for its report (papers from a dissertation in the same order).
@@ -113,6 +115,7 @@ type ViewRow = {
   deliverables: { title: string; versions: { id: string }[] }[];
   pauses: { status: string }[];
   topicStage: TopicStage | null;
+  registrationStage: RegistrationStage | null;
   startedOnTrustAt: Date | null;
   trustOpen: boolean;
   waitsForParent: boolean;
@@ -155,6 +158,8 @@ export interface ClientProjectView {
   dataPause: DataPauseState;
   /** A topic package still at its topic stage (null once it is a project, or never one). */
   topicStage: TopicStage | null;
+  /** A project registration not started yet (null once activated, or never one): it has the Topic tab. */
+  registrationStage: RegistrationStage | null;
   /** A trusted order not yet paid: client updates written from this moment stay hidden (src/lib/trust.ts). */
   hideUpdatesFrom: string | null;
   /** An instalment plan, when the order is on one. */
@@ -200,6 +205,16 @@ function toView(raw: ViewRow, heldFrom: ProjectStatus | null, unreadMessages: nu
     status: row.status,
     dataPause,
   });
+  // A registration is waiting for its topic: no steps done, no date promised.
+  const closedOrder = row.status === "CANCELLED" || row.status === "REFUNDED";
+  const registrationStage = row.registrationStage && row.registrationStage !== "ACTIVATED" && !closedOrder ? row.registrationStage : null;
+  if (registrationStage) {
+    progress.headline = REGISTRATION_TEXT.stageHeadline[registrationStage];
+    progress.percent = 0;
+    progress.steps = [];
+    countdown.date = null;
+    countdown.label = REGISTRATION_TEXT.clockLine;
+  }
   return {
     id: row.id,
     code: row.projectId,
@@ -226,6 +241,7 @@ function toView(raw: ViewRow, heldFrom: ProjectStatus | null, unreadMessages: nu
     balanceUnlockCount: 0,
     dataPause,
     topicStage: row.topicStage && row.topicStage !== "UPGRADED" ? row.topicStage : null,
+    registrationStage,
     hideUpdatesFrom: hideFrom ? hideFrom.toISOString() : null,
     plan: null,
     trustedOwed,

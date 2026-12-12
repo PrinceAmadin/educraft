@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { badRequest, requireSuperAdmin, serverError } from "@/lib/api";
 import { rateLimited } from "@/lib/rate-limit";
-import { createServiceSchema } from "@/lib/validations/settings";
+import { createServiceFormSchema } from "@/lib/validations/settings";
 import { createService, ServiceCatalogError } from "@/lib/services/service-catalog";
 
 export async function POST(req: NextRequest) {
@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
     return badRequest("Expected a JSON body");
   }
 
-  const parsed = createServiceSchema.safeParse(body);
+  const parsed = createServiceFormSchema.safeParse(body);
   if (!parsed.success) return badRequest("Please check the form", parsed.error.flatten());
 
   try {

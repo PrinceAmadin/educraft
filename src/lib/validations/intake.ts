@@ -1,3 +1,9 @@
+import {
+  MAX_REGISTRATION_SERVICES,
+  MAX_REGISTRATION_TOPICS,
+  registrationPicksProblem,
+  registrationTopicsProblem,
+} from "@/lib/registration/rules";
 import { ENT_FUNDING_SOURCES, ENT_TEXT } from "@/lib/ent-intake";
 import { z } from "zod";
 import { CHAPTER_LIMIT_MESSAGE, MAX_REPORT_CHAPTERS } from "@/lib/deliverables";
@@ -189,6 +195,17 @@ export const intakeSubmitSchema = z
     topicIntendedService: z.string().trim().max(40).optional().or(z.literal("")),
     topicIntendedVariantId: z.string().trim().max(60).optional().or(z.literal("")),
 
+    // Project registration (11 Dec 2026): the projects ticked (the first is the
+    // main one, whose form `template` is), and on the public link the topics the
+    // student already holds. Present only on a registration.
+    registrationServices: z
+      .array(z.object({ serviceCode: z.string().trim().min(1).max(40), variantId: z.string().trim().max(60).optional().nullable() }))
+      .max(MAX_REGISTRATION_SERVICES)
+      .optional(),
+    registrationTopics: z.array(z.string().trim().max(300)).max(MAX_REGISTRATION_TOPICS + 5).optional(),
+    /** Came through the public link for students who already hold topics. */
+    registrationWithTopics: z.boolean().optional(),
+
     // Term paper
     courseTitle: text,
     courseCode: text,
@@ -292,7 +309,17 @@ export const intakeSubmitSchema = z
       "design_presentation",
       "formatting",
     ].includes(v.template);
-    if (needsTopic) {
+    // A registration is for students whose topic is not approved yet: the topic is optional.
+    const registration = (v.registrationServices?.length ?? 0) > 0;
+    if (registration) {
+      const picks = registrationPicksProblem(v.registrationServices);
+      if (picks) require("registrationServices", false, picks);
+      if (v.registrationWithTopics) {
+        const topics = registrationTopicsProblem(v.registrationTopics);
+        if (topics) require("registrationTopics", false, topics);
+      }
+    }
+    if (needsTopic && !registration) {
       require("projectTitle", Boolean(v.projectTitle && v.projectTitle.length >= 3), "Enter the topic");
     }
 

@@ -1,3 +1,4 @@
+import { isRegistrationTemplate } from "@/lib/registration/rules";
 import { z } from "zod";
 import { phoneSchema } from "@/lib/validations/clients";
 
@@ -190,7 +191,8 @@ export const createServiceSchema = z.object({
   basePrice: money,
   pricingModel: z.enum(["FIXED", "VARIABLE", "QUOTE"]).default("FIXED"),
   intakeFormTemplate: z.string().trim().min(1, "Required").max(60),
-  estimatedDays: z.coerce.number().int().positive().max(180),
+  /** 0 only for a registration (its days start at activation); see serviceDaysProblem. */
+  estimatedDays: z.coerce.number().int().min(0, "Number can't be negative").max(180),
   requiresDownpayment: z.boolean().default(true),
   downpaymentPercentage: pct.default(45),
   description: text(500),
@@ -206,10 +208,32 @@ export const createServiceSchema = z.object({
 });
 export type CreateServiceInput = z.infer<typeof createServiceSchema>;
 
+/**
+ * Estimated days must be at least 1, except on a project registration (11 Dec
+ * 2026): its days only start when the project is activated, so 0 is allowed.
+ */
+export function serviceDaysProblem(template: string | null | undefined, days: number | null | undefined): string | null {
+  if (days == null || Number.isNaN(days)) return null;
+  if (days >= 1) return null;
+  return isRegistrationTemplate(template) ? null : "Number must be greater than 0";
+}
+
+/** The create form's schema with the days rule (the route and the dialog both use it). */
+export const createServiceFormSchema = createServiceSchema.superRefine((v, ctx) => {
+  const problem = serviceDaysProblem(v.intakeFormTemplate, v.estimatedDays);
+  if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["estimatedDays"], message: problem });
+});
+
 export const updateServiceSchema = createServiceSchema
   .omit({ serviceCode: true })
   .extend({ isActive: z.boolean().optional() })
   .partial();
 export type UpdateServiceInput = z.infer<typeof updateServiceSchema>;
+
+/** The edit dialog sends both fields, so it is checked the same way (the server re-checks against the saved row). */
+export const updateServiceFormSchema = updateServiceSchema.superRefine((v, ctx) => {
+  const problem = serviceDaysProblem(v.intakeFormTemplate, v.estimatedDays);
+  if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["estimatedDays"], message: problem });
+});
 
 // The executive team's schemas live in `validations/team.ts`.

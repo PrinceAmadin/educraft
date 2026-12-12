@@ -31,6 +31,8 @@ import { formatNaira } from "@/lib/utils";
 import { recordTrustStart } from "@/lib/services/trust";
 import type { IntakeSubmitInput } from "@/lib/validations/intake";
 import { isTopicService } from "@/lib/topics/rules";
+import { cleanTopics, isRegistrationTemplate, registrationTopicsProblem } from "@/lib/registration/rules";
+import { RegistrationError, resolveRegistrationPicks } from "@/lib/services/registration-view";
 import { resolveTopicIntent, getTopicSettings, TopicError } from "@/lib/services/topic-view";
 import { holdUntilFrom } from "@/lib/topics/rules";
 import { expressColumns, expressDueFrom, expressPriceFields } from "@/lib/express";
@@ -212,7 +214,25 @@ export async function submitIntake(
     variantAddon = variant.priceAddon;
   }
 
-  const template = resolveTemplate(service.intakeFormTemplate);
+  // A project registration (11 Dec 2026): the client filled their MAIN ticked
+  // project's own form, so that is the template to match.
+  const registration = isRegistrationTemplate(service.intakeFormTemplate) && !proBono;
+  let registrationPicks: Awaited<ReturnType<typeof resolveRegistrationPicks>> | null = null;
+  if (registration) {
+    try {
+      registrationPicks = await resolveRegistrationPicks(input.registrationServices);
+    } catch (error) {
+      if (error instanceof RegistrationError) throw new IntakeError(error.message);
+      throw error;
+    }
+    if (input.registrationWithTopics) {
+      const problem = registrationTopicsProblem(input.registrationTopics);
+      if (problem) throw new IntakeError(problem);
+    }
+  }
+  // Only a registration may leave the topic out, so the ticks mean nothing on any other order.
+  if (!registration && input.registrationServices?.length) throw new IntakeError("This form does not match the selected service");
+  const template = registrationPicks ? registrationPicks.mainTemplate : resolveTemplate(service.intakeFormTemplate);
   if (!template || template !== input.template) {
     throw new IntakeError("This form does not match the selected service");
   }
@@ -235,6 +255,9 @@ export async function submitIntake(
     }
   }
   const topicSettings = topic ? await getTopicSettings() : null;
+  // Either deposit (a topic package or a registration) is paid in one go, never
+  // discounted or expressed, and owes nobody a commission until it becomes a project.
+  const deposit = topic || registration;
   const papers = normalizePaperCount(input.papers);
   // Per page (11 Dec 2026): the server counts the client's file itself, every time.
   let manuscript: { words: number; pages: number } | null = null;
@@ -246,7 +269,7 @@ export async function submitIntake(
   const basePrice = intakeBasePrice({ serviceCode: input.serviceCode, basePrice: service.basePrice, variantAddon, chapters, papers, pages: manuscript?.pages ?? null });
   // Express (8 Dec 2026): priced from the days picked under today's schedule, then
   // frozen on the project. A topic deposit and a free job are never express.
-  const express = topic || proBono
+  const express = deposit || proBono
     ? { pick: null, expressSurcharge: 0, isExpressDelivery: false }
     : expressPriceFields(service, basePrice, input, (m) => new IntakeError(m));
   const multiSaving = Math.max(0, Math.min(basePrice, Math.round(options.multiSaving ?? 0)));
@@ -293,7 +316,10 @@ export async function submitIntake(
   const clientDeadline = input.clientDeadline ? new Date(input.clientDeadline) : null;
   // A topic package is "due" when its hold ends: the topics come in days, but the
   // package itself stays open (and must never read as overdue) until then.
-  const internalDeadline = topicSettings
+  // A registration has no clock at all: its days start when staff activate it.
+  const internalDeadline = registration
+    ? null
+    : topicSettings
     ? holdUntilFrom(now, topicSettings.holdDays)
     : express.pick
       ? // Provisional: the downpayment restarts it (startExpressClock), so unpaid days never count.
@@ -330,6 +356,7 @@ export async function submitIntake(
   // Their own topic counts as their first round (a rejection then gets one free set of three).
   const ownTopic = topic && input.topicHaveOwn === "yes" && Boolean(input.projectTitle?.trim());
   if (ownTopic) add("topicOwn", true);
+  if (registration && input.registrationWithTopics) add("registrationTopics", cleanTopics(input.registrationTopics));
 
   // IT report
   add("companyName", input.companyName);
@@ -368,7 +395,9 @@ export async function submitIntake(
   // Some templates carry no free-text topic — give the project a readable one.
   const projectTitle =
     input.projectTitle?.trim() ||
-    (topic
+    (registration
+      ? "Project registration"
+      : topic
       ? "Topic package"
       : input.template === "career_cv"
       ? `CV / Resume — ${input.fullName.trim()}`
@@ -426,7 +455,7 @@ export async function submitIntake(
     couponId = options.lockedCoupon.couponId;
     broughtByCouponId = options.lockedCoupon.broughtByCouponId;
     discountAmount = Math.max(0, Math.round(options.lockedCoupon.discountAmount));
-  } else if (!proBono && !topic && input.couponCode?.trim()) {
+  } else if (!proBono && !deposit && input.couponCode?.trim()) {
     try {
       const resolved = await resolveCouponForOrder({
         code: input.couponCode,
@@ -471,7 +500,7 @@ export async function submitIntake(
       if (resolved.trusted && (!typedEmail || typedEmail.toLowerCase() !== resolved.clientEmail)) {
         throw new IntakeError(INSTALMENT_TEXT.trustedEmailMismatch);
       }
-      if (resolved.trusted && topic) throw new IntakeError(INSTALMENT_TEXT.trustedNotForTopic);
+      if (resolved.trusted && deposit) throw new IntakeError(INSTALMENT_TEXT.trustedNotForTopic);
       plan = resolved.shares.length ? { offerId: resolved.offerId, shares: resolved.shares } : null;
       offerId = resolved.offerId;
       if (resolved.trusted) {
@@ -536,9 +565,18 @@ export async function submitIntake(
       // The service says what level the work is, so the form asks no extra question.
       degreeLevel: isPostgraduateFormatting(input.serviceCode)
         ? (input.postgradLevel === "PHD" ? "PHD" : "MASTERS")
-        : degreeLevelForService(topicIntent?.serviceCode ?? input.serviceCode),
+        : degreeLevelForService(registrationPicks?.rows[0]?.serviceCode ?? topicIntent?.serviceCode ?? input.serviceCode),
       billedWords: manuscript?.words ?? null,
       billedPages: manuscript?.pages ?? null,
+      ...(registrationPicks
+        ? {
+            topicDeposit: true,
+            registrationStage: input.registrationWithTopics ? ("TOPICS_UNAPPROVED" as const) : ("AWAITING_TOPIC" as const),
+            registrationStageAt: now,
+            registrationServices: registrationPicks.rows as unknown as Prisma.InputJsonValue,
+            registeredWithTopics: Boolean(input.registrationWithTopics),
+          }
+        : {}),
           ...(topicIntent && topicSettings
             ? {
                 topicDeposit: true,
@@ -572,7 +610,7 @@ export async function submitIntake(
               : Prisma.JsonNull,
           clientDeadline,
           internalDeadline,
-          expectedDeliveryAt: express.pick ? internalDeadline : (clientDeadline ?? internalDeadline),
+          expectedDeliveryAt: registration ? null : express.pick ? internalDeadline : (clientDeadline ?? internalDeadline),
           cashflowVersionId: cashflow.id,
           ...(proBono
             ? {
@@ -606,7 +644,7 @@ export async function submitIntake(
                   (expressCols.expressSurcharge ?? 0) - (expressCols.expressWorkerShare ?? 0),
                 // A deposit owes nobody anything: the referrer stays on the order
                 // (credited when the project starts), but no share is frozen yet.
-                ...(topic
+                ...(deposit
                   ? {
                       // Paid in one go: there is no balance to collect.
                       balanceStatus: "Verified",
@@ -636,7 +674,7 @@ export async function submitIntake(
         couponOverLimit = used.overLimit;
       }
 
-      if (!topic && ambassadorId && ambassadorCommRate != null && split.ambassadorCommission != null) {
+      if (!deposit && ambassadorId && ambassadorCommRate != null && split.ambassadorCommission != null) {
         await upsertCommissionExpense(tx, {
           projectDbId: project.id,
           projectCode: project.projectId,
@@ -646,7 +684,7 @@ export async function submitIntake(
           date: now,
         });
       }
-      if (!topic && parentInfo && parentCommission != null) {
+      if (!deposit && parentInfo && parentCommission != null) {
         await upsertParentCommissionExpense(tx, {
           projectDbId: project.id,
           projectCode: project.projectId,

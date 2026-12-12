@@ -25,21 +25,11 @@ import { getDegreeFromDepartment, type ResearchModeNumber } from "@/lib/generati
 import { draftObjectives } from "@/lib/generation/objectives-drafter";
 import { judgeObjectives } from "@/lib/generation/objectives-judge";
 import { validateAim, validateObjectives } from "@/lib/generation/objectives-rules";
-import { degreeLevelForService } from "@/lib/degree-level";
 import { INTAKE_MODE_LABEL } from "@/lib/constants";
-import { computeSplit } from "@/lib/pricing";
-import { commissionFor } from "@/lib/commission";
-import { ratePercentForTier, workersPercent } from "@/lib/finance/commission-config";
 import { cashflowForProject } from "@/lib/services/cashflow";
 import { lockProjectRow } from "@/lib/generation/generation-state";
-import { ensureProjectReferral } from "@/lib/services/ambassador-platform/referrals";
-import {
-  resolveParentCommission,
-  upsertCommissionExpense,
-  upsertParentCommissionExpense,
-} from "@/lib/services/ambassador-commission";
-import { monthKeyOf, projectNetInflow, syncProjectBuckets } from "@/lib/services/finance/buckets";
-import { reconcileProjectPayouts } from "@/lib/services/finance/payouts-engine";
+import { applyDepositUpgrade, depositUpgradeTerms } from "@/lib/services/deposit-upgrade";
+import { isOpenRegistration } from "@/lib/registration/rules";
 import { recordUpdate } from "@/lib/services/client-updates";
 import { notifyClient } from "@/lib/services/client-notify";
 import { notifyOperations, notifyUsers } from "@/lib/services/notifications";
@@ -51,7 +41,6 @@ import {
   newRoundIsFree,
   nextStage,
   reminderDue,
-  upgradeLegs,
   type TopicAction,
 } from "@/lib/topics/rules";
 import {
@@ -503,7 +492,7 @@ async function draftBusinessPage(p: TopicProject, title: string): Promise<void> 
 }
 
 /** The ENT form's keys filled from an approved idea, keeping whatever the student already gave. */
-function withBusinessFields(additionalData: Prisma.JsonValue | null, b: BusinessPage): Prisma.InputJsonValue {
+export function withBusinessFields(additionalData: Prisma.JsonValue | null, b: BusinessPage): Prisma.InputJsonValue {
   const data = dataOf(additionalData);
   for (const [key, value] of Object.entries(businessFieldsFrom(b))) {
     const had = data[key];
@@ -617,12 +606,24 @@ export async function recordSupervisorAnswer(projectDbId: string, answer: Superv
   const settings = await getTopicSettings();
   if (holdExpired(p.topicHoldUntil, new Date())) throw new TopicError(TOPIC_TEXT.expiredLine, 409);
   const text = (note ?? "").replace(/\s+/g, " ").trim().slice(0, 2000);
+  const registration = isOpenRegistration(p.registrationStage);
   if (answer === "changes" && text.length < 5) throw new TopicError("Tell us what your supervisor asked you to change");
 
   let newRoundFree: boolean | null = null;
   await db.$transaction(async (tx) => {
     if (answer === "approved") {
       await move(tx, p.id, p.topicStage, "supervisor_approved");
+      // On a registration the approved page IS the approved topic: it now waits for Activate.
+      if (registration) {
+        await tx.project.update({
+          where: { id: p.id },
+          data: {
+            registrationStage: "TOPIC_SUBMITTED",
+            registrationStageAt: new Date(),
+            additionalData: { ...dataOf(p.additionalData), registrationApprovedTopic: pageOf(p.additionalData)?.title ?? p.projectTitle ?? "" } as Prisma.InputJsonValue,
+          },
+        });
+      }
     } else if (answer === "changes") {
       await move(tx, p.id, p.topicStage, "supervisor_changes");
       const page = pageOf(p.additionalData);
@@ -658,14 +659,14 @@ export async function recordSupervisorAnswer(projectDbId: string, answer: Superv
             : "Topic rejected: the free rounds are used",
     message:
       answer === "approved"
-        ? `${p.projectId}: ${p.client.fullName}'s topic is approved. Follow them up to start the project.`
+        ? `${p.projectId}: ${p.client.fullName}'s topic is approved. ${registration ? "Activate their registration to start the project." : "Follow them up to start the project."}`
         : answer === "changes"
           ? `${p.projectId}: ${text}`
           : newRoundFree
             ? `${p.projectId}: HQ is drafting a fresh set of topics.`
             : `${p.projectId}: the student has used the included rounds. Agree the next step with them.`,
     type: answer === "approved" ? "success" : "info",
-    link: `/admin/projects/${p.projectId}?tab=topic`,
+    link: `/admin/projects/${p.projectId}?tab=${registration && answer === "approved" ? "registration" : "topic"}`,
   });
   if (answer === "approved" && p.ambassador?.userId) {
     await notifyUsers([p.ambassador.userId], {
@@ -690,6 +691,8 @@ export async function recordSupervisorAnswer(projectDbId: string, answer: Superv
  */
 export async function upgradeTopicProject(projectDbId: string, opts: { staffOverride?: boolean } = {}): Promise<UpgradeQuote> {
   const p = await loadTopic(projectDbId);
+  // A registration's topics (11 Dec 2026): the project starts with Activate, never from here.
+  if (isOpenRegistration(p.registrationStage)) throw new TopicError("This is a registration. Activate it on its Registration tab.", 409);
   if (!p.topicDeposit || p.topicStage !== "APPROVED") {
     if (!(opts.staffOverride && p.topicDeposit && p.topicStage && !["UPGRADED", "LAPSED"].includes(p.topicStage))) {
       throw new TopicError("Your project can be started once your supervisor has approved the topic", 409);
@@ -709,21 +712,8 @@ export async function upgradeTopicProject(projectDbId: string, opts: { staffOver
   const page = pageOf(p.additionalData);
 
   // The referrer earns on this price at their tier today, the same as an order placed now.
-  let ambassadorCommRate: number | null = null;
-  let ambassadorName = "";
-  if (p.ambassadorId) {
-    const amb = await db.ambassador.findUnique({ where: { id: p.ambassadorId }, select: { tier: true, status: true, fullName: true } });
-    if (amb && amb.status !== "Suspended" && amb.status !== "Terminated") {
-      ambassadorCommRate = ratePercentForTier(amb.tier, structure.tiers);
-      ambassadorName = amb.fullName;
-    }
-  }
-  const ambassadorId = ambassadorCommRate != null ? p.ambassadorId : null;
-  const split = computeSplit(price, ambassadorCommRate, workersPercent(structure));
-  const parentInfo = ambassadorId ? await resolveParentCommission(ambassadorId, ambassadorCommRate ?? 0) : null;
-  const parentCommission = parentInfo ? commissionFor(price, parentInfo.rate) : null;
+  const terms = await depositUpgradeTerms(price, p.ambassadorId, structure);
   const now = new Date();
-  const internalDeadline = new Date(now.getTime() + service.estimatedDays * 86_400_000);
 
   const result = await db.$transaction(
     async (tx) => {
@@ -732,83 +722,27 @@ export async function upgradeTopicProject(projectDbId: string, opts: { staffOver
       if (!fresh?.topicDeposit || fresh.topicStage === "UPGRADED" || fresh.topicStage === "LAPSED") {
         throw new TopicError("This project has already been started", 409);
       }
-      const credit = await projectNetInflow(tx, p.id);
-      const legs = upgradeLegs(price, credit, service.downpaymentPercentage);
-
       // The approved page becomes the order's own brief, in the lines Chapter One copies word for word.
       const brief = page ? approvalPageAsBrief(page) : null;
-      await tx.project.update({
-        where: { id: p.id },
-        data: {
-          topicDeposit: false,
+      const { credit, legs } = await applyDepositUpgrade(tx, {
+        projectDbId: p.id,
+        projectCode: p.projectId,
+        fromStatus: fresh.status,
+        service,
+        variantId: p.lockedUpgradeVariantId,
+        terms,
+        now,
+        extra: {
           topicStage: "UPGRADED",
           topicStageAt: now,
-          serviceId: service.id,
-          serviceVariantId: p.lockedUpgradeVariantId,
-          degreeLevel: degreeLevelForService(service.serviceCode),
-          status: legs.downpaymentCovered ? "DOWNPAYMENT_VERIFIED" : "NEW",
-          price,
-          downpaymentAmount: legs.downpaymentAmount,
-          downpaymentStatus: legs.downpaymentCovered ? "Verified" : "Unpaid",
-          downpaymentDate: legs.downpaymentCovered ? now : null,
-          downpaymentReference: null,
-          balanceAmount: legs.balanceAmount,
-          balanceStatus: legs.balanceAmount > 0 ? "Unpaid" : "Verified",
-          balanceDate: null,
-          balanceReference: null,
-          ambassadorId,
-          ambassadorCommRate,
-          ambassadorCommission: split.ambassadorCommission,
-          ambassadorAllocatedAt: ambassadorId ? now : null,
-          parentAmbassadorId: parentInfo?.id ?? null,
-          parentCommRate: parentInfo?.rate ?? null,
-          parentCommission,
-          workerPayoutRate: workersPercent(structure),
-          workerPayout: split.workerPayout,
-          educraftRevenue: split.educraftRevenue - (parentCommission ?? 0),
-          internalDeadline,
-          expectedDeliveryAt: internalDeadline,
-          clientDeadline: null,
           ...(page ? { projectTitle: page.title } : {}),
           ...(brief ? { departmentOutline: [brief, p.departmentOutline].filter(Boolean).join("\n\n") } : {}),
           // An ENT idea fills the report form's own business fields, so the report is built from it.
           ...(page?.business ? { additionalData: withBusinessFields(p.additionalData, page.business) } : {}),
         },
+        logNote: (credit) => `Topic package upgraded to ${service.serviceName} at the held price ${price}. Deposit of ${credit} credited to the downpayment.`,
+        bucketNote: "Topic package upgraded to a project",
       });
-      await tx.projectStatusLog.create({
-        data: {
-          projectId: p.id,
-          fromStatus: fresh.status,
-          toStatus: legs.downpaymentCovered ? "DOWNPAYMENT_VERIFIED" : "NEW",
-          notes: `Topic package upgraded to ${service.serviceName} at the held price ${price}. Deposit of ${credit} credited to the downpayment.`,
-        },
-      });
-      if (ambassadorId && ambassadorCommRate != null && split.ambassadorCommission != null) {
-        await upsertCommissionExpense(tx, {
-          projectDbId: p.id,
-          projectCode: p.projectId,
-          ambassadorName,
-          rate: ambassadorCommRate,
-          commission: split.ambassadorCommission,
-          date: now,
-        });
-      }
-      if (parentInfo && parentCommission != null) {
-        await upsertParentCommissionExpense(tx, {
-          projectDbId: p.id,
-          projectCode: p.projectId,
-          parentName: parentInfo.fullName,
-          subName: ambassadorName,
-          rate: parentInfo.rate,
-          commission: parentCommission,
-          date: now,
-        });
-      }
-      // The referral row exists from now on; it converts when the downpayment is confirmed.
-      if (ambassadorId) await ensureProjectReferral(tx, p.id, "INTAKE");
-      // The deposit leaves the Operations Reserve-only hold and joins the normal split.
-      await syncProjectBuckets(tx, p.id, { reason: "REALLOCATION", month: monthKeyOf(now), note: "Topic package upgraded to a project" });
-      await reconcileProjectPayouts(tx, p.id);
       await recordUpdate(tx, {
         projectId: p.id,
         kind: "STATUS",
@@ -854,8 +788,13 @@ export async function runTopicDailyDutyOnce(now = new Date()): Promise<{ reminde
 export async function runTopicDailyDuty(now = new Date()): Promise<{ reminded: number; lapsed: number }> {
   const settings = await getTopicSettings();
   const open = await db.project.findMany({
-    where: { topicDeposit: true, topicStage: { notIn: ["UPGRADED", "LAPSED"] } },
-    select: { id: true, projectId: true, topicStage: true, topicHoldUntil: true, createdAt: true, downpaymentDate: true, client: { select: { fullName: true } } },
+    where: {
+      topicDeposit: true,
+      topicStage: { notIn: ["UPGRADED", "LAPSED"] },
+      // A registration waiting for Activate (or closed) is on us, not on the student.
+      OR: [{ registrationStage: null }, { registrationStage: "AWAITING_TOPIC" }],
+    },
+    select: { id: true, projectId: true, registrationStage: true, topicStageAt: true, topicStage: true, topicHoldUntil: true, createdAt: true, downpaymentDate: true, client: { select: { fullName: true } } },
   });
   let reminded = 0;
   let lapsed = 0;
@@ -873,7 +812,8 @@ export async function runTopicDailyDuty(now = new Date()): Promise<{ reminded: n
       }
       continue;
     }
-    const paidAt = p.downpaymentDate ?? p.createdAt;
+    // A registration may be months old when its topics are bought: count from the topics' own last step.
+    const paidAt = (p.registrationStage ? p.topicStageAt : null) ?? p.downpaymentDate ?? p.createdAt;
     // Keys end with the project id (topic_reminder:<day>:<id>) so a test-project delete removes them too.
     const sentKeys = await db.setting.findMany({ where: { key: { startsWith: REMINDER_PREFIX, endsWith: `:${p.id}` } }, select: { key: true } });
     const sentDays = sentKeys.map((k) => Number(k.key.split(":")[1])).filter((n) => Number.isFinite(n));

@@ -19,8 +19,9 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { CATEGORY_LABELS, CATEGORY_ORDER } from "@/lib/intake-templates";
-import { createServiceSchema, updateServiceSchema } from "@/lib/validations/settings";
+import { CATEGORY_LABELS, CATEGORY_ORDER, TEMPLATE_CHOICES } from "@/lib/intake-templates";
+import { isRegistrationTemplate } from "@/lib/registration/rules";
+import { createServiceFormSchema, updateServiceFormSchema } from "@/lib/validations/settings";
 import type { CreateServiceInput } from "@/lib/validations/settings";
 import type { ServiceRow } from "@/lib/services/service-catalog";
 import { formatNaira } from "@/lib/utils";
@@ -458,9 +459,10 @@ function ServiceForm({
     register,
     handleSubmit,
     watch,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<ServiceFormValues>({
-    resolver: zodResolver(isEdit ? updateServiceSchema : createServiceSchema) as Resolver<ServiceFormValues>,
+    resolver: zodResolver(isEdit ? updateServiceFormSchema : createServiceFormSchema) as Resolver<ServiceFormValues>,
     defaultValues: isEdit
       ? {
           serviceName: initial.serviceName,
@@ -486,6 +488,7 @@ function ServiceForm({
           pricingModel: "FIXED",
           intakeFormTemplate: "",
           estimatedDays: 7,
+          maxQuantity: 1,
           requiresDownpayment: true,
           downpaymentPercentage: 45,
           description: "",
@@ -493,6 +496,14 @@ function ServiceForm({
           sortOrder: 0,
         },
   });
+
+  // The template is a list now (11 Dec 2026); "Other" keeps a typed value for forms that finish on WhatsApp.
+  const knownTemplate = (v: string | undefined) => TEMPLATE_CHOICES.some((c) => c.value === v);
+  const [templateOther, setTemplateOther] = React.useState<boolean>(
+    isEdit ? !knownTemplate(initial!.intakeFormTemplate) : false,
+  );
+  const templateValue = watch("intakeFormTemplate") ?? "";
+  const registration = isRegistrationTemplate(templateValue);
 
   const code = (isEdit ? initial!.serviceCode : watch("serviceCode") ?? "").trim().toUpperCase();
   const typedPrice = Number(watch("basePrice")) || 0;
@@ -646,8 +657,14 @@ function ServiceForm({
           >
             <Input id="basePrice" type="number" inputMode="numeric" min={0} readOnly={kind !== "OWN"} className={kind !== "OWN" ? "opacity-60" : undefined} {...register("basePrice")} />
           </Field>
-          <Field label="Estimated days" required htmlFor="estimatedDays" error={errors.estimatedDays?.message}>
-            <Input id="estimatedDays" type="number" inputMode="numeric" min={1} max={180} {...register("estimatedDays")} />
+          <Field
+            label="Estimated days"
+            required={!registration}
+            htmlFor="estimatedDays"
+            error={errors.estimatedDays?.message}
+            hint={registration ? "0 is fine: a registration's days start when the project is activated" : undefined}
+          >
+            <Input id="estimatedDays" type="number" inputMode="numeric" min={registration ? 0 : 1} max={180} {...register("estimatedDays")} />
           </Field>
           <Field
             label="Copies per order"
@@ -789,14 +806,53 @@ function ServiceForm({
         </section>
 
         <Field
-          label="Intake form template"
+          label="Intake form"
           required
-          htmlFor="intakeFormTemplate"
+          htmlFor="intakeFormTemplateChoice"
           error={errors.intakeFormTemplate?.message}
-          hint="e.g. academic_fyp, academic_termpaper, career_cv, design_presentation, editing — unmatched values finish on WhatsApp"
+          hint={
+            registration
+              ? "The client ticks the projects they will order, then fills the main project's own form. The topic is optional."
+              : templateOther
+                ? "A form HQ does not have finishes on WhatsApp"
+                : undefined
+          }
         >
-          <Input id="intakeFormTemplate" autoComplete="off" {...register("intakeFormTemplate")} />
+          <Select
+            id="intakeFormTemplateChoice"
+            value={templateOther ? "__other" : knownTemplate(templateValue) ? templateValue : ""}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === "__other") {
+                setTemplateOther(true);
+                setValue("intakeFormTemplate", "", { shouldValidate: false });
+              } else {
+                setTemplateOther(false);
+                setValue("intakeFormTemplate", v, { shouldValidate: true, shouldDirty: true });
+                if (isRegistrationTemplate(v) && !isEdit) {
+                  // A registration is paid in one go and has no clock until it is activated.
+                  setValue("estimatedDays", 0, { shouldValidate: true });
+                  setValue("downpaymentPercentage", 100, { shouldValidate: true });
+                }
+              }
+            }}
+          >
+            <option value="" disabled>
+              Choose a form
+            </option>
+            {TEMPLATE_CHOICES.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+            <option value="__other">Other (finish on WhatsApp)</option>
+          </Select>
         </Field>
+        {templateOther ? (
+          <Field label="Form name" htmlFor="intakeFormTemplate" error={errors.intakeFormTemplate?.message}>
+            <Input id="intakeFormTemplate" autoComplete="off" {...register("intakeFormTemplate")} />
+          </Field>
+        ) : null}
 
         <Field label="Description" htmlFor="description" error={errors.description?.message}>
           <textarea

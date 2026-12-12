@@ -23,7 +23,7 @@ import { quietTrust } from "@/lib/trust";
  * notification must not undo or fail the action that triggered it.
  */
 
-export type ClientTab = "progress" | "documents" | "payments" | "messages";
+export type ClientTab = "progress" | "topic" | "documents" | "payments" | "messages";
 
 export interface ClientNotice {
   title: string;

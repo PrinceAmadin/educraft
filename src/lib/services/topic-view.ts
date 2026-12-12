@@ -181,6 +181,7 @@ export const TOPIC_SELECT = {
   status: true,
   topicDeposit: true,
   topicStage: true,
+  registrationStage: true,
   topicStageAt: true,
   topicHoldUntil: true,
   topicRounds: true,
@@ -258,6 +259,8 @@ export interface TopicView {
   quote: UpgradeQuote | null;
   roundsReleased: number;
   freeRounds: number;
+  /** Bought on a project registration: the project starts with Activate, not from the topic card. */
+  onRegistration: boolean;
   /** RESEARCH topics, or BUSINESS ideas for an ENT report. */
   mode: TopicMode;
 }
@@ -299,9 +302,11 @@ export async function getTopicView(projectDbId: string, audience: "client" | "st
       chosen: !!o.chosenAt,
     })),
     page: showPage && page ? (audience === "client" ? { ...page, check: null } : page) : null,
-    quote: p.topicStage === "APPROVED" ? await upgradeQuote(p.id) : null,
+    // A registration starts with staff's Activate, at that day's price: no "Start my project" here.
+    quote: p.topicStage === "APPROVED" && !p.registrationStage ? await upgradeQuote(p.id) : null,
     roundsReleased,
     freeRounds: settings.freeRounds,
+    onRegistration: p.registrationStage != null,
     mode: topicModeForService(service?.serviceCode),
   };
 }
@@ -343,7 +348,8 @@ export interface TopicClientRow {
 /** The COO's list: every topic package, open ones first. */
 export async function listTopicClients(now = new Date()): Promise<TopicClientRow[]> {
   const rows = await db.project.findMany({
-    where: { topicStage: { not: null } },
+    // Topics bought on a registration are followed up on the Registration tab.
+    where: { topicStage: { not: null }, registrationStage: null },
     orderBy: [{ topicHoldUntil: "asc" }],
     select: {
       projectId: true,
@@ -382,7 +388,7 @@ export async function listTopicClients(now = new Date()): Promise<TopicClientRow
 
 /** The funnel, for measuring the package: how many reach each stage. */
 export async function topicFunnel(): Promise<{ paid: number; pageSent: number; approved: number; upgraded: number; lapsed: number; open: number }> {
-  const rows = await db.project.groupBy({ by: ["topicStage"], where: { topicStage: { not: null } }, _count: { _all: true } });
+  const rows = await db.project.groupBy({ by: ["topicStage"], where: { topicStage: { not: null }, registrationStage: null }, _count: { _all: true } });
   const n = (s: TopicStage[]) => rows.filter((r) => r.topicStage && s.includes(r.topicStage)).reduce((sum, r) => sum + r._count._all, 0);
   const paid = n(["TOPICS_DRAFTING", "TOPICS_READY", "TOPIC_CHOSEN", "PAGE_READY", "AWAITING_SUPERVISOR", "CHANGES_ASKED", "REJECTED", "APPROVED", "UPGRADED", "LAPSED"]);
   return {

@@ -16,9 +16,14 @@ export const SUPPORTED_TEMPLATES = [
   "design_presentation",
   "editing",
   "formatting",
+  // A project registration (11 Dec 2026): the client ticks the projects they will
+  // order, then fills the MAIN project's own form with the topic optional.
+  "project_registration",
 ] as const;
 
 export type IntakeTemplate = (typeof SUPPORTED_TEMPLATES)[number];
+/** A template that is a form of its own (a registration renders its main project's form). */
+export type FormTemplate = Exclude<IntakeTemplate, "project_registration">;
 
 /** Which concrete form a service's template string maps to. */
 export function resolveTemplate(raw: string): IntakeTemplate | null {
@@ -34,6 +39,7 @@ export function resolveTemplate(raw: string): IntakeTemplate | null {
   if (raw === "editing") return "editing";
   // Per-page Formatting / Editing & Formatting (11 Dec 2026): its own form.
   if (raw === "formatting") return "formatting";
+  if (raw === "project_registration") return "project_registration";
   return null;
 }
 
@@ -112,7 +118,28 @@ export const TEMPLATE_STEPS: Record<IntakeTemplate, StepDef[]> = {
     { id: "delivery", label: "Delivery" },
     { id: "review", label: "Review" },
   ],
+  // Only the first step is its own: a registration renders its main project's form (RegistrationIntake).
+  project_registration: [
+    { id: "register", label: "Your project" },
+    { id: "review", label: "Review" },
+  ],
 };
+
+/** The choices on Settings > Services (anything else is typed under "Other" and finishes on WhatsApp). */
+export const TEMPLATE_CHOICES: { value: string; label: string }[] = [
+  { value: "academic_fyp", label: "Final year project / thesis" },
+  { value: "academic_seminar", label: "Seminar" },
+  { value: "academic_termpaper", label: "Term paper / assignment" },
+  { value: "academic_it", label: "IT / SIWES report" },
+  { value: "academic_publication", label: "Publication" },
+  { value: "academic_ent", label: "ENT business proposal" },
+  { value: "academic_topic", label: "Topic package" },
+  { value: "project_registration", label: "Project registration (any project, topic optional)" },
+  { value: "design_presentation", label: "Presentation" },
+  { value: "career_cv", label: "CV / resume" },
+  { value: "editing", label: "Editing" },
+  { value: "formatting", label: "Formatting, priced per page" },
+];
 
 // ── Service category display ─────────────────────────────────
 

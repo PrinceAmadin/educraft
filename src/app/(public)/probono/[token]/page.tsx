@@ -69,7 +69,7 @@ export default async function ProBonoPage({ params }: { params: { token: string 
     case "ready": {
       const service = await getServiceByCode(link.serviceCode);
       const template = service ? resolveTemplate(service.intakeFormTemplate) : null;
-      if (!service || !template) {
+      if (!service || !template || template === "project_registration") {
         body = <Notice title="This form is not available">Contact EduCraft and we will sort it out.</Notice>;
         break;
       }
