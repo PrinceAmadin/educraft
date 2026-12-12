@@ -537,8 +537,8 @@ model Project {
 
   /// Per-page formatting (11 Dec 2026): the words HQ counted in the client's file and the
   /// pages they were billed as (words / 250, rounded up). Null on every other service.
-  billedWords        Int?
-  billedPages        Int?
+  billedWords Int?
+  billedPages Int?
 
   /// Pro bono job (marketing / visibility / admin's call). Price is 0, both
   /// payment legs are pre-cleared and payouts pre-marked paid, and it is left
@@ -582,17 +582,17 @@ model Project {
   implementationSpecs String?
 
   // ── Deadlines ──
-  clientDeadline     DateTime?
-  internalDeadline   DateTime?
-  deadlinePausedAt   DateTime?
+  clientDeadline       DateTime?
+  internalDeadline     DateTime?
+  deadlinePausedAt     DateTime?
   /// Who supplies the data a report pauses for (6 Dec 2026): true = EduCraft (e.g. we build the
   /// system), false = the client, null = the default for the approved mode (Mode 3 builds: EduCraft).
-  dataByEduCraft     Boolean?
-  deadlinePausedDays Int       @default(0)
+  dataByEduCraft       Boolean?
+  deadlinePausedDays   Int       @default(0)
   /// The balance hold (src/lib/balance-hold.ts, 10 Dec 2026): when the approved work began waiting for
   /// the client's balance. Set on the way into APPROVED with the balance unpaid; never cleared, so it
   /// also marks a delivered project that went through the hold (completed 30 days after delivery).
-  balanceHoldSince   DateTime?
+  balanceHoldSince     DateTime?
   /// The CEO or COO delivered it from the balance hold with the balance still owed. Opens the
   /// client's download of the finished work; the balance stays owed and can still be paid.
   deliveredOnTrustAt   DateTime?
@@ -600,7 +600,7 @@ model Project {
   /// The date the CLIENT is shown ("expected delivery"). Starts as the client's
   /// deadline (or the service estimate), moves with paused days, and admins can
   /// change it. Never show internalDeadline to clients.
-  expectedDeliveryAt DateTime?
+  expectedDeliveryAt   DateTime?
 
   // ── Pricing ──
   /// The LIST price: the basis every commission is computed on, discount or no
@@ -798,6 +798,8 @@ model Project {
   // Phase D (report production)
   generationCheckpoints GenerationCheckpoint[]
   orchestratorRun       OrchestratorRun?
+  companyCollection     CompanyDataCollection?
+  companyReports        ExchangeFiling[]
   paperRuns             PaperRun[]
   businessReportRun     BusinessReportRun?
   formattingRun         FormattingRun?
@@ -4182,4 +4184,68 @@ model QuestionnaireResponse {
 
   @@unique([questionnaireId, deviceHash])
   @@index([questionnaireId])
+}
+
+// ─── COMPANY DATA FROM THE NIGERIAN EXCHANGE (12 Dec 2026) ──────────────────
+// Mode 5 studies of listed companies: the Exchange's own index of filings, kept here because its server
+// is often down; what was read from each set of audited accounts, shared by every project that needs the
+// same company; and one resumable collection per project.
+
+model ExchangeFiling {
+  /// The Exchange's own item number; a negative number for a report staff uploaded for one project.
+  id            Int                   @id
+  /// Uploaded reports only: whose they are and where the PDF is kept (private store).
+  projectId     String?
+  project       Project?              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  filePath      String?
+  symbol        String
+  company       String
+  title         String
+  url           String
+  filedAt       DateTime
+  /// The financial year of a set of audited annual accounts; null for anything else.
+  financialYear Int?
+  reading       CompanyReportReading?
+
+  @@index([symbol, financialYear])
+  @@index([projectId])
+}
+
+model CompanyReportReading {
+  id        String         @id @default(cuid())
+  filingId  Int            @unique
+  filing    ExchangeFiling @relation(fields: [filingId], references: [id], onDelete: Cascade)
+  /// READ | SCANNED (no text in the PDF) | FAILED
+  status    String
+  attempts  Int            @default(0)
+  /// The items asked for so far; a later project asks only for the ones not yet read.
+  asked     Json           @default("[]")
+  /// year -> item -> { value, page, printed }
+  items     Json           @default("{}")
+  pageCount Int?
+  currency  String?
+  error     String?        @db.Text
+  updatedAt DateTime       @updatedAt
+}
+
+model CompanyDataCollection {
+  id               String    @id @default(cuid())
+  projectId        String    @unique
+  project          Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// WAITING_FILES (staff upload the annual reports) | PLANNING | COLLECTING | READY (waits for a person to check it) | USED | FAILED | STOPPED
+  status           String    @default("PLANNING")
+  chapterThreeHash String
+  /// { companies: [{ name, symbols }], items, years, filings: [{ id, company, year }] }
+  plan             Json?
+  note             String?   @db.Text
+  attempts         Int       @default(0)
+  runner           String
+  lockedUntil      DateTime?
+  startedById      String
+  startedByRole    String
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  finishedAt       DateTime?
+
+  @@index([status])
 }

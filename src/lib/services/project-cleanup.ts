@@ -827,6 +827,7 @@ async function storedFilesOf(projectDbId: string): Promise<StoredFiles> {
     db.projectSource.findMany({ where: { projectId: projectDbId, pdfPath: { not: null } }, select: { pdfPath: true } }),
     db.payment.findMany({ where: { projectId: projectDbId, receiptBlobPath: { not: null } }, select: { receiptBlobPath: true } }),
   ]);
+  const reports = await db.exchangeFiling.findMany({ where: { projectId: projectDbId, filePath: { not: null } }, select: { filePath: true } });
   const host = ourPublicBlobHost();
   const isOurPublicBlob = (url: string) => {
     try {
@@ -841,6 +842,7 @@ async function storedFilesOf(projectDbId: string): Promise<StoredFiles> {
       ...references.map((r) => r.pdfBlobPath),
       ...sources.map((s) => s.pdfPath),
       ...payments.map((x) => x.receiptBlobPath),
+      ...reports.map((r) => r.filePath),
     ].filter((x): x is string => Boolean(x)),
     public: files.filter((f) => !f.blobPathname && isOurPublicBlob(f.fileUrl)).map((f) => f.fileUrl),
   };

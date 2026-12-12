@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { LuCircleAlert, LuFileText, LuLoaderCircle, LuUpload, LuX } from "react-icons/lu";
-import { acceptAttribute, allowedKindsLabel, contentTypeFor, maxBytesFor } from "@/lib/files/policy";
+import { acceptAttribute, allowedKindsLabel, contentTypeFor, maxBytesFor, type UploadPurpose } from "@/lib/files/policy";
 import { humanSize, uploadPrivateFile, type UploadedRef } from "@/lib/files/upload-client";
 import { cn } from "@/lib/utils";
 
@@ -30,6 +30,7 @@ export function DataFilesPicker({
   id,
   label = "Choose files",
   disabled = false,
+  purpose = "data",
 }: {
   endpoint: string;
   targetId: string;
@@ -39,12 +40,13 @@ export function DataFilesPicker({
   id: string;
   label?: string;
   disabled?: boolean;
+  purpose?: UploadPurpose;
 }) {
   const input = React.useRef<HTMLInputElement>(null);
   const [items, setItems] = React.useState<Item[]>([]);
   const [notice, setNotice] = React.useState<string | null>(null);
   const aborts = React.useRef(new Map<string, AbortController>());
-  const limitMb = Math.round(maxBytesFor("data") / 1024 / 1024);
+  const limitMb = Math.round(maxBytesFor(purpose) / 1024 / 1024);
 
   React.useEffect(() => {
     const controllers = aborts.current;
@@ -66,7 +68,7 @@ export function DataFilesPicker({
     try {
       const ref = await uploadPrivateFile(file, {
         endpoint,
-        purpose: "data",
+        purpose,
         targetId,
         onProgress: (p) => update(item.key, { progress: p }),
         signal: controller.signal,
@@ -88,10 +90,10 @@ export function DataFilesPicker({
     if (files.length > room) setNotice(`You can send ${max} files at a time. The first ${Math.max(0, room)} were added.`);
     const added: { item: Item; file: File }[] = files.slice(0, Math.max(0, room)).map((file) => {
       const key = `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 8)}`;
-      const wrongType = !contentTypeFor("data", file.name);
-      const tooBig = file.size > maxBytesFor("data");
+      const wrongType = !contentTypeFor(purpose, file.name);
+      const tooBig = file.size > maxBytesFor(purpose);
       const error = wrongType
-        ? `${file.name} isn't a file we can use. Send PDF, Word, Excel, CSV, JPG or PNG.`
+        ? `${file.name} isn't a file we can use. ${purpose === "report" ? "Send a PDF." : "Send PDF, Word, Excel, CSV, JPG or PNG."}`
         : tooBig
           ? `${file.name} is over ${limitMb} MB. Send a smaller copy.`
           : null;
@@ -161,7 +163,7 @@ export function DataFilesPicker({
             id={id}
             type="file"
             multiple
-            accept={acceptAttribute("data")}
+            accept={acceptAttribute(purpose)}
             className="sr-only"
             disabled={disabled}
             onChange={(e) => onPick(e.target.files)}
@@ -171,7 +173,7 @@ export function DataFilesPicker({
         </label>
       ) : null}
       <p className="text-xs text-muted-foreground">
-        {allowedKindsLabel("data")}. Up to {max} files.
+        {allowedKindsLabel(purpose)}. Up to {max} files.
       </p>
       {notice ? <p className="text-xs text-gold">{notice}</p> : null}
     </div>

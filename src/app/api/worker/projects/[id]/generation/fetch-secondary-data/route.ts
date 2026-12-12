@@ -6,7 +6,7 @@ import { finishWithinBudget, pendingResponse } from "@/lib/within-budget";
 import { runSecondaryDataFetch, secondaryDataResponse, secondaryDataStatus, SecondaryDataError } from "@/lib/services/secondary-data";
 
 export const dynamic = "force-dynamic";
-// Each outbound request stops at 8 s; a variable that falls back to its second source can take two of them.
+// Each outbound request stops at 20 s; a variable that falls back to its second source can take two of them.
 export const maxDuration = 60;
 
 const NO_STORE = { "Cache-Control": "no-store" };

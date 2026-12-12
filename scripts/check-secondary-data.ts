@@ -20,12 +20,19 @@ import { owidUrl, parseOwid } from "../src/lib/data-fetchers/sources/owid";
 import { nasaPowerUrl, parseNasaPower } from "../src/lib/data-fetchers/sources/nasa-power";
 import { parseCsv } from "../src/lib/data-fetchers/csv";
 import { MAX_UPLOAD_CHARS, parseUploadedDataset, UploadedDatasetError, uploadTemplateCsv } from "../src/lib/data-fetchers/uploaded-dataset";
+import { annualYear, isFilingUrl, parseFilings, planSample } from "../src/lib/data-fetchers/company-filings";
+import { buildCompanyDataset } from "../src/lib/data-fetchers/company-panel";
+import { checkFigures, isScanned } from "../src/lib/data-fetchers/company-report";
+import { estimateDataset, estimationText } from "../src/lib/data-fetchers/estimation";
+import { canUpload, contentTypeFor, maxBytesFor } from "../src/lib/files/policy";
+import { buildPrivatePath, parsePrivatePath, parseStoredPath, REPORT_TARGET } from "../src/lib/files/paths";
+import { changesWithUnit, itemsNeeded, parseFormula } from "../src/lib/data-fetchers/firm-measures";
+import { obtainableDataNote } from "../src/lib/data-fetchers/obtainable";
+import { isOpenLicence, wdiCandidates } from "../src/lib/data-fetchers/wdi-search";
 import { FETCH_TIMEOUT_MS, FetchFailure, limiter, timedGetJson, type FetchLike, type RequestLogEntry } from "../src/lib/data-fetchers/timed-fetch";
-import { correlationMatrix, datasetCsv, datasetNotes, describeColumn, isPermanentMissing, MISSING_CODE_LABELS, pearson, statsTableText, yearRanges, type Dataset } from "../src/lib/data-fetchers/dataset-csv";
+import { correlationMatrix, datasetCsv, datasetNotes, describeColumn, isPermanentMissing, MISSING_CODE_LABELS, panelKey, pearson, rowKeys, statsTableText, yearRanges, type Dataset } from "../src/lib/data-fetchers/dataset-csv";
 import { catalogueForPrompt, lastCompleteYear, modelSpecTool, MODEL_SPEC_TEXT, relevantSections, statedPeriods, validateSpec, ModelSpecError, type ModelSpec } from "../src/lib/data-fetchers/model-spec";
 import { fetchSecondaryData, MISSING_TEXT, type CachedSeries, type SeriesCache } from "../src/lib/data-fetchers/secondary-data-fetcher";
-import { contentTypeFor } from "../src/lib/files/policy";
-import { buildPrivatePath, parsePrivatePath, parseStoredPath } from "../src/lib/files/paths";
 
 let passed = 0;
 const failures: string[] = [];
@@ -275,7 +282,7 @@ async function main() {
   check("NASA POWER series say they are one point, not a national average", indicatorFor("power_temperature_mean")!.name.includes("central Nigeria") && /not a national average/.test(SOURCE_REGISTRY.NASA_POWER.note({ source: "NASA_POWER", parameter: "T2M" }, { values: {}, lastUpdated: null }) ?? ""));
 
   // ─── The 8-second request ──────────────────────────────────────────────────
-  check("the timeout is 8 seconds", FETCH_TIMEOUT_MS === 8_000);
+  check("the timeout is 20 seconds", FETCH_TIMEOUT_MS === 20_000);
   {
     const log: RequestLogEntry[] = [];
     const t0 = Date.now();
@@ -654,6 +661,110 @@ async function main() {
       return e instanceof ModelSpecError;
     }
   })());
+
+  // ─── Company studies (12 Dec 2026) ─────────────────────────────────────────
+  const filed = (title: string, filedAt = "2022-03-30", type = "Financial Statements", url = "https://doclib.ngxgroup.com/Financial_NewsDocs/a.pdf") => annualYear({ title, filedAt, type, url });
+  check("filings: audited annual accounts and their year", filed("ZENITH BANK PLC- AUDITED FINANCIAL STATEMENT FOR 2021") === 2021 && filed("AIICO INSURANCE AUDITED DEC 2013", "2014-07-11") === 2013);
+  check("filings: no year in the title is the year before it was filed", filed("AUDITED FINANCIAL STATEMENT FOR") === 2021);
+  check("filings: QUARTER 5 is the audited year", filed("ZENITH BANK PLC- QUARTER 5 - FINANCIAL STATEMENT FOR 2023", "2024-04-08") === 2023);
+  check("filings: half-years, quarters, unaudited accounts and notices are not", ["UNAUDITED ACCOUNTS 2021", "AUDITED HALF YEAR 2021", "QUARTER 4 FINANCIAL STATEMENT 2021", "NOTICE OF DELAY AUDITED 2021", "AUDITED JUNE 2022"].every((t) => filed(t) === null));
+  check("filings: only the Exchange's own PDFs are opened", isFilingUrl("https://doclib.ngxgroup.com/x/a.pdf") && !isFilingUrl("https://doclib.ngxgroup.com.evil.test/a.pdf") && !isFilingUrl("http://doclib.ngxgroup.com/a.pdf"));
+  const entry = parseFilings('<feed><entry><d:Id m:type="Edm.Int32">7</d:Id><d:Type_of_Submission>Financial Statements</d:Type_of_Submission><d:CompanySymbol>nem</d:CompanySymbol><d:CompanyName>A &amp; B PLC</d:CompanyName><d:Description>AUDITED 2020</d:Description><d:Url>https://doclib.ngxgroup.com/a b.pdf</d:Url><d:Created>2021-03-01T00:00:00Z</d:Created></entry></feed>');
+  check("filings: the index is read", entry.length === 1 && entry[0].id === 7 && entry[0].symbol === "NEM" && entry[0].company === "A & B PLC" && entry[0].url.endsWith("a%20b.pdf"), entry);
+  const yearsOf = (symbol: string, years: number[], from: number) => years.map((y, i) => ({ id: from + i, symbol, financialYear: y, filedAt: `${y + 1}-03-01` }));
+  const sample = planSample(
+    [{ name: "One", symbols: ["OLD", "NEW"] }, { name: "Two", symbols: ["TWO"] }, { name: "Thin", symbols: ["THIN"] }],
+    [...yearsOf("OLD", [2013, 2014, 2015], 1), ...yearsOf("NEW", [2016, 2017, 2018], 10), ...yearsOf("TWO", [2014, 2015, 2017, 2018], 20), ...yearsOf("THIN", [2018], 30)],
+    { start: 2014, end: 2018 },
+    { priorYear: true }
+  );
+  check("sample: a renamed company is one company, with the year before the period", sample.chosen[0].name === "One" && Object.keys(sample.chosen[0].filings).length === 6, sample);
+  check("sample: a missing year is covered by the next accounts; too few years leaves a company out", sample.chosen[1].covered === 5 && sample.left.map((c) => c.name).join() === "Thin", sample);
+
+  const page = "Statements of financial position As at 31 December 2021 Total assets 1,182,685 1,102,921 Total liabilities 1,063,127 Loss for the year (2,500)";
+  const read = checkFigures(
+    [
+      { item: "total_assets", year: 2021, printed: "1,182,685", page: 1, multiplier: 1000 },
+      { item: "total_assets", year: 2020, printed: "1,102,921", page: 1, multiplier: 1000 },
+      { item: "total_liabilities", year: 2021, printed: "1,063,128", page: 1, multiplier: 1000 },
+      { item: "profit_after_tax", year: 2021, printed: "(2,500)", page: 1, multiplier: 1000 },
+      { item: "revenue", year: 2015, printed: "1,182,685", page: 1, multiplier: 1000 },
+    ],
+    [page, "other page"],
+    [0, 1],
+    ["total_assets", "total_liabilities", "profit_after_tax", "revenue"],
+    2021
+  );
+  check("accounts: a figure is kept in full naira, with last year's", read.items[2021].total_assets.value === 1_182_685_000 && read.items[2020].total_assets.value === 1_102_921_000, read);
+  check("accounts: a bracketed figure is negative", read.items[2021].profit_after_tax.value === -2_500_000);
+  check("accounts: a figure that is not printed on the page, or is of another year, is thrown away", !read.items[2021].total_liabilities && !read.items[2015] && read.refused.length === 2, read.refused);
+  const footer = checkFigures([{ item: "total_assets", year: 2021, printed: "1,182,685", page: 1, multiplier: 1 }], ["nothing here", page], [0, 1], ["total_assets"], 2021);
+  check("accounts: a footer number is corrected to the page the figure is on", footer.items[2021]?.total_assets.page === 2, footer);
+  const swapped = checkFigures([{ item: "total_assets", year: 2021, printed: "1,182,685", page: 1, multiplier: 1 }, { item: "total_liabilities", year: 2021, printed: "1,182,685", page: 1, multiplier: 1 }], [page], [0], ["total_assets", "total_liabilities"], 2021);
+  check("accounts: equity and liabilities is never read as liabilities", !swapped.items[2021].total_liabilities);
+
+  check("formula: what it needs is read, derived measures unpacked", itemsNeeded([parseFormula("total_liabilities / total_assets")!, parseFormula("big4")!]).sort().join() === "auditor,total_assets,total_liabilities");
+  check("formula: anything not on the list is refused", ["share_price * 2", "ln(total_assets", "constructor", "total_assets; 1"].every((f) => parseFormula(f) === null));
+
+  check("annual reports: staff upload PDFs up to 50 MB, a client never does", canUpload("WORKER", "report") && canUpload("ADMIN", "report") && !canUpload("CLIENT", "report", { ownsProject: true, activeDataPause: true }) && contentTypeFor("report", "a.pdf") === "application/pdf" && contentTypeFor("report", "a.docx") === null && maxBytesFor("report") === 50 * 1024 * 1024);
+  const reportPath = buildPrivatePath({ projectDbId: "c".repeat(25), purpose: "report", targetId: REPORT_TARGET, random: "a".repeat(24), ext: "pdf" });
+  check("annual reports: their path is one an upload may use", parsePrivatePath(reportPath)?.targetId === REPORT_TARGET && parseStoredPath(reportPath)?.purpose === "report");
+
+  const inMoney = (f: string) => changesWithUnit(parseFormula(f)!);
+  check("formula: an amount of money is told from a ratio", inMoney("ln(total_assets)") && inMoney("profit_after_tax") && !inMoney("total_liabilities / total_assets") && !inMoney("delta(revenue) / lag(total_assets)") && !inMoney("big4"));
+  check("accounts: the rubbish behind a bad scan counts as a picture", isScanned(Array(10).fill("5sn5snn5555 ccccc nsnss 35e11e1".repeat(20))) && !isScanned(Array(10).fill("Total assets of the Group 1,234 ".repeat(20))));
+
+  const firmSpec = {
+    panel: { unit: "Company", listedCompanies: true, entities: [], population: "banks", sampleSize: null },
+    variables: [
+      { symbol: "ROA", name: "Return on assets", measure: "", role: "dependent", catalogueKey: null, formula: "profit_after_tax / total_assets" },
+      { symbol: "LEV", name: "Leverage", measure: "", role: "independent", catalogueKey: null, formula: "total_liabilities / total_assets" },
+      { symbol: "TQ", name: "Tobin's Q", measure: "", role: "independent", catalogueKey: null, formula: null },
+    ],
+    equation: "",
+    period: { start: 2014, end: 2018 },
+    frequency: "annual",
+    technique: "Panel least squares",
+    sourcesNamed: [],
+    notes: [],
+  } as unknown as ModelSpec;
+  const plans = ["A", "B", "C", "D"].map((name, c) => ({ name, symbols: [name], covered: 5, filings: Object.fromEntries([2014, 2015, 2016, 2017, 2018].map((y, t) => [y, c * 10 + t])) }));
+  const figure = (value: number) => ({ value, page: 1, printed: String(value) });
+  const readings = plans.flatMap((p, c) =>
+    [2014, 2015, 2016, 2017, 2018].map((y, t) => ({
+      filingId: c * 10 + t,
+      financialYear: y,
+      currency: "NGN",
+      items: { [y]: { total_assets: figure(c === 0 && y === 2016 ? 1_000_000 : 1000), total_liabilities: figure(400 + 37 * c + 11 * ((t * 3 + c) % 5)), profit_after_tax: figure(90 - 9 * ((t * 3 + c) % 5) + 5 * c + (t % 2)) }, ...(c === 0 && y === 2017 ? { 2016: { total_assets: figure(1000) } } : {}) },
+    }))
+  );
+  const firm = buildCompanyDataset(firmSpec, plans, readings);
+  check("company dataset: one row per company per year, worked out from the accounts", rowKeys(firm.dataset).length === 20 && firm.dataset.columns[1].values[panelKey(1, 2014)] === 0.448, firm.dataset.columns[1].values);
+  check("company dataset: a figure a thousand times off next year's comparative is not used, and is named", firm.dataset.columns[0].values[panelKey(0, 2016)] === undefined && firm.warnings.some((w) => /A 2016: Total assets/.test(w)), firm.warnings);
+  const derived = buildCompanyDataset(firmSpec, plans, readings.map((r) => ({ ...r, items: Object.fromEntries(Object.entries(r.items).map(([y, v]) => { const { total_liabilities: tl, ...rest } = v as Record<string, { value: number; page: number; printed: string }>; return [y, tl ? { ...rest, total_equity: { ...tl, value: Number(rest.total_assets.value) - tl.value } } : rest]; })) })));
+  check("company dataset: liabilities not printed are assets less equity", derived.dataset.columns[1].values[panelKey(1, 2014)] === 0.448 && derived.evidence.some((e) => /assets less total equity/.test(e.printed)));
+  const dollars = buildCompanyDataset({ ...firmSpec, variables: [...firmSpec.variables, { symbol: "SIZE", name: "Firm size", measure: "", role: "control", catalogueKey: null, formula: "ln(total_assets)" }] } as ModelSpec, plans, readings.map((r) => (r.filingId >= 30 ? { ...r, currency: "USD" } : r))).dataset.columns;
+  check("company dataset: a dollar reporter keeps its ratios and loses its money amounts", dollars[3].values[panelKey(3, 2015)] === undefined && dollars[3].values[panelKey(2, 2015)] !== undefined && dollars[1].values[panelKey(3, 2015)] !== undefined);
+  check("company dataset: a measure the accounts do not hold is the specialist's", firm.missing.some((m) => m.symbol === "TQ" && m.code === "NO_CATALOGUE_MATCH"));
+  const est = estimateDataset(firm.dataset, firmSpec);
+  check("estimation: pooled, fixed and random effects on the complete rows", est.results?.regressions.length === 3 && est.results.regressions[0].observations === 19 && est.results.selected !== null, est);
+  check("estimation: leverage has the sign the figures were built with", (est.results?.regressions[1].coefficients.find((c) => c.name === "LEV")?.coefficient ?? 1) < 0);
+  check("estimation: the missing variable is named in the notes", est.results!.notes.some((n) => /TQ has no data/.test(n)));
+  check("estimation: the chapter's tables carry the results", /Hausman/.test(estimationText(est.results!)) && /LEV \| -/.test(estimationText(est.results!)));
+  check("company csv: the company comes first, then the year", datasetCsv(firm.dataset).split("\n")[0] === "Company,Year,ROA,LEV,TQ");
+  const back = parseUploadedDataset(uploadTemplateCsv(firmSpec, firm.dataset).replace(/^(\w,20\d\d,[^,]*,[^,]*),$/gm, "$1,1.5").replace(/^(D,2018,[^,]*,[^,]*),1.5$/m, "$1,2.5"), firmSpec, { sourceDescription: "Annual reports", previous: firm.dataset });
+  check("company csv: the completed template comes back as the same table", back.dataset.panel?.entities.length === 4 && back.dataset.columns[2].values[panelKey(3, 2018)] === 2.5 && back.dataset.columns[1].source === firm.dataset.columns[1].source, back);
+
+  // ─── The World Bank's whole list ───────────────────────────────────────────
+  const wdi = [
+    { code: "NE.TRD.GNFS.ZS", name: "Trade (% of GDP)", note: "" },
+    { code: "SE.SEC.ENRR", name: "School enrollment, secondary (% gross)", note: "" },
+    { code: "SP.POP.TOTL", name: "Population, total", note: "" },
+  ];
+  check("World Bank search: British and Nigerian names find the series", wdiCandidates(wdi, { name: "Trade openness", measure: "exports plus imports, % of GDP" })[0]?.code === "NE.TRD.GNFS.ZS" && wdiCandidates(wdi, { name: "Secondary school enrolment", measure: "" })[0]?.code === "SE.SEC.ENRR");
+  check("World Bank search: nothing alike is no candidate", wdiCandidates(wdi, { name: "Tobin's Q", measure: "" }).length === 0);
+  check("World Bank search: only CC BY 4.0 series are used", isOpenLicence([{ id: "License_Type", value: "CC BY-4.0" }]) && !isOpenLicence([{ id: "License_Type", value: "Restricted" }]));
+  check("Chapter 3 is told what can be collected", /Audited annual reports|audited annual reports/.test(obtainableDataNote("Accounting")) && /Trade|GDP/.test(obtainableDataNote("Economics")) && !/market price of shares can/.test(obtainableDataNote("Accounting")));
 
   // ─── The private store ─────────────────────────────────────────────────────
   check("a dataset CSV may be stored under source", contentTypeFor("source", "a.csv") === "text/csv" && contentTypeFor("source", "a.pdf") === "application/pdf");

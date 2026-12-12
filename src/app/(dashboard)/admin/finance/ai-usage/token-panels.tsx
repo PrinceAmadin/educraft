@@ -26,6 +26,7 @@ const SUBSYSTEM_LABEL: Record<KnownSubsystem, string> = {
   quality_gate: "Quality gate (D8)",
   data_pause: "Data pauses (D3c)",
   secondary_data: "Secondary data fetcher (D5)",
+  company_data: "Company annual reports read (Mode 5)",
   preliminary_pages: "Preliminary pages (D10)",
   other: "Other",
 };

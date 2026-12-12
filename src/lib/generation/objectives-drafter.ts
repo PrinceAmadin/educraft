@@ -132,6 +132,10 @@ export function objectivesUserPrompt(ctx: ObjectivesContext): string {
     `RESEARCH MODE: ${MODE_NAME[ctx.modeNumber]}`,
     `DEPARTMENT: ${ctx.department}`,
     `DEGREE: ${ctx.degree}`,
+    // Mode 5 studies twice reached Chapter 3 with variables nobody publishes (EC-00002, EC-00063).
+    ...(ctx.modeNumber === 5
+      ? ["DATA: only published annual statistics on Nigeria, or figures printed in the audited annual reports of companies listed on the Nigerian Exchange, can be collected. Never write an objective that needs a questionnaire, interviews, share prices or unpublished records, unless the title itself names one."]
+      : []),
   ].join("\n");
 }
 

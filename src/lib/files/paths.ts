@@ -33,7 +33,7 @@ export function buildPrivatePath(input: {
 /** A path an UPLOAD may use (chapters, message attachments, data files, supervisor corrections). */
 export function parsePrivatePath(pathname: string): PrivatePath | null {
   const parsed = parseStoredPath(pathname);
-  if (!parsed || (parsed.purpose !== "deliverable" && parsed.purpose !== "message" && parsed.purpose !== "data" && parsed.purpose !== "correction")) return null;
+  if (!parsed || (parsed.purpose !== "deliverable" && parsed.purpose !== "message" && parsed.purpose !== "data" && parsed.purpose !== "correction" && parsed.purpose !== "report")) return null;
   return { ...parsed, purpose: parsed.purpose };
 }
 
@@ -59,6 +59,7 @@ export function parseStoredPath(pathname: string): StoredPath | null {
     purpose !== "message" &&
     purpose !== "data" &&
     purpose !== "correction" &&
+    purpose !== "report" &&
     purpose !== "source" &&
     purpose !== "receipt" &&
     purpose !== "research"
@@ -104,6 +105,9 @@ export function storedPathInfo(pathname: string): { purpose: StoredPurpose; name
   if (finance) return { purpose: finance.purpose, name: finance.name };
   return null;
 }
+
+/** The target of a company's annual report (Mode 5 company study): the project's own collection. */
+export const REPORT_TARGET = "company-reports";
 
 /** Message attachments are uploaded before the message exists, so their target is the thread. */
 export const MESSAGE_TARGET = "thread";

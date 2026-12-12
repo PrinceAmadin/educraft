@@ -601,6 +601,13 @@ async function main() {
   has("D5 Ch4: what is missing", eco4.text, "NSE (All-share index): Not available");
   has("D5 Ch4: datasets are cited by name, not listed as references", eco4.text, LOADER_TEXT.secondaryDataCitation);
   expect("D5 Ch4: recorded in blocksUsed", eco4.blocksUsed.includes("d5:dataset 2000-2023"), true);
+  const solved = { ...DATASET, results: "Table: fixed effects\nLEV | -0.0421 | 0.0102", resultsShape: "panel", regression: true } as NonNullable<ChapterPromptInput["secondaryData"]>;
+  const res4 = await loadChapterPrompt(input({ chapter: 4, department: "Economics", mode: 5, secondaryData: solved }));
+  has("company data Ch4: the computed results are in the prompt", res4.text, "LEV | -0.0421 | 0.0102");
+  lacks("company data Ch4: no placeholder once results exist", res4.text, LOADER_TEXT.secondaryDataPlaceholder);
+  const res5 = await loadChapterPrompt(input({ chapter: 5, department: "Economics", mode: 5, secondaryData: solved }));
+  lacks("company data Ch5: the results may be stated", res5.text, LOADER_TEXT.secondaryDataChapterFive);
+  has("Mode 5 Ch3: told what data can be obtained", (await loadChapterPrompt(input({ chapter: 3, department: "Accounting", mode: 5 }))).text, "every variable must be one that can be obtained");
   const eco5 = await loadChapterPrompt(input({ chapter: 5, department: "Economics", mode: 5, secondaryData: { ...DATASET, missing: [] } }));
   has("D5 Ch5: no estimation result may be stated", eco5.text, LOADER_TEXT.secondaryDataChapterFive);
   lacks("D5 Ch5: not the Chapter 4 table rule", eco5.text, LOADER_TEXT.secondaryDataPlaceholder);

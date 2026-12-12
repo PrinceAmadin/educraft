@@ -258,6 +258,7 @@ export default async function ProjectDetailPage({
                     initial={secondary}
                     endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/generation/fetch-secondary-data`}
                     uploadEndpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/generation/upload-secondary-data`}
+                    companyEndpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/generation/company-data`}
                     filesBase={`/api/admin/projects/${encodeURIComponent(project.projectId)}`}
                   />
                 ) : null}

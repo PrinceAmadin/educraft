@@ -72,6 +72,7 @@ export type { CitationPlacement, ReferencingStyleKey } from "./referencing";
 
 import type { DegreeLevel } from "@/lib/degree-level";
 import { QUESTIONNAIRE_CHAPTER_NOTE } from "@/lib/questionnaire/report-text";
+import { obtainableDataNote } from "@/lib/data-fetchers/obtainable";
 import { chapterShape, evidenceFor, evidenceNotes, isSocioLegal, questionnaireChapters, usesDataset, type SecondaryEvidence } from "./secondary-evidence";
 
 const PROMPTS_ROOT = path.join(process.cwd(), "prompts");
@@ -162,6 +163,12 @@ export interface PromptSecondaryData {
   /** The EViews-layout descriptive statistics and the Pearson correlation matrix, as text tables. */
   statsTable: string;
   correlationTable: string;
+  /** A company-by-year (or state-by-year) dataset. */
+  panel?: { unit: string; entities: string[] };
+  /** The estimation tables EduCraft computed from the dataset, when it could (estimation.ts). */
+  results?: string;
+  resultsShape?: "panel" | "series";
+  regression?: boolean;
   /** Variables or years the dataset lacks, each with its reason. */
   missing: string[];
 }
@@ -381,12 +388,26 @@ export const LOADER_TEXT = {
   /** D5: the fetched Mode 5 dataset (Chapters 4 and 5). */
   secondaryDataIntro: (start: number, end: number, fetchedOn: string) =>
     `This is the project's dataset: annual data for Nigeria, ${start}–${end}, fetched on ${fetchedOn} from the sources named in the notes, for the model and period Chapter Three specifies. The values are levels, in the units the notes give; any logarithms or differences the model uses are taken during estimation.`,
+  secondaryDataPanelIntro: (unit: string, entities: string[], start: number, end: number, fetchedOn: string) =>
+    `This is the project's dataset: annual panel data for ${entities.length} ${/^compan|^firm|^bank/i.test(unit) ? "companies" : "units"} (${entities.join("; ")}), ${start}–${end}, recorded on ${fetchedOn} from the source named in the notes, for the model Chapter Three specifies. One row is one ${unit.toLowerCase()} in one year. Every column is already measured as Chapter Three defines it: a variable the model uses as a logarithm is already a logarithm here. Where the chapter describes the sample, it is exactly these ${entities.length}. Do not print the whole dataset as a table.`,
   secondaryDataModel: (equation: string, technique: string) =>
     `The model (Chapter Three): ${equation || "as specified in Chapter Three"}. Estimation technique: ${technique || "as stated in Chapter Three"}.`,
   secondaryDataComputed:
     "EduCraft computed the descriptive statistics and the correlation matrix below from this dataset. Use them exactly, figure for figure, in the descriptive statistics and correlation tables (Sections 4.1 and 4.2), and interpret them; do not recompute them or round them differently.",
   secondaryDataPlaceholder:
     "The unit root, cointegration, lag selection, estimation (regression), diagnostic, stability and Granger causality results are produced by EduCraft's specialist in EViews or Stata from this dataset, and they are not available yet. Write each of those tables with its full title, rows and columns, and put [DATA NOT PROVIDED — COO TO REVIEW] in every cell that would hold a result. Write the text around each table in general terms, and write [DATA NOT PROVIDED — COO TO REVIEW] in place of any sentence that would state a result. Never invent a statistic, coefficient, p-value or test outcome.",
+  secondaryDataResults: (shape: "panel" | "series", regression: boolean) =>
+    `EduCraft estimated the model from this dataset; the results are below. Present each table the chapter's sections call for with these figures exactly, to four decimal places, and interpret them: the sign, size and significance of each coefficient, the decision on each hypothesis at the 5% level, and how each finding compares with the studies in Chapter Two.${
+      shape === "panel"
+        ? " Report the pooled, fixed effects and random effects results, use the tests to say which model is chosen, and draw the conclusions from the chosen model. Where the heteroskedasticity test is significant, judge significance on the clustered standard errors and say so."
+        : regression
+          ? ""
+          : " Only the unit root tests could be computed here."
+    } Never change a figure, and never state a result that contradicts these tables. Any other test or estimate Chapter Three names that is not below (for example ${
+      shape === "panel" ? "cross-sectional dependence or system GMM" : "cointegration, lag selection, error correction, stability or Granger causality"
+    }) is produced by the specialist and is not available yet: write its table with its title, rows and columns and [DATA NOT PROVIDED — COO TO REVIEW] in each result cell, and state no outcome for it.`,
+  secondaryDataResultsChapterFive:
+    "EduCraft's estimation results for this study are below. The summary, conclusion and recommendations rest on them: state each finding as these figures show it, significant or not, and never claim an effect they do not support. Where a finding depends on a test that is not below, write [DATA NOT PROVIDED — COO TO REVIEW] in its place.",
   secondaryDataChapterFive:
     "Chapter Four's estimation results are not available yet: their tables carry [DATA NOT PROVIDED — COO TO REVIEW]. Do not state any estimated relationship, coefficient, significance level or test outcome; wherever a finding, conclusion or recommendation depends on one, write [DATA NOT PROVIDED — COO TO REVIEW] in its place. What the dataset itself shows (its period, levels and trends, and the descriptive statistics) may be stated.",
   secondaryDataMissing: (lines: string[]) =>
@@ -440,14 +461,25 @@ Write the surrounding sentence so that the placeholder reads naturally where the
 function secondaryDataPart(data: PromptSecondaryData, chapter: ChapterNumber): string[] {
   const clean = (s: string) => neutralize(s.trim());
   return [
-    LOADER_TEXT.secondaryDataIntro(data.period.start, data.period.end, clean(data.fetchedOn)),
+    data.panel
+      ? LOADER_TEXT.secondaryDataPanelIntro(clean(data.panel.unit), data.panel.entities.map(clean), data.period.start, data.period.end, clean(data.fetchedOn))
+      : LOADER_TEXT.secondaryDataIntro(data.period.start, data.period.end, clean(data.fetchedOn)),
     LOADER_TEXT.secondaryDataModel(clean(data.equation), clean(data.technique)),
     `Notes on the data:\n${data.notes.map(clean).join("\n")}`,
     `The dataset (CSV):\n${clean(data.csv)}`,
     LOADER_TEXT.secondaryDataComputed,
     `Descriptive statistics:\n${clean(data.statsTable)}`,
     `Correlation matrix (Pearson):\n${clean(data.correlationTable)}`,
-    chapter === 4 ? LOADER_TEXT.secondaryDataPlaceholder : LOADER_TEXT.secondaryDataChapterFive,
+    ...(data.results
+      ? [
+          chapter === 4
+            ? LOADER_TEXT.secondaryDataResults(data.resultsShape ?? "series", data.regression ?? false)
+            : data.regression
+              ? LOADER_TEXT.secondaryDataResultsChapterFive
+              : LOADER_TEXT.secondaryDataChapterFive,
+          `Estimation results:\n${clean(data.results)}`,
+        ]
+      : [chapter === 4 ? LOADER_TEXT.secondaryDataPlaceholder : LOADER_TEXT.secondaryDataChapterFive]),
     ...(data.missing.length ? [LOADER_TEXT.secondaryDataMissing(data.missing.map(clean))] : []),
     LOADER_TEXT.secondaryDataCitation,
   ];
@@ -1082,6 +1114,8 @@ export async function loadChapterPrompt(input: ChapterPromptInput): Promise<Asse
     if (chapter === 2) notes.push(LOADER_TEXT.naltChapterTwo(NALT_CHAPTER_TITLES[2][section], lawSections[2]));
     if (chapter === 5) notes.push(LOADER_TEXT.naltChapterFive(lawSections[5]));
   }
+  // A study of published data: the variables are chosen here, so this chapter is told what can be obtained.
+  if (chapter === 3 && usesDataset(input.mode, input.secondaryEvidence)) notes.push(obtainableDataNote(input.department));
   // Mode 6 reads its host Mode 2's block, which is written for a questionnaire survey. These notes
   // replace the two chapters where a qualitative study is not one: Chapter Three's population,
   // sample-size formula, validity and reliability, and Chapter Four's demographic tables and

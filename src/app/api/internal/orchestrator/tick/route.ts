@@ -3,6 +3,7 @@ import { waitUntil } from "@/lib/background";
 import { noteSchedulerTick, tickCaller, tickOrchestrator } from "@/lib/generation/orchestrator";
 import { reconcileSubOrders } from "@/lib/services/presentation/slides-order";
 import { resumeQuietArmRuns } from "@/lib/arm-resume";
+import { advanceCompanyCollections } from "@/lib/services/company-collection";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -29,6 +30,8 @@ export async function POST(req: NextRequest) {
     // Defence slides added to a report: once paid, to the report's own specialist, whatever path the money took.
     waitUntil(reconcileSubOrders().catch((error) => console.error("[slides] reconcile failed", error)));
     // Papers, ENT reports and decks whose own hand-over was lost carry on without anyone opening their tab.
+    // Company figures being read out of audited accounts (Mode 5 studies of listed companies).
+    waitUntil(advanceCompanyCollections().catch((error) => console.error("[company-data] tick failed", error)));
     waitUntil(resumeQuietArmRuns().catch((error) => console.error("[resume] failed", error)));
   }
 

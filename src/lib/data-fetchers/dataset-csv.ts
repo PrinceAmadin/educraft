@@ -20,7 +20,10 @@ export interface DatasetColumn {
   code: string | null;
   /** How the series was measured or when the source last updated it. */
   sourceNote: string | null;
-  /** year -> value, already scaled to `unit` and rounded to `decimals`; missing years are absent. */
+  /**
+   * row key -> value, already scaled to `unit` and rounded to `decimals`; missing rows are absent.
+   * The key is the year; in a company-by-year dataset (Dataset.panel) it is panelKey(company, year).
+   */
   values: Record<number, number>;
 }
 
@@ -29,6 +32,23 @@ export interface Dataset {
   end: number;
   frequency: "annual";
   columns: DatasetColumn[];
+  /** Company-by-year (or state-by-year) data: one row per entity per year. Absent = one row per year for Nigeria. */
+  panel?: { unit: string; entities: string[] };
+}
+
+/** The row key of entity `index` (0-based, in `panel.entities`) in `year`: 32014 is the third company in 2014. */
+export function panelKey(index: number, year: number): number {
+  return (index + 1) * 10_000 + year;
+}
+
+export function splitKey(key: number): { index: number; year: number } {
+  return key < 10_000 ? { index: -1, year: key } : { index: Math.floor(key / 10_000) - 1, year: key % 10_000 };
+}
+
+/** Every row of the dataset, in the order the CSV prints them (company by company, then year). */
+export function rowKeys(d: Pick<Dataset, "start" | "end" | "panel">): number[] {
+  const ys = years(d);
+  return d.panel ? d.panel.entities.flatMap((_, i) => ys.map((y) => panelKey(i, y))) : ys;
 }
 
 /**
@@ -86,8 +106,8 @@ function csvCell(s: string): string {
 
 /** Year, then one column per variable in model order; a missing value is an empty cell. */
 export function datasetCsv(d: Dataset): string {
-  const header = ["Year", ...d.columns.map((c) => c.symbol)].map(csvCell).join(",");
-  const rows = years(d).map((y) => [String(y), ...d.columns.map((c) => (c.values[y] === undefined ? "" : c.values[y].toFixed(c.decimals)))].join(","));
+  const header = [...(d.panel ? [d.panel.unit] : []), "Year", ...d.columns.map((c) => c.symbol)].map(csvCell).join(",");
+  const rows = rowKeys(d).map((y) => [...(d.panel ? [csvCell(d.panel.entities[splitKey(y).index])] : []), String(splitKey(y).year), ...d.columns.map((c) => (c.values[y] === undefined ? "" : c.values[y].toFixed(c.decimals)))].join(","));
   return [header, ...rows].join("\n") + "\n";
 }
 
@@ -104,13 +124,30 @@ export function yearRanges(list: number[]): string {
   return parts.join(", ");
 }
 
+/** "2005–2007", or for a panel "Access Bank 2014–2015; UBA 2016" (the first few companies, then a count). */
+export function gapText(d: Pick<Dataset, "panel">, keys: number[]): string {
+  if (!d.panel) return yearRanges(keys);
+  const by = new Map<number, number[]>();
+  for (const k of keys) {
+    const { index, year } = splitKey(k);
+    by.set(index, [...(by.get(index) ?? []), year]);
+  }
+  const parts = [...by].map(([i, ys]) => `${d.panel!.entities[i]} ${yearRanges(ys)}`);
+  return parts.length > 8 ? `${parts.slice(0, 8).join("; ")}; and ${parts.length - 8} more` : parts.join("; ");
+}
+
+/** The rows (years, or panel keys) where the column has no value. */
 export function missingYears(d: Dataset, c: DatasetColumn): number[] {
-  return years(d).filter((y) => c.values[y] === undefined);
+  return rowKeys(d).filter((y) => c.values[y] === undefined);
 }
 
 /** One line per column: what it is, its unit and where it came from. */
 export function datasetNotes(d: Dataset): string[] {
-  const lines = [`Year: calendar year. Annual data, ${d.start}–${d.end}.`];
+  const lines = [
+    d.panel
+      ? `Panel data: ${d.panel.entities.length} ${d.panel.unit.toLowerCase()} units, ${d.start}–${d.end}, one row per ${d.panel.unit.toLowerCase()} per year (${rowKeys(d).length} rows): ${d.panel.entities.join("; ")}.`
+      : `Year: calendar year. Annual data, ${d.start}–${d.end}.`,
+  ];
   for (const c of d.columns) {
     if (!c.source) {
       lines.push(`${c.symbol}: ${c.name}. Not fetched: the column is empty.`);
@@ -119,7 +156,7 @@ export function datasetNotes(d: Dataset): string[] {
     const gaps = missingYears(d, c);
     lines.push(
       `${c.symbol}: ${c.name}${c.unit ? `, ${c.unit}` : ""}. Source: ${c.source}${c.code ? ` (${c.code})` : ""}${c.sourceNote ? `, ${c.sourceNote}` : ""}.` +
-        (gaps.length ? ` No value for ${yearRanges(gaps)}.` : "")
+        (gaps.length ? ` No value for ${gapText(d, gaps)}.` : "")
     );
   }
   return lines;
@@ -166,7 +203,7 @@ export function describeColumn(symbol: string, values: number[]): ColumnStats {
 }
 
 export function describeDataset(d: Dataset): ColumnStats[] {
-  return d.columns.filter((c) => c.source).map((c) => describeColumn(c.symbol, years(d).flatMap((y) => (c.values[y] === undefined ? [] : [c.values[y]]))));
+  return d.columns.filter((c) => c.source).map((c) => describeColumn(c.symbol, rowKeys(d).flatMap((y) => (c.values[y] === undefined ? [] : [c.values[y]]))));
 }
 
 // ─── Correlation (Pearson, over the years both variables have) ──────────────
@@ -196,7 +233,7 @@ export function pearson(a: number[], b: number[]): number | null {
 
 export function correlationMatrix(d: Dataset): CorrelationMatrix {
   const cols = d.columns.filter((c) => c.source);
-  const ys = years(d);
+  const ys = rowKeys(d);
   const matrix = cols.map((ci) =>
     cols.map((cj) => {
       const common = ys.filter((y) => ci.values[y] !== undefined && cj.values[y] !== undefined);

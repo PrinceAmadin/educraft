@@ -2,6 +2,8 @@
 
 import * as React from "react";
 import { LuChartLine, LuChevronDown, LuCircleCheck, LuDownload, LuFileSpreadsheet, LuLoaderCircle, LuRefreshCw, LuTriangleAlert, LuUpload } from "react-icons/lu";
+import { CompanyCollectionPanel } from "@/components/projects/mode/CompanyCollectionPanel";
+import { EstimationResultsPanel } from "@/components/projects/mode/EstimationResultsPanel";
 import { Field } from "@/components/forms/Field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,7 +20,20 @@ import { isPendingAnswer, PENDING_NOTICE, pollUntil } from "@/lib/pending-work";
  * fetched, from where, what is missing and why, the CSV, and Fetch again
  * (free until Chapter 4 starts; after that the data is frozen).
  */
-export function SecondaryDataCard({ initial, endpoint, uploadEndpoint, filesBase }: { initial: SecondaryDataStatus; endpoint: string; uploadEndpoint: string; filesBase: string }) {
+export function SecondaryDataCard({
+  initial,
+  endpoint,
+  uploadEndpoint,
+  companyEndpoint,
+  filesBase,
+}: {
+  initial: SecondaryDataStatus;
+  endpoint: string;
+  uploadEndpoint: string;
+  /** Use or stop a company collection, and its figures with their pages. */
+  companyEndpoint: string;
+  filesBase: string;
+}) {
   const [status, setStatus] = React.useState(initial);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -54,6 +69,11 @@ export function SecondaryDataCard({ initial, endpoint, uploadEndpoint, filesBase
         else await refreshStatus();
         return;
       }
+      if (body?.code === "COLLECTING") {
+        // Not a failure: the companies' accounts are being read, and the panel below follows it.
+        await refreshStatus();
+        return;
+      }
       if (!res.ok) {
         setError(body?.error ?? "That didn't work. Try again.");
         if (body?.missing || body?.requests) setFailed({ missing: body.missing, requests: body.requests });
@@ -68,6 +88,10 @@ export function SecondaryDataCard({ initial, endpoint, uploadEndpoint, filesBase
     }
   }
 
+  const collecting = status.collection?.status === "PLANNING" || status.collection?.status === "COLLECTING";
+  const companyFiles = Boolean(status.collection?.takesFiles);
+  /** Nothing to press while the reports are awaited, being read or ready: the panel above has the buttons. */
+  const nothingToFetch = companyFiles && ["WAITING_FILES", "COLLECTING", "READY"].includes(status.collection!.status);
   const blocked = status.chapterFourStarted
     ? "Chapter 4 has been started from this data, so it can no longer change."
     : !status.chapterThreeReady
@@ -82,16 +106,20 @@ export function SecondaryDataCard({ initial, endpoint, uploadEndpoint, filesBase
           Mode 5 · secondary data
         </p>
         <h2 id="secondary-data-heading" className="text-lg font-semibold tracking-tight text-foreground">
-          {data ? `Dataset ${data.period.start}–${data.period.end}, annual` : "Dataset not fetched yet"}
+          {data ? `Dataset ${data.period.start}–${data.period.end}, annual` : companyFiles ? "Company data not supplied yet" : "Dataset not fetched yet"}
         </h2>
         <p className="text-sm text-muted-foreground">
           {data
             ? data.origin === "upload"
               ? `Supplied by hand ${formatDateTime(data.fetchedAt)} for the model in Chapter 3 (each variable's source is below). Chapters 4 and 5 are written from it.`
-              : `Fetched ${formatDateTime(data.fetchedAt)} for the model in Chapter 3 (each variable's source is below). Chapters 4 and 5 are written from it.`
-            : "Once Chapter 3 is written, the data for its model is fetched from the sources for this department. Chapters 4 and 5 are written from it."}
+              : data.origin === "companies"
+                ? `Read from the companies' audited accounts and accepted ${formatDateTime(data.fetchedAt)}. Chapters 4 and 5 are written from it.`
+                : `Fetched ${formatDateTime(data.fetchedAt)} for the model in Chapter 3 (each variable's source is below). Chapters 4 and 5 are written from it.`
+            : companyFiles
+              ? "This study follows companies, so its data comes from their annual reports, uploaded below. Chapters 4 and 5 are written from it."
+              : "Once Chapter 3 is written, the data for its model is fetched from the sources for this department. Chapters 4 and 5 are written from it."}
         </p>
-        {status.routing ? (
+        {status.routing && !companyFiles ? (
           <p className="text-xs text-muted-foreground">
             {status.routing.basis}
             {status.routing.sources.length ? <span className="block">Sources: {status.routing.sources.join(" · ")}</span> : null}
@@ -100,6 +128,10 @@ export function SecondaryDataCard({ initial, endpoint, uploadEndpoint, filesBase
       </div>
 
       {data ? <DatasetDetails data={data} filesBase={filesBase} /> : null}
+
+      {status.collection && status.collection.status !== "USED" && !status.chapterFourStarted ? (
+        <CompanyCollectionPanel collection={status.collection} endpoint={companyEndpoint} uploadEndpoint={`${filesBase}/upload`} onStatus={setStatus} onRefresh={refreshStatus} />
+      ) : null}
 
       {error ? (
         <div className="space-y-2" role="alert">
@@ -112,20 +144,20 @@ export function SecondaryDataCard({ initial, endpoint, uploadEndpoint, filesBase
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <Button type="button" variant={data ? "outline" : "default"} onClick={() => void fetchData()} disabled={busy || Boolean(blocked)}>
+      {nothingToFetch && !blocked ? null : <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" variant={data ? "outline" : "default"} onClick={() => void fetchData()} disabled={busy || collecting || Boolean(blocked)}>
           {busy ? <LuLoaderCircle className="animate-spin" aria-hidden /> : <LuRefreshCw aria-hidden />}
-          {busy ? "Fetching…" : data ? "Fetch again" : "Fetch data"}
+          {busy ? "Fetching…" : collecting ? "Collecting…" : companyFiles ? "Read the reports again" : status.collection ? "Collect again" : data ? "Fetch again" : "Fetch data"}
         </Button>
         {busy ? <p className="text-xs text-muted-foreground">This takes a few seconds.</p> : blocked ? <p className="text-xs text-muted-foreground">{blocked}</p> : null}
-      </div>
+      </div>}
 
       {!blocked ? (
         <UploadPanel
           upload={status.upload}
           endpoint={uploadEndpoint}
           // Open by default when the sources could not supply everything.
-          startOpen={Boolean(failed?.missing?.some((m) => isPermanentMissing(m.code)) || data?.missing.some((m) => isPermanentMissing(m.code)) || status.routing?.domains.length === 0)}
+          startOpen={Boolean(failed?.missing?.some((m) => isPermanentMissing(m.code)) || data?.missing.some((m) => isPermanentMissing(m.code)) || status.routing?.domains.length === 0 || status.upload?.unit || status.collection?.status === "FAILED")}
           onUploaded={() => {
             setError(null);
             setFailed(null);
@@ -222,8 +254,9 @@ function UploadPanel({
       {open ? (
         <div id={`${id}-upload`} className="space-y-4">
           <p className="text-sm text-muted-foreground">
-            For variables no source publishes. Download the template, fill in the empty cells, save it as CSV (in Excel: Save As, CSV) and upload it with where the data comes from. It replaces the dataset above;
-            columns you leave unchanged keep their source.
+            {upload?.unit
+              ? `For this study the file has one row for each ${upload.unit.toLowerCase()} in each year. Download the template (figures already collected are filled in), complete it, save it as CSV (in Excel: Save As, CSV) and upload it with where the data comes from. Leave a cell empty when the figure does not exist.`
+              : "For variables no source publishes. Download the template, fill in the empty cells, save it as CSV (in Excel: Save As, CSV) and upload it with where the data comes from. It replaces the dataset above; columns you leave unchanged keep their source."}
           </p>
 
           {upload ? (
@@ -234,7 +267,8 @@ function UploadPanel({
                   Download template
                 </Button>
                 <p className="text-xs text-muted-foreground">
-                  Year, then {upload.variables.map((v) => v.symbol).join(", ")}, one row per year from {upload.period.start} to {upload.period.end}.
+                  {upload.unit ? `${upload.unit}, Year` : "Year"}, then {upload.variables.map((v) => v.symbol).join(", ")}, one row per {upload.unit ? `${upload.unit.toLowerCase()} per year` : "year"} from {upload.period.start} to{" "}
+                  {upload.period.end}.
                 </p>
               </div>
 
@@ -281,7 +315,7 @@ function UploadPanel({
               {done ? (
                 <p className="flex items-start gap-2 text-sm text-success" role="status">
                   <LuCircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
-                  Uploaded. If Report writing is waiting for the data, press Continue there.
+                  Uploaded. If the report was waiting for the data, it carries on by itself.
                 </p>
               ) : null}
 
@@ -327,12 +361,20 @@ function DatasetDetails({ data, filesBase }: { data: SecondaryDataResponse; file
                 </span>
               </span>
               <span className={`shrink-0 font-mono text-xs tabular-nums ${c.years < years ? "text-gold" : "text-muted-foreground"}`}>
-                {c.years} of {years} years
+                {c.years} of {years} {data.panel ? "cells" : "years"}
               </span>
             </li>
           ))}
         </ul>
       </div>
+
+      {data.panel ? (
+        <p className="text-sm text-muted-foreground">
+          <span className="font-medium text-foreground">{data.panel.entities.length} in the sample:</span> {data.panel.entities.join(", ")}
+        </p>
+      ) : null}
+
+      <EstimationResultsPanel estimation={data.estimation} note={data.estimationNote} />
 
       {data.missing.length ? (
         <div className="space-y-2">
@@ -360,7 +402,11 @@ function DatasetDetails({ data, filesBase }: { data: SecondaryDataResponse; file
           <LuDownload className="size-4" aria-hidden />
           Download CSV
         </a>
-        {data.origin === "upload" ? <span className="text-xs text-muted-foreground">Supplied by hand: no source was asked.</span> : <RequestSummary requests={data.requests} />}
+        {data.origin === "upload" ? (
+          <span className="text-xs text-muted-foreground">Supplied by hand: no source was asked.</span>
+        ) : data.origin === "companies" ? null : (
+          <RequestSummary requests={data.requests} />
+        )}
       </div>
     </div>
   );

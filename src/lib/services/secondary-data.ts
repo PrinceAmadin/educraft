@@ -28,6 +28,7 @@ import {
   datasetNotes,
   describeDataset,
   isPermanentMissing,
+  rowKeys,
   MISSING_CODE_LABELS,
   statsTableText,
   type ColumnStats,
@@ -40,6 +41,11 @@ import { catalogueKeysForDomains, sourceNamesForDomains } from "@/lib/data-fetch
 import { extractModelSpec, ModelSpecError, type ModelSpec } from "@/lib/data-fetchers/model-spec";
 import { fetchSecondaryData, type CachedSeries, type SeriesCache } from "@/lib/data-fetchers/secondary-data-fetcher";
 import { MAX_UPLOAD_CHARS, parseUploadedDataset, UPLOAD_TEXT, UploadedDatasetError, uploadTemplateCsv } from "@/lib/data-fetchers/uploaded-dataset";
+import { estimateDataset, estimationTables, estimationText } from "@/lib/data-fetchers/estimation";
+import type { EstimationResults } from "@/lib/data-fetchers/econometrics";
+import { panelNeeds } from "@/lib/data-fetchers/company-panel";
+import { findWdiSeries } from "@/lib/data-fetchers/wdi-search";
+import { collectedDataset, collectionView, startCompanyCollection, type CollectionView } from "@/lib/services/company-collection";
 import { SOURCE_REGISTRY } from "@/lib/data-fetchers/source-registry";
 import type { RequestLogEntry } from "@/lib/data-fetchers/timed-fetch";
 import { lockProjectRow } from "@/lib/generation/generation-state";
@@ -80,6 +86,9 @@ export class SecondaryDataError extends Error {
 /** Why nothing was fetched, in one sentence (for the card and the orchestrator's panel; for the founder to review). */
 export const NOTHING_FETCHED_TEXT = {
   permanent: "None of this model's variables can be fetched automatically for this department. The specialist supplies the data: upload it on the card.",
+  panel: (unit: string) =>
+    `This model follows several units (one row for each ${unit.toLowerCase()} in each year), and no source EduCraft reads publishes that. The specialist supplies the data with the template on the card.`,
+  collecting: "This model follows companies listed on the Nigerian Exchange, so its figures come from their audited annual reports. Follow the steps on the secondary data card.",
   retryable: "Nothing could be fetched for this model. See what is missing below: fetch again later, or the specialist supplies the data.",
 } as const;
 
@@ -137,9 +146,12 @@ export interface StoredSecondaryData {
   /** The department's sources when it was fetched (absent on datasets fetched before 29 Sept 2026). */
   routing?: StoredRouting;
   /** "upload" when the specialist supplied it (absent = fetched). */
-  origin?: "fetch" | "upload";
+  origin?: "fetch" | "upload" | "companies";
   /** For an upload: where the specialist says the data comes from. */
   uploadSource?: string;
+  /** The estimation results computed from the dataset (absent before 12 Dec 2026), or why there are none. */
+  results?: EstimationResults | null;
+  resultsNote?: string | null;
 }
 
 export const MAX_UPLOAD_SOURCE = 200;
@@ -219,6 +231,8 @@ export function promptSecondaryData(data: StoredSecondaryData): PromptSecondaryD
     statsTable: statsTableText(data.stats),
     correlationTable: correlationTableText(data.correlation),
     missing: data.missing.map((m) => `${m.symbol} (${m.name}): ${m.reason}`),
+    ...(data.dataset.panel ? { panel: { unit: data.dataset.panel.unit, entities: data.dataset.panel.entities } } : {}),
+    ...(data.results ? { results: estimationText(data.results), resultsShape: data.results.shape, regression: data.results.regressions.length > 0 } : {}),
   };
 }
 
@@ -252,7 +266,10 @@ export function secondaryDataResponse(projectCode: string, latest: LatestSeconda
     })),
     csvData: d.csv,
     notes: d.notes,
-    rowCount: d.dataset.end - d.dataset.start + 1,
+    rowCount: rowKeys(d.dataset).length,
+    panel: d.dataset.panel ?? null,
+    estimation: d.results ? { tables: estimationTables(d.results), notes: d.results.notes } : null,
+    estimationNote: d.resultsNote ?? null,
     missing: d.missing,
     stats: d.stats,
     correlation: d.correlation,
@@ -280,16 +297,19 @@ export interface SecondaryDataStatus {
    * last reading of Chapter 3) and a CSV with every value already fetched
    * filled in. Null until Chapter 3 has been read once (a Fetch does that).
    */
-  upload: { period: { start: number; end: number }; variables: { symbol: string; name: string }[]; templateCsv: string } | null;
+  upload: { period: { start: number; end: number }; variables: { symbol: string; name: string }[]; templateCsv: string; unit: string | null } | null;
+  /** A listed-company study: the collection from audited accounts (null when none was started). */
+  collection: CollectionView | null;
   latest: SecondaryDataResponse | null;
 }
 
 export async function secondaryDataStatus(projectDbId: string, projectCode: string): Promise<SecondaryDataStatus> {
-  const [mode, checkpoints, latest, reading] = await Promise.all([
+  const [mode, checkpoints, latest, reading, collection] = await Promise.all([
     db.researchMode.findUnique({ where: { projectId: projectDbId }, select: { modeNumber: true, isLocked: true, department: true, secondaryEvidence: true } }),
     db.generationCheckpoint.findMany({ where: { projectId: projectDbId, chapterNumber: { in: [3, 4] } }, select: { chapterNumber: true, status: true } }),
     latestSecondaryData(projectDbId),
     savedModelReading(projectDbId),
+    collectionView(projectDbId),
   ]);
   const spec = reading?.spec ?? latest?.data.spec ?? null;
   const sameModel = latest && (!reading || reading.chapterThreeHash === latest.data.chapterThreeHash);
@@ -298,9 +318,12 @@ export async function secondaryDataStatus(projectDbId: string, projectCode: stri
       ? {
           period: spec.period,
           variables: spec.variables.map((v) => ({ symbol: v.symbol, name: v.name })),
-          templateCsv: uploadTemplateCsv(spec, sameModel ? latest.data.dataset : null),
+          unit: spec.panel?.unit ?? null,
+          // What was collected from the accounts is the starting point until a dataset is stored.
+          templateCsv: !sameModel && collection?.csv ? collection.csv : uploadTemplateCsv(spec, sameModel ? latest.data.dataset : null),
         }
       : null,
+    collection,
     routing: mode?.isLocked ? routingView(mode.department) : null,
     eligible: Boolean(mode?.isLocked && usesDataset(mode.modeNumber, mode.secondaryEvidence)),
     mode: mode?.isLocked ? mode.modeNumber : null,
@@ -336,8 +359,11 @@ interface SavedModelReading {
 
 const modelReadingKey = (projectDbId: string) => `secondary_data_model:${projectDbId}`;
 
+/** Raised when what is read from Chapter 3 changes, so older readings are made again (2: company panels, logs, World Bank search). */
+const READING_VERSION = 2;
+
 function offeredKeysHash(routing: DomainRouting): string {
-  return crypto.createHash("sha256").update(`${routingKey(routing.domains)}|${catalogueKeysForDomains(routing.domains).join(",")}`).digest("hex");
+  return crypto.createHash("sha256").update(`v${READING_VERSION}|${routingKey(routing.domains)}|${catalogueKeysForDomains(routing.domains).join(",")}`).digest("hex");
 }
 
 async function savedModelReading(projectDbId: string): Promise<SavedModelReading | null> {
@@ -409,6 +435,11 @@ async function prepareModel(projectDbId: string): Promise<{
       department: routing.matched ?? routing.department,
       usage: { projectId: project.id, subsystem: SECONDARY_DATA_SUBSYSTEM, step: "read_model_spec", chapterNumber: 3 },
     });
+    // National variables the hand-checked catalogue does not have: the World Bank's whole list is searched.
+    if (!spec.panel && routing.domains.length) {
+      const found = await findWdiSeries(spec.variables, spec.period, { usage: { projectId: project.id, subsystem: SECONDARY_DATA_SUBSYSTEM, step: "search_world_bank", chapterNumber: 3 } });
+      if (found.size) spec = { ...spec, variables: spec.variables.map((v) => (found.has(v.symbol) ? { ...v, wdi: found.get(v.symbol)! } : v)) };
+    }
   } catch (error) {
     if (error instanceof ModelSpecError) throw new SecondaryDataError(`${error.message} The COO checks Chapter 3.`, 409, "NO_MODEL");
     if (error instanceof AnthropicError) throw new SecondaryDataError("Chapter 3 could not be read just now. Try again in a minute.", 503);
@@ -427,6 +458,18 @@ async function prepareModel(projectDbId: string): Promise<{
 
 export async function runSecondaryDataFetch(projectDbId: string, actor: { userId: string; role: "WORKER" | "ADMIN" }): Promise<LatestSecondaryData & { projectCode: string }> {
   const { project, routing, chapterThreeHash, spec, specReused, specCostNaira } = await prepareModel(projectDbId);
+
+  if (spec.panel) {
+    if (panelNeeds(spec)) {
+      const c = await startCompanyCollection(project.id, spec, chapterThreeHash, actor);
+      throw new SecondaryDataError(c.status === "READY" ? "The company figures are collected. Check them on the card, then press Use this data." : NOTHING_FETCHED_TEXT.collecting, 409, "COLLECTING");
+    }
+    const unit = spec.panel.unit;
+    throw new SecondaryDataError(NOTHING_FETCHED_TEXT.panel(unit), 409, "PANEL_BY_HAND", {
+      missing: spec.variables.map((v) => ({ symbol: v.symbol, name: v.name, code: "NO_CATALOGUE_MATCH" as const, reason: `Needed for each ${unit.toLowerCase()} in each year. The specialist supplies it.` })),
+      requests: [],
+    });
+  }
 
   const result = await fetchSecondaryData(spec, { cache: settingSeriesCache, routing });
   if (!result.dataset.columns.some((c) => c.source)) {
@@ -457,6 +500,41 @@ export async function runSecondaryDataFetch(projectDbId: string, actor: { userId
   };
 
   return storeDataset(project, stored, actor, `${project.projectId} secondary data ${result.dataset.start}-${result.dataset.end}.csv`);
+}
+
+/**
+ * Company figures a person has checked become the project's dataset. What the
+ * accounts did not give stays an empty cell, named in the notes.
+ */
+export async function acceptCollectedData(projectDbId: string, actor: { userId: string; role: "WORKER" | "ADMIN" }): Promise<LatestSecondaryData & { projectCode: string }> {
+  const { project, routing, chapterThreeHash, spec, specReused, specCostNaira } = await prepareModel(projectDbId);
+  const row = await db.companyDataCollection.findUnique({ where: { projectId: project.id } });
+  if (!row || !["READY", "STOPPED", "USED"].includes(row.status)) throw new SecondaryDataError("The company figures are still being collected.", 409, "COLLECTING");
+  if (row.chapterThreeHash !== chapterThreeHash) throw new SecondaryDataError("Chapter 3 has changed since these figures were collected. Collect them again.", 409, "STALE_COLLECTION");
+  const built = await collectedDataset(row);
+  if (!built || !built.dataset.columns.some((c) => c.source)) throw new SecondaryDataError("Nothing could be read from the accounts. Supply the data with the template.", 409, "NOTHING_FETCHED");
+  const { dataset, missing, warnings } = built;
+  const stored: StoredSecondaryData = {
+    version: 1,
+    fetchedAt: new Date().toISOString(),
+    fetchedBy: actor,
+    chapterThreeHash,
+    spec,
+    specReused,
+    specCostNaira,
+    dataset,
+    csv: datasetCsv(dataset),
+    notes: [...datasetNotes(dataset), ...warnings, ...spec.notes],
+    missing,
+    stats: describeDataset(dataset),
+    correlation: correlationMatrix(dataset),
+    requests: [],
+    routing,
+    origin: "companies",
+  };
+  const done = await storeDataset(project, stored, actor, `${project.projectId} company data ${dataset.start}-${dataset.end}.csv`);
+  await db.companyDataCollection.update({ where: { id: row.id }, data: { status: "USED", note: null } });
+  return done;
 }
 
 /**
@@ -515,6 +593,9 @@ async function storeDataset(
   actor: { userId: string; role: "WORKER" | "ADMIN" },
   fileName: string
 ): Promise<LatestSecondaryData & { projectCode: string }> {
+  // Estimated here, once, for every way a dataset arrives.
+  const estimated = estimateDataset(stored.dataset, stored.spec);
+  stored = { ...stored, results: estimated.results, resultsNote: estimated.why };
   const bytes = new Uint8Array(Buffer.from(stored.csv, "utf8"));
   const pathname = buildPrivatePath({ projectDbId: project.id, purpose: "source", targetId: PATH_TARGET, random: crypto.randomBytes(12).toString("hex"), ext: "csv" });
   const { url } = await putPrivateFile(pathname, bytes, "text/csv");

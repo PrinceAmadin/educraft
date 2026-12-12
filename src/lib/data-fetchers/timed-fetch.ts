@@ -1,12 +1,13 @@
 /**
- * One outbound GET for the secondary data fetcher (Phase D5): at most 8 seconds
+ * One outbound GET for the secondary data fetcher (Phase D5): at most 20 seconds
  * from the request to the last byte, an honest User-Agent, and a line in the
  * run's request log. The browser never sees these calls (the server makes
  * them), so the log is what shows which sources were asked and how fast they
  * answered.
  */
 
-export const FETCH_TIMEOUT_MS = 8_000;
+/** 8 s until 12 Dec 2026: the World Bank sometimes leaves a connection hanging and answers the next one in under a second. */
+export const FETCH_TIMEOUT_MS = 20_000;
 export const USER_AGENT = "EduCraftHQ/1.0 (academic research data; educraft611@gmail.com)";
 
 export type DataSourceName = "World Bank" | "CBN" | "FX" | "IMF" | "DHS" | "OWID" | "NASA POWER";
@@ -74,7 +75,7 @@ async function timedGet<T>(source: DataSourceName, url: string, log: RequestLogE
   try {
     const res = await fetchImpl(url, { signal, headers: { Accept: accept, "User-Agent": USER_AGENT } });
     entry.status = res.status;
-    // The body read counts against the same 8 seconds (the signal aborts it too).
+    // The body read counts against the same window (the signal aborts it too).
     const text = await res.text();
     entry.bytes = text.length;
     if (!res.ok) {

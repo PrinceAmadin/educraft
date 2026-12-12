@@ -121,7 +121,7 @@ export default async function WorkerAssignmentPage({
     <QuestionnaireCard initial={questionnaire} endpoint={`${routeBase}/questionnaire`} filesBase={routeBase} />
   ) : null;
   const secondaryCard = secondary.eligible ? (
-    <SecondaryDataCard initial={secondary} endpoint={`${routeBase}/generation/fetch-secondary-data`} uploadEndpoint={`${routeBase}/generation/upload-secondary-data`} filesBase={routeBase} />
+    <SecondaryDataCard initial={secondary} endpoint={`${routeBase}/generation/fetch-secondary-data`} uploadEndpoint={`${routeBase}/generation/upload-secondary-data`} companyEndpoint={`${routeBase}/generation/company-data`} filesBase={routeBase} />
   ) : null;
 
   // Chapter review: a finished chapter with no AI draft gets one now (normally made when it was written).
