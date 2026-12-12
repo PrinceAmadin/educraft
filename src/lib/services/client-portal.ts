@@ -15,6 +15,7 @@ import {
   type DataPauseState,
   type DeliveryCountdown,
 } from "@/lib/client-progress";
+import { formattingWorkLabel } from "@/lib/formatting/tier-copy";
 import { balancePayable, downpaymentDue } from "@/lib/payment-rules";
 import { resyncPaystackReference } from "@/lib/services/paystack-payments";
 import { ensureDeliverables } from "@/lib/services/deliverables";
@@ -187,6 +188,7 @@ function toView(raw: ViewRow, heldFrom: ProjectStatus | null, unreadMessages: nu
     balanceStatus: row.balanceStatus,
     research: researchState(row.researchJob),
     heldFrom,
+    workLabel: formattingWorkLabel(row.service.serviceCode),
     chapters: {
       ready: row.deliverables.filter((d) => d.versions.length > 0).length,
       total: row.deliverables.length,

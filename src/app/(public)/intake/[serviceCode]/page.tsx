@@ -10,6 +10,7 @@ import { IntakeForm } from "@/components/intake/IntakeForm";
 import { formatNaira } from "@/lib/utils";
 import { isChapterService, normalizeChapters } from "@/lib/chapter-pricing";
 import { isPublicationService, normalizePaperCount } from "@/lib/publication-pricing";
+import { isPerPageService } from "@/lib/formatting/rules";
 import { getHqContact } from "@/lib/services/hq-contact";
 import { listTopicUpgradeOptions } from "@/lib/services/topic-view";
 import { resolvePlanOffer } from "@/lib/services/finance/payment-plans";
@@ -94,6 +95,8 @@ export default async function IntakeServicePage({
               ? "Priced by the chapters you pick"
               : isPublicationService(service.serviceCode)
                 ? "Priced by the number of papers"
+                : isPerPageService(service.serviceCode)
+                ? `${formatNaira(service.basePrice)} / page`
                 : `${service.variants.length > 0 ? "from " : ""}${formatNaira(service.basePrice)}`}
           {" · "}~{service.estimatedDays} days
         </p>

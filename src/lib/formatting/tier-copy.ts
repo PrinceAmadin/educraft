@@ -9,7 +9,7 @@
  * text for words that must not appear.
  */
 
-import type { FormatTier } from "./rules";
+import { formatTierFor, type FormatTier } from "./rules";
 
 export interface TierCopy {
   name: string;
@@ -69,3 +69,12 @@ export const TIER_COPY: Record<FormatTier, TierCopy> = {
 
 /** The heading over the two-tier comparison. */
 export const TIER_COMPARE_HEADING = "Formatting or Editing & Formatting?";
+
+/** The "Writing" step of the client's progress, in this service's own words. Null for every other service. */
+export function formattingWorkLabel(serviceCode: string): { step: string; headline: string } | null {
+  const tier = formatTierFor(serviceCode);
+  if (!tier) return null;
+  return tier === "FORMAT_ONLY"
+    ? { step: "Formatting", headline: "Your document is being formatted." }
+    : { step: "Editing and formatting", headline: "Your document is being edited and formatted." };
+}

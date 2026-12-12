@@ -76,6 +76,8 @@ export interface ProgressInput {
   chapters?: { ready: number; total: number } | null;
   /** D4: the report waits for the client's data files. */
   dataPause?: DataPauseState;
+  /** A formatting order works on the client's own document, so nothing here may say it is being written. */
+  workLabel?: { step: string; headline: string } | null;
 }
 
 const LABELS: Record<ClientStepKey, string> = {
@@ -158,7 +160,7 @@ function headlineFor(input: ProgressInput): { headline: string; tone: ProgressTo
     case "IN_PROGRESS":
       return {
         headline:
-          input.research === "running" ? "We're gathering sources for your topic." : "Your project is being written.",
+          input.research === "running" ? "We're gathering sources for your topic." : input.workLabel?.headline ?? "Your project is being written.",
         tone: "normal",
       };
     case "AWAITING_CLIENT_INPUT":
@@ -227,7 +229,8 @@ export function clientProgress(input: ProgressInput): ClientProgress {
         detail = `${input.chapters.ready} of ${input.chapters.total} chapters ready`;
       }
     }
-    return { key, label: state === "current" ? CURRENT_LABELS[key] : LABELS[key], state, detail };
+    const label = key === "writing" && input.workLabel ? input.workLabel.step : state === "current" ? CURRENT_LABELS[key] : LABELS[key];
+    return { key, label, state, detail };
   });
 
   const doneCount = steps.filter((s) => s.state === "done").length;

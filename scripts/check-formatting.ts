@@ -11,6 +11,8 @@
  * services page labels, and the client copy free of words it must not use.
  */
 import JSZip from "jszip";
+import { clientProgress } from "../src/lib/client-progress";
+import { formattingWorkLabel } from "../src/lib/formatting/tier-copy";
 import {
   FORMATTING_SERVICE_CODES,
   MAX_DOCUMENT_WORDS,
@@ -176,6 +178,15 @@ async function main() {
   check("Formatting promises the words are untouched", TIER_COPY.FORMAT_ONLY.summary.some((p) => /do not change your words/i.test(p)));
   check("Formatting offers the free list of writing problems", TIER_COPY.FORMAT_ONLY.summary.some((p) => /free/i.test(p)));
   check("Editing & Formatting promises the full check", TIER_COPY.EDIT_AND_FORMAT.promise.some((p) => /full quality check/i.test(p)));
+
+  // ─── The client's progress steps (12 Dec 2026) ─────────────────────────────
+  const progressOf = (code: string) =>
+    clientProgress({ status: "IN_PROGRESS", isProBono: false, downpaymentStatus: "Verified", balanceStatus: "Pending", research: "none", workLabel: formattingWorkLabel(code) });
+  for (const code of FORMATTING_SERVICE_CODES) {
+    check(`${code}: the progress never says the document is being written`, !/writ/i.test([progressOf(code).headline, ...progressOf(code).steps.map((x) => `${x.label} ${x.detail ?? ""}`)].join(" ")), progressOf(code).headline);
+  }
+  check("a Formatting order is being formatted", progressOf("FMT-UG").steps.some((s) => s.label === "Formatting" && s.state === "current"));
+  check("other services keep the Writing step", progressOf("FYP-FULL").steps.some((s) => s.label === "Writing"));
 
   if (failures.length) {
     console.error(`check:formatting — ${failures.length} failed, ${passed} passed`);
