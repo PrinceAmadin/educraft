@@ -9,6 +9,7 @@ import JSZip from "jszip";
 import { packReport } from "../src/lib/assembly/assemble";
 import { chapterRangeFileName } from "../src/lib/assembly/assemble";
 import { checkRange, mergeChoices, mergeRuns, parseRange, MERGE_TEXT, type MergeChapter } from "../src/lib/chapter-merge";
+import { reviewedRuns, type ReviewedChapterItem } from "../src/lib/chapter-merge-staff";
 import { assemblyInput } from "./fixtures/assembly-fixture";
 
 let failed = 0;
@@ -49,6 +50,17 @@ const pdf = [ch(1), ch(2, true, false), ch(3)];
 eq("non-Word chapter: no run", mergeRuns(pdf), []);
 const r = checkRange(pdf, 1, 3);
 check("non-Word chapter: 409 NOT_READY", !r.ok && r.status === 409 && r.code === "NOT_READY");
+
+// Staff and the specialist: only chapters that are written can be picked (12 Dec 2026).
+type V = ReviewedChapterItem["versions"][number];
+const ver = (version: number, over: Partial<V> = {}): V => ({ version, status: "SUBMITTED", submittedByRole: "SYSTEM", releaseNo: null, fileName: "c.docx", readback: null, ...over });
+const it = (chapter: number, versions: V[], over: Partial<ReviewedChapterItem> = {}): ReviewedChapterItem => ({ kind: "CHAPTER", chapter, review: {}, versions, ...over });
+eq("EC-00063: drafts of 1-3, 4 and 5 not written", reviewedRuns([it(1, [ver(1)]), it(2, [ver(1)]), it(3, [ver(1)]), it(4, []), it(5, [])]), { latest: [[1, 2, 3]], approved: [] });
+eq("a replaced draft only (being rewritten) is not offered", reviewedRuns([it(1, [ver(1)]), it(2, [ver(1)]), it(3, [ver(1, { status: "SUPERSEDED" })])]).latest, [[1, 2]]);
+eq("approved and waiting chapters join in the newest list", reviewedRuns([it(1, [ver(1, { status: "RELEASED", releaseNo: 1 })]), it(2, [ver(1, { status: "RELEASED", releaseNo: 1 })]), it(3, [ver(2, { submittedByRole: "WORKER" }), ver(1, { status: "SUPERSEDED" })])]), { latest: [[1, 2, 3]], approved: [[1, 2]] });
+eq("an upload that could not be read is left out, its approved version stays", reviewedRuns([it(1, [ver(1, { status: "RELEASED", releaseNo: 1 })]), it(2, [ver(2, { submittedByRole: "WORKER", readback: { blocking: ["x"] } }), ver(1, { status: "RELEASED", releaseNo: 1 })])]), { latest: [], approved: [[1, 2]] });
+eq("archived, complete document and unreviewed items never join", reviewedRuns([it(1, [ver(1)]), it(2, [ver(1)], { archived: true }), it(3, [ver(1)], { review: null }), it(4, [ver(1)], { kind: "FINAL" })]).latest, []);
+check("unwritten wording", MERGE_TEXT.refusal.notWritten([4, 5]) === "Chapters 4 and 5 are not written yet.");
 
 // Bad ranges.
 check("too few", (() => { const x = checkRange(downpaid, 2, 2); return !x.ok && x.code === "TOO_FEW"; })());

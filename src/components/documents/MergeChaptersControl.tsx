@@ -35,27 +35,31 @@ export function MergeChaptersControl({
   }, [runs]);
   const firstRun = runs[0] ?? [];
   const [fromPick, setFrom] = useState<number>(firstRun[0] ?? 1);
-  const [toPick, setTo] = useState<number>(firstRun[firstRun.length - 1] ?? 2);
+  const [toPick, setTo] = useState<number | null>(null); // null = the last chapter on offer
 
-  if (allRuns.length === 0) return null;
+  if (allRuns.length === 0 && !approvedRuns?.length) return null;
 
   // The choices change with the Approved only / Working copy switch: keep a pick only while it is offered.
   const from = runOf.has(fromPick) && (runOf.get(fromPick) ?? []).some((n) => n > fromPick) ? fromPick : (firstRun[0] ?? 1);
   const to = toPick;
   const fromChoices = runs.flatMap((r) => r.slice(0, -1));
   const toChoices = (runOf.get(from) ?? []).filter((n) => n > from);
-  const validTo = toChoices.includes(to) ? to : toChoices[toChoices.length - 1];
+  const validTo = to != null && toChoices.includes(to) ? to : toChoices[toChoices.length - 1];
   const query = new URLSearchParams({ from: String(from), to: String(validTo) });
-  if (variant === "admin" && workingCopy) query.set("source", "canonical");
+  if (variant === "admin" && workingCopy) query.set("source", "latest");
 
   return (
     <div className="space-y-3 rounded-2xl bg-zone p-4">
       <div>
         <p className="text-sm font-semibold text-foreground">{MERGE_TEXT.heading}</p>
-        <p className="mt-0.5 text-[13px] text-muted-foreground">{variant === "client" ? MERGE_TEXT.intro : MERGE_TEXT.adminIntro}</p>
+        <p className="mt-0.5 text-[13px] text-muted-foreground">{variant === "client" ? MERGE_TEXT.intro : variant === "specialist" ? MERGE_TEXT.specialistIntro : MERGE_TEXT.adminIntro}</p>
       </div>
       {runs.length === 0 ? (
-        <p className="text-[13px] text-muted-foreground">No two approved chapters in a row yet. Switch to Working copy to include the chapters not approved yet.</p>
+        <p className="text-[13px] text-muted-foreground">
+          {workingCopy
+            ? "No two chapters in a row can be joined yet. Switch to Approved chapters only."
+            : "No two approved chapters in a row yet. Switch to Working copy to include the chapters not approved yet."}
+        </p>
       ) : (
       <div className="flex flex-wrap items-end gap-3">
         <label className="min-w-[8.5rem] flex-1 space-y-1 sm:flex-none">
@@ -66,7 +70,7 @@ export function MergeChaptersControl({
               const f = Number(e.target.value);
               setFrom(f);
               const run = runOf.get(f) ?? [];
-              if (!(run.includes(to) && to > f)) setTo(run[run.length - 1]);
+              if (!(to != null && run.includes(to) && to > f)) setTo(run[run.length - 1]);
             }}
           >
             {fromChoices.map((n) => (
@@ -95,6 +99,7 @@ export function MergeChaptersControl({
         </DownloadLink>
       </div>
       )}
+      {variant === "specialist" ? <p className="text-xs text-muted-foreground">{MERGE_TEXT.specialistHint}</p> : null}
       {variant === "admin" ? (
         <div className="space-y-1">
           <div className="inline-flex rounded-lg bg-card p-1 shadow-soft" role="group">
