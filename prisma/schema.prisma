@@ -408,6 +408,14 @@ model Service {
   /// each copy is its own project. PUB ignores this (its papers live in one project).
   allowsQuantity           Boolean         @default(false)
   maxQuantity              Int             @default(1)
+  /// The price-list tabs it sits under (12 Dec 2026): ["undergraduate","postgraduate","chapters"].
+  /// Null = placed automatically by its code; [] = only under "All". Rules: src/lib/service-groups.ts
+  catalogueTabs            Json?
+  /// The section heading it sits under (a SERVICE_GROUPS key). Null = automatic.
+  catalogueGroup           String?
+  /// Deleted on Settings > Services but kept because past projects were priced against it.
+  /// Always switched off too; never listed anywhere but "Deleted services".
+  deletedAt                DateTime?
   createdAt                DateTime        @default(now())
   updatedAt                DateTime        @updatedAt
 

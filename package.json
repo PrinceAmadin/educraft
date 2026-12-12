@@ -64,6 +64,7 @@
     "chapters:check-backfill": "dotenv -e .env.local -- tsx scripts/chapter-check-backfill.ts",
     "check:token-usage": "tsx scripts/check-token-usage.ts",
     "check:registration": "tsx scripts/check-registration.ts",
+    "check:service-placement": "tsx scripts/check-service-placement.ts",
     "check:topics": "tsx scripts/check-topics.ts",
     "check:topic-change": "tsx scripts/check-topic-change.ts",
     "check:trust-start": "tsx scripts/check-trust-start.ts",

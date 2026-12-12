@@ -4,14 +4,14 @@ import { LuReplace, LuZap } from "react-icons/lu";
 import { auth } from "@/lib/auth";
 import { SettingsTabs } from "@/components/settings/SettingsTabs";
 import { ServiceCatalogManager } from "@/components/settings/ServiceCatalogManager";
-import { listServices } from "@/lib/services/service-catalog";
+import { listDeletedServices, listServices } from "@/lib/services/service-catalog";
 import { loadPricingSettings } from "@/lib/services/pricing-engine";
 
 export const metadata: Metadata = { title: "Services" };
 export const dynamic = "force-dynamic";
 
 export default async function ServiceSettingsPage() {
-  const [session, services, pricing] = await Promise.all([auth(), listServices(), loadPricingSettings()]);
+  const [session, services, pricing, deleted] = await Promise.all([auth(), listServices(), loadPricingSettings(), listDeletedServices()]);
   const canManage = session?.user?.role === "SUPER_ADMIN";
 
   return (
@@ -31,8 +31,8 @@ export default async function ServiceSettingsPage() {
             <h2 className="text-lg font-semibold text-foreground">Services</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               What clients can order at <span className="font-mono">/services</span> and{" "}
-              <span className="font-mono">/intake</span>. Deactivate instead of deleting — projects keep
-              referencing the service they were priced against.
+              <span className="font-mono">/intake</span>. Switch a service off to pause it, or delete one you no
+              longer need. Past projects always keep their record.
             </p>
           </div>
           {canManage ? (
@@ -56,11 +56,11 @@ export default async function ServiceSettingsPage() {
         </div>
         {!canManage ? (
           <p className="mt-3 text-xs text-muted-foreground">
-            Only the founder (Super Admin) can add, edit, or deactivate services.
+            Only the founder (Super Admin) can add, edit or delete services.
           </p>
         ) : null}
         <div className="mt-4">
-          <ServiceCatalogManager services={services} pricing={pricing} canManage={canManage} />
+          <ServiceCatalogManager services={services} pricing={pricing} deleted={deleted} canManage={canManage} />
         </div>
       </div>
     </div>

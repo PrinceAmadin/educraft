@@ -56,6 +56,9 @@ export interface PublicService {
   /** The cart: copies allowed (each its own project). */
   allowsQuantity: boolean;
   maxQuantity: number;
+  /** Where it sits on the price list; null = automatic (service-groups.ts). */
+  catalogueTabs: Prisma.JsonValue;
+  catalogueGroup: string | null;
   variants: { id: string; name: string; priceAddon: number }[];
 }
 
@@ -79,6 +82,8 @@ export async function getActiveServices(): Promise<PublicService[]> {
       sortOrder: true,
       allowsQuantity: true,
       maxQuantity: true,
+      catalogueTabs: true,
+      catalogueGroup: true,
       variants: {
         where: { isActive: true },
         orderBy: { sortOrder: "asc" },
@@ -108,6 +113,8 @@ export async function getServiceByCode(serviceCode: string): Promise<PublicServi
       sortOrder: true,
       allowsQuantity: true,
       maxQuantity: true,
+      catalogueTabs: true,
+      catalogueGroup: true,
       variants: {
         where: { isActive: true },
         orderBy: { sortOrder: "asc" },
