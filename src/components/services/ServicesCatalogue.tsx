@@ -25,13 +25,16 @@ import {
   baseOptionLabel,
   CHAPTER_SUBTABS,
   groupServices,
+  hasFixedSection,
   isServiceTabKey,
   SERVICE_TABS,
+  servicesOnTab,
   priceLabel,
   turnaroundLabel,
   type ChapterSubtabKey,
   type ServiceTabKey,
 } from "@/lib/service-groups";
+import { isRegistrationTemplate } from "@/lib/registration/rules";
 import type { PublicService } from "@/lib/services/intake";
 import { cn, formatNaira } from "@/lib/utils";
 
@@ -142,8 +145,6 @@ export function ServicesCatalogue({
   }
 
   const q = query.trim().toLowerCase();
-  const activeTab = SERVICE_TABS.find((t) => t.key === tab) ?? SERVICE_TABS[0];
-  const allTab = SERVICE_TABS.find((t) => t.key === "all")!;
   const visible = services.filter((s) => {
     if (!q) return true;
     return (
@@ -153,11 +154,7 @@ export function ServicesCatalogue({
     );
   });
   // A search looks across every tab; a tab only narrows an empty search.
-  const sections = groupServices(visible, q ? allTab.groups : activeTab.groups);
-  const chapterServices = CHAPTER_SUBTABS.flatMap((t) => {
-    const svc = known.get(t.serviceCode);
-    return svc ? [{ ...t, service: svc }] : [];
-  });
+  const sections = groupServices(servicesOnTab(visible, q ? "all" : tab));
 
   return (
     <div>
@@ -246,9 +243,9 @@ export function ServicesCatalogue({
                 {group.label}
               </h2>
               <ul className="divide-y divide-border/80">
-                {group.key === "chapters"
-                  ? null
-                  : rows.map((s) => (
+                {rows
+                  .filter((s) => !hasFixedSection(s.serviceCode))
+                  .map((s) => (
                       <ServiceRow
                         key={s.id}
                         service={s}
@@ -265,6 +262,10 @@ export function ServicesCatalogue({
               </ul>
               {group.key === "chapters"
                 ? (() => {
+                    const chapterServices = CHAPTER_SUBTABS.flatMap((t) => {
+                      const svc = rows.find((s) => s.serviceCode === t.serviceCode);
+                      return svc ? [{ ...t, service: svc }] : [];
+                    });
                     const shown = chapterServices.find((t) => t.key === sub) ?? chapterServices[0];
                     if (!shown) return null;
                     return (
@@ -457,7 +458,7 @@ function ServiceRow({
   const reduced = useReducedMotion();
   const hasOptions = service.variants.length > 0;
   // A range's figures, or what a per-page formatting tier does, sit under the name.
-  const showRange = ((service.pricingModel === "VARIABLE" && service.basePrice > 0) || isPerPageService(service.serviceCode)) && service.description;
+  const showRange = ((service.pricingModel === "VARIABLE" && service.basePrice > 0) || isPerPageService(service.serviceCode) || isRegistrationTemplate(service.intakeFormTemplate)) && service.description;
   const panelId = `options-${service.id}`;
 
   const name = hasOptions ? (

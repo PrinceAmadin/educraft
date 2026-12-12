@@ -15,7 +15,7 @@ import type { UploadedRef } from "@/lib/files/upload-client";
 import { humanSize } from "@/lib/files/upload-client";
 import { CHAPTER_REVIEW_TEXT, type ChapterReviewState } from "@/lib/chapter-review";
 import type { StoredReadback } from "@/lib/services/chapter-readback";
-import { mergeRuns } from "@/lib/chapter-merge";
+import { reviewedRuns } from "@/lib/chapter-merge-staff";
 import { MergeChaptersControl } from "@/components/documents/MergeChaptersControl";
 import { cn, formatDate } from "@/lib/utils";
 
@@ -103,13 +103,8 @@ export function WorkerDeliverablesPanel({
   intro?: string;
 }) {
   const reviewed = deliverables.some((d) => d.review);
-  // Approved chapters (an approved version exists, even with a newer upload waiting) can be downloaded together.
-  const hasApproved = new Set<ChapterReviewState>(["APPROVED", "CHANGES_REQUESTED", "UPDATE_WAITING"]);
-  const runs = mergeRuns(
-    deliverables
-      .filter((d) => d.kind === "CHAPTER" && d.chapter != null && d.review)
-      .map((d) => ({ number: d.chapter as number, open: hasApproved.has(d.review!.state), wordReady: true })),
-  );
+  // Every chapter written so far can be downloaded together, each in its newest version.
+  const runs = reviewedRuns(deliverables).latest;
   return (
     <div className="space-y-8">
       <p className="text-sm text-muted-foreground">

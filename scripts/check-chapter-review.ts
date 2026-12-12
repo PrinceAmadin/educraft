@@ -16,6 +16,7 @@ import {
   chapterItems,
   chapterReviewState,
   currentAiDraft,
+  currentVersion,
   isSettled,
   isWordFile,
   latestHumanVersion,
@@ -134,6 +135,25 @@ check("submitted: not started, with a way to QA", Boolean(qaReleaseWait("SUBMITT
 check("in review: in progress, with a way to QA", Boolean(qaReleaseWait("IN_QA_REVIEW")?.text.includes("in progress") && qaReleaseWait("IN_QA_REVIEW")?.action));
 check("not in QA yet: says so, no link to an empty QA page", ["IN_PROGRESS", "REVISION_NEEDED", "ON_HOLD"].every((s) => qaReleaseWait(s)?.action === null));
 check("never blames the quality check", ["SUBMITTED", "IN_QA_REVIEW", "IN_PROGRESS"].every((s) => !/quality check/i.test(qaReleaseWait(s)?.text ?? "")));
+
+// ── The chapter's newest file: there is one exactly when the chapter is not being written ──
+{
+  const statuses = ["SUBMITTED", "RELEASED", "RETURNED", "SUPERSEDED"] as const;
+  const options: ReviewVersion[][] = [[]];
+  for (const role of ["SYSTEM", "WORKER"]) for (const status of statuses) for (const prior of [null, ...["SYSTEM", "WORKER"].flatMap((r) => statuses.map((s) => ({ r, s })))]) {
+    const older = prior ? [v({ submittedByRole: prior.r, status: prior.s, releaseNo: prior.s === "RELEASED" ? 1 : null })] : [];
+    options.push([v({ submittedByRole: role, status, releaseNo: status === "RELEASED" ? 2 : null }), ...older]);
+  }
+  const bad = options.filter((vs) => (currentVersion(vs) === null) !== (chapterReviewState(item(2, vs)) === "WRITING"));
+  check("a newest file exists exactly when the chapter is written", bad.length === 0, bad[0]);
+  const ai = v({ submittedByRole: "SYSTEM" });
+  const mine = v({ status: "RETURNED" });
+  check("the specialist's returned upload beats the AI draft", currentVersion([mine, ai])?.id === mine.id);
+  const ok = v({ status: "RELEASED", releaseNo: 1 });
+  const newer = v({});
+  check("approved, nothing newer: the approved one", currentVersion([ok, ai])?.id === ok.id);
+  check("approved, a newer upload waits: the newer one", currentVersion([newer, ok])?.id === newer.id);
+}
 
 if (failures.length) {
   console.error(`check:chapter-review — ${failures.length} failed, ${passed} passed:`);

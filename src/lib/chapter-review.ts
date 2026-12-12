@@ -64,7 +64,7 @@ export const isAiDraft = (v: Pick<ReviewVersion, "submittedByRole">) => v.submit
 const time = (d: Date | string | null) => (d ? new Date(d).getTime() : 0);
 
 /** The approved version: the chapter's latest release, an approved AI draft or upload (the canonical text). */
-export function approvedVersion<V extends ReviewVersion>(versions: readonly V[]): V | null {
+export function approvedVersion<V extends Pick<ReviewVersion, "releaseNo">>(versions: readonly V[]): V | null {
   let best: V | null = null;
   for (const v of versions) {
     if (v.releaseNo == null) continue;
@@ -74,7 +74,7 @@ export function approvedVersion<V extends ReviewVersion>(versions: readonly V[])
 }
 
 /** The newest version a person uploaded (whatever became of it). */
-export function latestHumanVersion<V extends ReviewVersion>(versions: readonly V[]): V | null {
+export function latestHumanVersion<V extends Pick<ReviewVersion, "submittedByRole" | "version">>(versions: readonly V[]): V | null {
   let best: V | null = null;
   for (const v of versions) if (!isAiDraft(v) && (!best || v.version > best.version)) best = v;
   return best;
@@ -85,10 +85,26 @@ export function latestHumanVersion<V extends ReviewVersion>(versions: readonly V
  * SUPERSEDED is out of play: a chapter whose only drafts were replaced (a mode change, 11 Dec 2026)
  * is being written again, not waiting for approval.
  */
-export function currentAiDraft<V extends ReviewVersion>(versions: readonly V[]): V | null {
+export function currentAiDraft<V extends Pick<ReviewVersion, "submittedByRole" | "version" | "status">>(versions: readonly V[]): V | null {
   let best: V | null = null;
   for (const v of versions) if (isAiDraft(v) && v.status !== "SUPERSEDED" && (!best || v.version > best.version)) best = v;
   return best;
+}
+
+/**
+ * The file that stands for the chapter right now, whether or not it is approved: the specialist's
+ * upload where there is one, else the AI draft, else the approved version when nothing newer waits.
+ * Null exactly when chapterReviewState says WRITING: the chapter is not written yet.
+ */
+export function currentVersion<V extends Pick<ReviewVersion, "submittedByRole" | "version" | "status" | "releaseNo">>(versions: readonly V[]): V | null {
+  const approved = approvedVersion(versions);
+  const human = latestHumanVersion(versions);
+  const humanInPlay = human && (human.status === "SUBMITTED" || human.status === "RETURNED") ? human : null;
+  const draft = currentAiDraft(versions);
+  if (!approved) return humanInPlay ?? draft;
+  if (humanInPlay && humanInPlay.version > approved.version) return humanInPlay;
+  if (!human && draft && draft.version > approved.version && draft.status === "SUBMITTED") return draft;
+  return approved;
 }
 
 export function chapterReviewState(d: ReviewDeliverable): ChapterReviewState {

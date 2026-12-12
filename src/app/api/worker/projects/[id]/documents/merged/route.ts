@@ -11,9 +11,9 @@ export const runtime = "nodejs";
 export const maxDuration = 300;
 
 /**
- * GET ?from=1&to=3: the assigned specialist's approved chapters in a range as one
- * Word file (cover + title page + the chapters). Approved uploads only: 409
- * CHAPTERS_NOT_APPROVED lists any chapter in the range still waiting.
+ * GET ?from=1&to=3: the assigned specialist's chapters in a range as one Word file
+ * (cover + title page + the chapters), each in its newest version: their own upload,
+ * else the AI draft they can already download on its own. 409 names a chapter not written yet.
  */
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   const guard = await requireWorker();
@@ -26,7 +26,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     if (range.to - range.from + 1 < MIN_MERGE) return NextResponse.json({ error: MERGE_TEXT.refusal.tooFew, code: "TOO_FEW" }, { status: 400 });
     const limited = await rateLimited(guard.userId, "worker-merge-chapters", 20);
     if (limited) return limited;
-    return await chapterRangeDownload(project.id, { ...range, source: "approved" });
+    return await chapterRangeDownload(project.id, { ...range, source: "latest" });
   } catch (error) {
     return serverError("GET /api/worker/projects/[id]/documents/merged", error);
   }

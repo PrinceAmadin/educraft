@@ -1,4 +1,5 @@
 import { isRegistrationTemplate } from "@/lib/registration/rules";
+import { isGroupKey } from "@/lib/service-groups";
 import { z } from "zod";
 import { phoneSchema } from "@/lib/validations/clients";
 
@@ -205,6 +206,10 @@ export const createServiceSchema = z.object({
   expressGroup: expressGroupSchema.nullable().optional(),
   /** The cart: copies a client may order in one checkout (1 = one only; each copy is its own project). */
   maxQuantity: z.coerce.number().int().min(1).max(10).optional(),
+  /** The price-list tabs it sits under; [] = only under "All". */
+  tabs: z.array(z.enum(["undergraduate", "postgraduate", "chapters"])).max(3).optional(),
+  /** The price-list section it sits under. */
+  section: z.string().trim().max(40).refine(isGroupKey, "Choose a section").optional(),
 });
 export type CreateServiceInput = z.infer<typeof createServiceSchema>;
 

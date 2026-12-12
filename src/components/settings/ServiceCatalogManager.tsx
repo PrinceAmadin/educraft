@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useForm, type Resolver } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleAlert, Loader2, Plus, Pencil } from "lucide-react";
-import { LuLayers, LuPackage, LuLink2, LuTrash2 } from "react-icons/lu";
+import { LuLayers, LuPackage, LuLink2, LuRotateCcw, LuTrash2 } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -23,7 +23,9 @@ import { CATEGORY_LABELS, CATEGORY_ORDER, TEMPLATE_CHOICES } from "@/lib/intake-
 import { isRegistrationTemplate } from "@/lib/registration/rules";
 import { createServiceFormSchema, updateServiceFormSchema } from "@/lib/validations/settings";
 import type { CreateServiceInput } from "@/lib/validations/settings";
-import type { ServiceRow } from "@/lib/services/service-catalog";
+import type { DeletedServiceRow, ServiceRow } from "@/lib/services/service-catalog";
+import { deleteWarning } from "@/lib/service-delete";
+import { PLACEABLE_TABS, SERVICE_GROUPS, autoGroupKey, autoTabsFor, hasFixedSection, type PlaceableTabKey } from "@/lib/service-groups";
 import { formatNaira } from "@/lib/utils";
 import {
   EXPRESS_GROUPS,
@@ -91,13 +93,16 @@ const PRICING_MODELS = [
 export function ServiceCatalogManager({
   services,
   pricing,
+  deleted,
   canManage,
 }: {
   services: ServiceRow[];
   pricing: PricingSettings;
+  deleted: DeletedServiceRow[];
   canManage: boolean;
 }) {
   const router = useRouter();
+  const [deleting, setDeleting] = React.useState<ServiceRow | null>(null);
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<ServiceRow | null>(null);
 
@@ -177,16 +182,24 @@ export function ServiceCatalogManager({
                   </span>
                   <span className="text-xs text-muted-foreground">{s.downpaymentPercentage}% down</span>
                 </div>
+                <p className="mt-1 text-xs text-muted-foreground">{placementLabel(s)}</p>
                 {canManage ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="mt-3 w-full"
-                    onClick={() => openEdit(s)}
-                  >
-                    <Pencil className="size-4" aria-hidden />
-                    Edit
-                  </Button>
+                  <div className="mt-3 flex gap-2">
+                    <Button size="sm" variant="outline" className="min-h-11 flex-1" onClick={() => openEdit(s)}>
+                      <Pencil className="size-4" aria-hidden />
+                      Edit
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="min-h-11 text-danger hover:text-danger"
+                      aria-label={`Delete ${s.serviceName}`}
+                      onClick={() => setDeleting(s)}
+                    >
+                      <LuTrash2 className="size-4" aria-hidden />
+                      Delete
+                    </Button>
+                  </div>
                 ) : null}
               </div>
             ))}
@@ -211,6 +224,7 @@ export function ServiceCatalogManager({
                     <td className="px-4 py-3">
                       <p className="font-medium text-foreground">{s.serviceName}</p>
                       <p className="font-mono text-xs text-muted-foreground">{s.serviceCode}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">{placementLabel(s)}</p>
                     </td>
                     <td className="px-4 py-3">
                       <span className="font-mono tabular-nums text-foreground">
@@ -232,10 +246,20 @@ export function ServiceCatalogManager({
                       </Badge>
                     </td>
                     {canManage ? (
-                      <td className="px-4 py-3 text-right">
+                      <td className="whitespace-nowrap px-4 py-3 text-right">
                         <Button size="sm" variant="ghost" onClick={() => openEdit(s)}>
                           <Pencil className="size-4" aria-hidden />
                           Edit
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-danger hover:text-danger"
+                          aria-label={`Delete ${s.serviceName}`}
+                          onClick={() => setDeleting(s)}
+                        >
+                          <LuTrash2 className="size-4" aria-hidden />
+                          Delete
                         </Button>
                       </td>
                     ) : null}
@@ -246,6 +270,16 @@ export function ServiceCatalogManager({
           </div>
         </div>
       ))}
+
+      {deleted.length > 0 ? <DeletedServices rows={deleted} canManage={canManage} /> : null}
+
+      <DeleteServiceDialog
+        service={deleting}
+        onClose={(changed) => {
+          setDeleting(null);
+          if (changed) router.refresh();
+        }}
+      />
 
       <Dialog open={dialogOpen} onOpenChange={(o) => !o && close(false)}>
         <DialogContent className="max-h-[90vh] overflow-y-auto">
@@ -262,6 +296,113 @@ export function ServiceCatalogManager({
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+/** "Undergraduate, Postgraduate · Project topic + approval page" */
+function placementLabel(s: ServiceRow): string {
+  const tabs = PLACEABLE_TABS.filter((t) => s.tabs.includes(t.key)).map((t) => t.label);
+  const section = SERVICE_GROUPS.find((g) => g.key === s.section)?.label;
+  return [tabs.length ? tabs.join(", ") : "All tab only", section].filter(Boolean).join(" · ");
+}
+
+function DeleteServiceDialog({ service, onClose }: { service: ServiceRow | null; onClose: (changed: boolean) => void }) {
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  React.useEffect(() => setError(null), [service]);
+
+  async function remove() {
+    if (!service) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/settings/services/${service.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(body?.error ?? "That could not be deleted.");
+      }
+      onClose(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That could not be deleted.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open={service !== null} onOpenChange={(o) => !o && !busy && onClose(false)}>
+      <DialogContent>
+        {service ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>Delete {service.serviceName}?</DialogTitle>
+              <DialogDescription>{deleteWarning(service.projectCount)}</DialogDescription>
+            </DialogHeader>
+            {error ? <p className="text-sm text-danger">{error}</p> : null}
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="ghost" size="sm" className="min-h-11" disabled={busy} onClick={() => onClose(false)}>
+                Keep it
+              </Button>
+              <Button variant="destructive" size="sm" className="min-h-11" disabled={busy} onClick={remove}>
+                {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
+                Delete service
+              </Button>
+            </div>
+          </>
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Deleted services past projects still name: restorable, and nowhere else in HQ. */
+function DeletedServices({ rows, canManage }: { rows: DeletedServiceRow[]; canManage: boolean }) {
+  const router = useRouter();
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+
+  async function restore(id: string) {
+    setBusy(id);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/settings/services/${id}`, { method: "POST" });
+      if (!res.ok) throw new Error("That could not be restored.");
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That could not be restored.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <details className="rounded-xl bg-zone p-4">
+      <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-foreground">
+        Deleted services ({rows.length})
+      </summary>
+      <p className="text-xs text-muted-foreground">
+        Kept because past projects used them. A restored service comes back switched off.
+      </p>
+      <ul className="mt-2 divide-y divide-border/80">
+        {rows.map((r) => (
+          <li key={r.id} className="flex items-center justify-between gap-3 py-2">
+            <div className="min-w-0">
+              <p className="truncate text-sm text-foreground">{r.serviceName}</p>
+              <p className="text-xs text-muted-foreground">
+                <span className="font-mono">{r.serviceCode}</span> · {r.projectCount} project{r.projectCount === 1 ? "" : "s"}
+              </p>
+            </div>
+            {canManage ? (
+              <Button size="sm" variant="ghost" className="min-h-11" disabled={busy !== null} onClick={() => restore(r.id)}>
+                {busy === r.id ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <LuRotateCcw className="size-4" aria-hidden />}
+                Restore
+              </Button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      {error ? <p className="text-sm text-danger">{error}</p> : null}
+    </details>
   );
 }
 
@@ -440,6 +581,12 @@ function ServiceForm({
   const [percent, setPercent] = React.useState(rule0?.kind === "SHARE" ? String(rule0.percent) : "");
   const [expressChoice, setExpressChoice] = React.useState<ExpressChoice>(initial?.expressGroup ?? (isEdit ? "OWN" : "FINAL_YEAR"));
 
+  // Where it sits on the price list. Until the founder touches either, a new
+  // service follows the automatic placement for its code, category and form.
+  const [placement, setPlacement] = React.useState<{ tabs: PlaceableTabKey[]; section: string } | null>(
+    initial ? { tabs: initial.tabs, section: initial.section } : null,
+  );
+
   const sources = services.filter((s) => s.isActive && s.id !== initial?.id);
 
   function buildRule(): PricingRule | null {
@@ -506,6 +653,9 @@ function ServiceForm({
   const registration = isRegistrationTemplate(templateValue);
 
   const code = (isEdit ? initial!.serviceCode : watch("serviceCode") ?? "").trim().toUpperCase();
+  const autoSection = autoGroupKey({ serviceCode: code, category: watch("category") ?? "ACADEMIC", intakeFormTemplate: templateValue });
+  const place = placement ?? { tabs: autoTabsFor(autoSection), section: autoSection };
+  const sectionFixed = hasFixedSection(code);
   const typedPrice = Number(watch("basePrice")) || 0;
   const typedExpress = watch("expressDeliverySurcharge");
   const rule = buildRule();
@@ -546,6 +696,8 @@ function ServiceForm({
     try {
       const payload = {
         ...data,
+        tabs: place.tabs,
+        section: place.section,
         pricingRule: rule,
         expressGroup: expressChoice === "OWN" ? null : expressChoice,
       };
@@ -692,6 +844,51 @@ function ServiceForm({
           </Field>
           {/* The flat express fee is retired (8 Dec 2026): express is set per day on Express charges. */}
         </div>
+
+        <section className="space-y-3 rounded-xl bg-zone p-4">
+          <fieldset>
+            <legend className="text-sm font-medium text-foreground">Tabs on the Services page</legend>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Tick every tab it should appear in. The All tab always lists it.
+            </p>
+            <div className="mt-1 flex flex-wrap gap-x-6">
+              {PLACEABLE_TABS.map((t) => (
+                <label key={t.key} className="flex min-h-11 items-center gap-2 text-sm text-foreground">
+                  <input
+                    type="checkbox"
+                    className="size-4 shrink-0 accent-primary"
+                    checked={place.tabs.includes(t.key)}
+                    onChange={(e) =>
+                      setPlacement({
+                        ...place,
+                        tabs: e.target.checked ? [...place.tabs, t.key] : place.tabs.filter((k) => k !== t.key),
+                      })
+                    }
+                  />
+                  {t.label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <Field
+            label="Section"
+            htmlFor="catalogueSection"
+            hint={sectionFixed ? "The chapter calculator always has its own section" : "The heading it is listed under"}
+          >
+            <Select
+              id="catalogueSection"
+              value={place.section}
+              disabled={sectionFixed}
+              onChange={(e) => setPlacement({ ...place, section: e.target.value })}
+            >
+              {SERVICE_GROUPS.filter((g) => g.key !== "combos" || place.section === "combos").map((g) => (
+                <option key={g.key} value={g.key}>
+                  {g.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </section>
 
         <section className="space-y-3 rounded-xl bg-zone p-4">
           <Field label="How is this priced?" htmlFor="ruleKind">

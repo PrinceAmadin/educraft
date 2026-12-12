@@ -6,6 +6,8 @@
  *              409 CHAPTERS_NOT_APPROVED while any chapter is not approved.
  *   canonical  the approved upload where there is one, the AI text where not
  *              (the founder's and the COO's working copy; what the quality gate scores).
+ *   latest     each chapter's newest file, approved or not: the specialist's upload, else the
+ *              AI draft (the merged download for staff and the specialist, 12 Dec 2026).
  *   ai         the AI text only.
  *
  * The approved version of a chapter is its latest release by a person
@@ -15,18 +17,21 @@
 import { db } from "@/lib/db";
 import { AssemblyError } from "@/lib/assembly/errors";
 import { extractMedia, type ImageType } from "@/lib/assembly/read-chapter-docx";
-import { approvedVersion, CHAPTER_REVIEW_TEXT, chapterItems, isWordFile, type ReviewDeliverable } from "@/lib/chapter-review";
+import { MERGE_TEXT } from "@/lib/chapter-merge";
+import { approvedVersion, CHAPTER_REVIEW_TEXT, chapterItems, currentVersion, isAiDraft, isWordFile, type ReviewDeliverable } from "@/lib/chapter-review";
 import { maxBytesFor } from "@/lib/files/policy";
 import { readFileBytes } from "@/lib/files/storage";
+import { draftSourceHash } from "@/lib/quality/chapter-hash";
 import { ensureReadback } from "@/lib/services/chapter-readback";
 
-export type ChapterTextSource = "ai" | "canonical" | "approved";
+export type ChapterTextSource = "ai" | "canonical" | "approved" | "latest";
 
 export interface LoadedChapter {
   number: number;
   text: string;
-  origin: "approved" | "ai";
-  /** The approved version the text came from. */
+  /** "upload": a newer file than the approved one, or one not approved yet (source "latest"). */
+  origin: "approved" | "ai" | "upload";
+  /** The version the text was read from. */
   versionId: string | null;
 }
 
@@ -133,23 +138,41 @@ export async function loadChapterTexts(projectDbId: string, expected: readonly n
   const chapters: LoadedChapter[] = [];
   const pending: number[] = [];
   const missing: number[] = [];
+  const unreadable: number[] = [];
   const withPictures: { versionId: string; pathname: string; keys: string[] }[] = [];
 
   for (const n of expected) {
     const item = byChapter.get(n);
     const approved = item ? approvedVersion(item.versions) : null;
+    const pick = source === "latest" ? (item ? currentVersion(item.versions) : null) : approved;
+    if (source === "latest") {
+      if (!pick) {
+        missing.push(n);
+        continue;
+      }
+      // An AI draft still holding the chapter's current text: that text, with its drawn figures, needs no reading back.
+      const ai = aiText.get(n);
+      if (pick.id !== approved?.id && isAiDraft(pick) && ai && draftSourceHash(ai) === pick.sourceHash) {
+        chapters.push({ number: n, text: ai, origin: "ai", versionId: null });
+        continue;
+      }
+    }
     let used = false;
-    if (approved && source !== "ai" && isWordFile(approved.fileName)) {
-      const { readback, text } = await ensureReadback(approved.id);
+    if (pick && source !== "ai" && isWordFile(pick.fileName)) {
+      const { readback, text } = await ensureReadback(pick.id);
       if (text && readback.blocking.length === 0) {
         const keys = readback.assets.map((a) => a.key);
-        const scoped = scopeImageKeys(text, approved.id, keys);
-        chapters.push({ number: n, text: scoped, origin: "approved", versionId: approved.id });
-        if (keys.length && approved.file.blobPathname) withPictures.push({ versionId: approved.id, pathname: approved.file.blobPathname, keys });
+        const scoped = scopeImageKeys(text, pick.id, keys);
+        chapters.push({ number: n, text: scoped, origin: pick.id === approved?.id ? "approved" : "upload", versionId: pick.id });
+        if (keys.length && pick.file.blobPathname) withPictures.push({ versionId: pick.id, pathname: pick.file.blobPathname, keys });
         used = true;
       }
     }
     if (used) continue;
+    if (source === "latest") {
+      unreadable.push(n);
+      continue;
+    }
     if (source === "approved") {
       pending.push(n);
       continue;
@@ -162,6 +185,8 @@ export async function loadChapterTexts(projectDbId: string, expected: readonly n
   if (source === "approved" && pending.length) {
     throw new AssemblyError(CHAPTER_REVIEW_TEXT.notAllApproved(pending), 409, "CHAPTERS_NOT_APPROVED", { pending });
   }
+  if (source === "latest" && missing.length) throw new AssemblyError(MERGE_TEXT.refusal.notWritten(missing), 409, "CHAPTERS_NOT_READY", { missing });
+  if (unreadable.length) throw new AssemblyError(MERGE_TEXT.refusal.notReady(unreadable), 409, "NOT_READY", { chapters: unreadable });
   if (missing.length) {
     throw new AssemblyError(`The report can be assembled once every chapter is written. Still to come: Chapter ${missing.join(", ")}.`, 409, "CHAPTERS_NOT_READY", { missing });
   }

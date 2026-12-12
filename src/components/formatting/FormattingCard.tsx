@@ -37,6 +37,8 @@ const TEXT = {
   refused: "Not taken: correct the rules below and upload again.",
   editPass: "Every required rule passes: the layout, the writing and the references.",
   allPass: (n: number) => `Every required rule passes. ${n.toLocaleString("en-NG")} words compared with the client's file, none changed.`,
+  allLetThrough: "Nothing stops this file: every required rule passes or was let through.",
+  uploadAgain: "Nothing stops this file now: upload it again under Documents.",
   blocking: (n: number) => `${n} required rule${n === 1 ? "" : "s"} not met`,
   advisory: (n: number) => `${n} more to know about`,
   advisoryHint: "These do not stop the order: only the client can settle them, or the founder has let them through.",
@@ -106,14 +108,14 @@ function Rule({ rule, blocking = false, onWaive }: { rule: RuleLine; blocking?: 
   );
 }
 
-function Result({ result, onWaive, editing }: { result: ResultView; onWaive?: Waive; editing: boolean }) {
+function Result({ result, onWaive, editing, letThrough }: { result: ResultView; onWaive?: Waive; editing: boolean; letThrough: FormattingView["waived"] }) {
   const [more, setMore] = React.useState(false);
   return (
     <div className="max-w-3xl space-y-3">
       {result.blocking.length === 0 ? (
         <p className="flex items-start gap-2 text-sm text-foreground">
           <LuCircleCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
-          {editing ? TEXT.editPass : TEXT.allPass(result.words)}
+          {letThrough.some((w) => result.advisory.some((r) => r.id === w.id)) ? TEXT.allLetThrough : editing ? TEXT.editPass : TEXT.allPass(result.words)}
         </p>
       ) : (
         <div>
@@ -273,10 +275,10 @@ export function FormattingCard({ endpoint }: { endpoint: string }) {
               <div>
                 <h3 className="text-[15px] font-semibold text-foreground">{TEXT.upload}</h3>
                 <p className="break-words text-sm text-muted-foreground">
-                  {data.upload.fileName}, {formatDateTime(data.upload.at)}. {data.upload.accepted ? TEXT.accepted : data.upload.blocking.length ? TEXT.refused : ""}
+                  {data.upload.fileName}, {formatDateTime(data.upload.at)}. {data.upload.accepted ? TEXT.accepted : data.upload.blocking.length ? TEXT.refused : TEXT.uploadAgain}
                 </p>
               </div>
-              <Result result={data.upload} onWaive={waive} editing={editing} />
+              <Result result={data.upload} onWaive={waive} editing={editing} letThrough={data.waived} />
               {data.upload.changes ? <ChangesPanel changes={data.upload.changes} paragraphs /> : null}
             </section>
           ) : null}
@@ -287,7 +289,7 @@ export function FormattingCard({ endpoint }: { endpoint: string }) {
                 <h3 className="text-[15px] font-semibold text-foreground">{editing ? TEXT.editCopy : TEXT.copy}</h3>
                 <p className="text-sm text-muted-foreground">{formatDateTime(data.draft.at)}</p>
               </div>
-              <Result result={data.draft} onWaive={waive} editing={editing} />
+              <Result result={data.draft} onWaive={waive} editing={editing} letThrough={data.waived} />
               {data.draft.changes && data.edit?.edits.length ? <ChangesPanel changes={data.draft.changes} paragraphs={false} /> : null}
               {data.draft.todo.length ? (
                 <div className="max-w-3xl rounded-2xl bg-gold/10 p-4">
