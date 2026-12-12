@@ -624,3 +624,10 @@ Every student in HQ before their topic is approved, for a ₦1,500 commitment fe
 - **Project registration** lands under "Project topic + approval page" on both level tabs by its form (`project_registration`), whatever its code. Its row shows the description and "Same day" in place of "~0 days".
 - **Delete** (founder only, `DELETE /api/admin/settings/services/[id]`). Never ordered = the row is removed for good. Named by past projects, or by a sent pro bono or payment plan link = switched off and stamped `deletedAt`, so it leaves the settings list, the price list and every form while those projects keep their record; "Deleted services" at the foot of the page restores it, switched off. Refused, with the reason, while another service's price is worked out from it, while a registration or topic package waits to become it, or when a client opened its payment page in the last hour. Every delete and restore writes a `CashflowAuditLog` row (the full service is in `beforeJson`). Rules: `src/lib/service-delete.ts`.
 - **Verified:** `check:service-placement` (131), the create / edit / delete / restore flow on a throwaway local Postgres, and the screens in the browser at 375 px and 1280 px.
+
+### Registration: the topics option made easy to find (12 Dec 2026, founder)
+
+The founder could not find where a student types the topics they already hold. It only existed on `/register/topics`, as the second-last step, and the ordinary form never mentioned it.
+- Both registration pages now open with two tabs, **No topic yet** and **I have topics, not approved** (`/register/topics` opens on the second). On the topics tab, typing the 3 to 10 topics is the first step after picking the project, and it cannot be passed with fewer than 3.
+- Projects has a **Registration links** button that jumps to both links on the Registration tab, each with Open and Copy link.
+- Browser-checked at 375 px and 1280 px on the local test copy; `check:registration`, `check:client-copy`, tsc clean.

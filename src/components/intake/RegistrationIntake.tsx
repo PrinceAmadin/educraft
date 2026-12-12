@@ -3,8 +3,9 @@
 /**
  * The project registration order form (11 Dec 2026): first the projects the
  * student will order (one or more; the first ticked is the main one), then the
- * main project's own form with the topic optional. On the public link the
- * student also lists the topics they already hold.
+ * main project's own form with the topic optional. Two tabs at the top (12 Dec
+ * 2026, founder): no topic yet, or topics not approved, where the student lists
+ * the topics they already hold. The public link opens on the second.
  */
 
 import * as React from "react";
@@ -29,16 +30,18 @@ export function RegistrationIntake({
   service,
   options,
   universities,
-  withTopics,
+  withTopics: startWithTopics,
   initialReferralCode,
 }: {
   service: ServiceProp;
   options: RegistrationOptionProp[];
   universities: UniversityOption[];
+  /** Which tab it opens on. */
   withTopics: boolean;
   initialReferralCode?: string;
 }) {
   const usable = options.filter((o) => o.template);
+  const [withTopics, setWithTopics] = React.useState(startWithTopics);
   const [picked, setPicked] = React.useState<string[]>([]);
   const [phase, setPhase] = React.useState<"pick" | "form">("pick");
   const [error, setError] = React.useState<string | null>(null);
@@ -68,7 +71,7 @@ export function RegistrationIntake({
   if (phase === "form" && main?.template) {
     return (
       <IntakeForm
-        key={`${main.template}:${picked.join(",")}`}
+        key={`${withTopics}:${main.template}:${picked.join(",")}`}
         template={main.template}
         service={service}
         universities={universities}
@@ -85,13 +88,30 @@ export function RegistrationIntake({
 
   return (
     <div className="space-y-8">
+      <div role="tablist" aria-label={REGISTRATION_TEXT.tabsLabel} className="grid grid-cols-2 gap-1 rounded-xl bg-zone p-1">
+        {[false, true].map((t) => (
+          <button
+            key={String(t)}
+            type="button"
+            role="tab"
+            aria-selected={withTopics === t}
+            onClick={() => setWithTopics(t)}
+            className={cn(
+              "min-h-12 rounded-lg px-2 text-sm font-medium transition-colors duration-fast",
+              withTopics === t ? "bg-card text-foreground shadow-soft" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {t ? REGISTRATION_TEXT.tabTopics : REGISTRATION_TEXT.tabNoTopic}
+          </button>
+        ))}
+      </div>
       <p className="text-sm text-muted-foreground">
         {withTopics ? REGISTRATION_TEXT.linkIntro(service.basePrice) : REGISTRATION_TEXT.formIntro(service.basePrice)}
       </p>
       <section className="space-y-5">
         <div>
           <h2 className="text-lg font-semibold tracking-tight text-foreground">{REGISTRATION_TEXT.servicesQuestion}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{REGISTRATION_TEXT.servicesHint}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{withTopics ? REGISTRATION_TEXT.servicesHintTopics : REGISTRATION_TEXT.servicesHint}</p>
         </div>
         {usable.length === 0 ? (
           <p className="rounded-xl bg-zone p-4 text-sm text-muted-foreground">No project can be registered online right now. Message us on WhatsApp.</p>
@@ -153,7 +173,7 @@ export function RegistrationIntake({
       ) : null}
       <div className="flex justify-end">
         <Button type="button" onClick={proceed} disabled={usable.length === 0}>
-          Continue
+          {withTopics ? REGISTRATION_TEXT.continueToTopics : "Continue"}
         </Button>
       </div>
     </div>

@@ -14,12 +14,33 @@ export async function RegistrationPanel() {
   return (
     <div className="space-y-8">
       {service ? (
-        <div className="flex flex-col gap-3 rounded-2xl bg-zone p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-foreground">{REGISTRATION_STAFF_TEXT.linkTitle}</p>
-            <p className="mt-1 text-sm text-muted-foreground">{REGISTRATION_STAFF_TEXT.linkHint(formatNaira(service.basePrice))}</p>
-          </div>
-          <CopyLinkButton path={REGISTRATION_TOPICS_PATH} label={REGISTRATION_STAFF_TEXT.copyLink} className="min-h-11 shrink-0" />
+        <div id="registration-links" className="scroll-mt-24 rounded-2xl bg-zone p-5">
+          <p className="text-sm font-semibold text-foreground">{REGISTRATION_STAFF_TEXT.linksTitle}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{REGISTRATION_STAFF_TEXT.linksHint(formatNaira(service.basePrice))}</p>
+          <ul className="mt-2 divide-y divide-border/80">
+            {[
+              { path: REGISTRATION_TOPICS_PATH, title: REGISTRATION_STAFF_TEXT.linkTopicsTitle, hint: REGISTRATION_STAFF_TEXT.linkTopicsHint },
+              { path: `/intake/${service.serviceCode}`, title: REGISTRATION_STAFF_TEXT.linkPlainTitle, hint: REGISTRATION_STAFF_TEXT.linkPlainHint },
+            ].map((l) => (
+              <li key={l.path} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-foreground">{l.title}</p>
+                  <p className="text-[13px] text-muted-foreground">{l.hint}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <a
+                    href={l.path}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-11 items-center px-3 text-sm font-medium text-primary hover:underline"
+                  >
+                    {REGISTRATION_STAFF_TEXT.openLink}
+                  </a>
+                  <CopyLinkButton path={l.path} label={REGISTRATION_STAFF_TEXT.copyLink} className="min-h-11" />
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
       ) : (
         <p className="rounded-2xl bg-gold/10 p-5 text-sm text-foreground">{REGISTRATION_STAFF_TEXT.noService}</p>
