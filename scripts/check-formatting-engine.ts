@@ -7,7 +7,10 @@
  * formatted and must then pass every required rule with its words proved unchanged. Then one
  * change per rule family is made to the finished file, and exactly that rule must fail: a check
  * that cannot fail proves nothing.
+ * `-- --out <dir>` writes the student's file and the formatted one for a look in Word.
  */
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import JSZip from "jszip";
 import { formatDocument } from "../src/lib/formatting/engine/format";
 import { ARM_RULE_LIST, checkDocument } from "../src/lib/formatting/engine/checks";
@@ -105,6 +108,11 @@ async function altered(bytes: Buffer, change: (xml: string) => string, part = "w
 async function main() {
   const original = await student();
   const { buffer, done } = await formatDocument(original);
+  const out = process.argv.indexOf("--out");
+  if (out > 0 && process.argv[out + 1]) {
+    writeFileSync(join(process.argv[out + 1], "student.docx"), original);
+    writeFileSync(join(process.argv[out + 1], "formatted.docx"), buffer);
+  }
   const fidelity = await compareWords(original, buffer);
   const good = await checkDocument(buffer, { fidelity });
   const failing = (r: typeof good) => r.checks.filter((c) => c.status === "FAIL").map((c) => c.id);
