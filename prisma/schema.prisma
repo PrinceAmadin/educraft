@@ -3257,9 +3257,57 @@ model CorrectionSubmission {
   createdAt   DateTime              @default(now())
   updatedAt   DateTime              @updatedAt
   inputs      CorrectionInput[]
+  items       CorrectionItem[]
+
+  /// Phase 2: HQ reads what was sent in the background (PENDING, READING, ITEMISING, DONE, FAILED; null = never started).
+  readStatus       String?
+  readLockedUntil  DateTime?
+  readFailedSteps  Int       @default(0)
+  readError        String?   @db.Text
+  readStartedAt    DateTime?
+  readFinishedAt   DateTime?
+  /// The cap on this reading's Claude spend, in naira, fixed when it starts.
+  readCostCapNaira Int?
+  /// For the team: e.g. voice notes still to be transcribed, items left out.
+  readNote         String?   @db.Text
 
   @@index([projectId, status])
   @@index([roundId])
+  @@index([readStatus])
+}
+
+/// Correction Arm, Phase 2: one separate correction found in a submission,
+/// tied to a chapter and a passage of OUR approved text where possible.
+model CorrectionItem {
+  id             String               @id @default(cuid())
+  submissionId   String
+  submission     CorrectionSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  position       Int
+  chapterNumber  Int?
+  /// Our text the item is about, word for word (null: the whole work, or not found).
+  anchor         String?              @db.Text
+  anchorFound    Boolean              @default(false)
+  /// "Location needed": why the item has no place yet.
+  locationNote   String?              @db.Text
+  supervisorSaid String               @db.Text
+  interpretation String               @db.Text
+  /// WORDING, CONTENT_ADD, CONTENT_REMOVE, STRUCTURE, REFERENCE, FORMATTING, DATA_ANALYSIS, TOPIC_SCOPE, QUESTION_FOR_CLIENT
+  kind           String
+  /// small, section, chapter
+  size           String
+  /// PATCH, FORMAT, DATA_ARM, TOPIC_ARM, ASK_CLIENT
+  route          String
+  /// The COO looks first: possibly outside a correction round (a topic change, most of a chapter).
+  flagForCoo     Boolean              @default(false)
+  /// high, medium, low
+  confidence     String
+  /// Source codes: W1.c3 (Word file 1, comment 3), I2.m1, N1, ...
+  sources        Json
+  /// OPEN until Phase 3 (proposals and the worker's decisions).
+  status         String               @default("OPEN")
+  createdAt      DateTime             @default(now())
+
+  @@index([submissionId, position])
 }
 
 /// One thing inside a correction submission: a voice note (recorded on the

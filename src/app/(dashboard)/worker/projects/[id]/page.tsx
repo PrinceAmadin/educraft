@@ -45,7 +45,7 @@ import { isEntService } from "@/lib/ent/ent-rules";
 import { PresentationCard } from "@/components/presentation/PresentationCard";
 import { hasDeckTab } from "@/lib/presentation/deck-plan";
 import { CorrectionsReceived } from "@/components/corrections/CorrectionsReceived";
-import { listSentCorrections } from "@/lib/services/corrections/intake";
+import { listStaffCorrections } from "@/lib/services/corrections/staff-view";
 
 export const dynamic = "force-dynamic";
 
@@ -104,7 +104,7 @@ export default async function WorkerAssignmentPage({
     // Mode 2: the questionnaire the specialist writes for the study.
     getQuestionnaireCard(project.id).catch(() => null),
     // Correction Arm: the supervisor's corrections the client sent from their dashboard.
-    listSentCorrections(project.id).catch(() => []),
+    listStaffCorrections(project.id).catch(() => []),
   ]);
   // D7b: the preliminary pages the report carries, read-only for the specialist (no staff names, no QA-copy note).
   const prelimView = dashboard ? await getPreliminaryPagesView(project.id).catch(() => null) : null;

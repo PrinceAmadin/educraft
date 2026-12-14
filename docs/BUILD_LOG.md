@@ -659,3 +659,48 @@ The founder could not find where a student types the topics they already hold. I
 
 The tick list only showed each project's base price, so a student could not register for a project **with** data analysis. Each option of a service is now its own line at its own price (`registrationChoices`), for the final year project, master's and PhD; ticking one option replaces the other. The choice is stored with its name, shown to client and staff, and used as the price at activation. New options added on Settings > Services appear by themselves.
 - `check:registration` 117; local DB run register -> topic -> activate at the with-data-analysis price; browser-checked at 375 px.
+
+## Correction Arm, Phase 2: HQ reads the corrections and lists them (14 Dec 2026)
+
+**Founder, 14 Dec:** "proceed to phase 2". The parts that need no speech-to-text vendor are built. Voice notes wait for the vendor, which is chosen in Phase 0.
+
+**What happens on Send:** sending a submission starts a background reading. It uses the ENT arm's lease and slice pattern, a signed hand-over through `/api/internal/corrections/step`, and `arm-resume.ts` carries on a reading that went quiet.
+
+How each kind of input is read:
+- **Word file** (`src/lib/corrections/markup.ts`, no AI):
+  - `readSupervisorMarkup` returns comments with their anchored text and author, and tracked insertions and deletions with the words around them. Paragraphs are read as they were before the tracked changes.
+  - `compareWithOurs` lines the file up with our approved chapters (longest common run of identical paragraphs). That gives each mark its chapter and finds edits made without Track Changes.
+  - Only gaps between two matched paragraphs count as differences. A long stretch of ours missing from the file is a chapter left out, not a deletion.
+- **Photos and PDF scans:** read with Claude vision, with our version in the cached system prompt. Photos go up to 6 per call, after sharp shrinks them to 1,800 px. Each mark records the printed words at it, the note as read and a confidence. A word that can't be read becomes [unclear], never a guess.
+- **Voice notes:** "not transcribed yet: listen to it".
+- **Typed notes:** used as they are.
+
+**Itemise** (`src/lib/corrections/items.ts`): one Sonnet call turns everything read into separate corrections. The reply is checked in code:
+- Every source must be a code that exists, such as W1.c3 (Word file 1, comment 3).
+- Each anchor must be found exactly once in OUR text. Otherwise the correction is marked "Location needed".
+- The same correction from two sources is merged.
+- Each correction is routed:
+  - PATCH for wording, content, structure and references;
+  - FORMAT;
+  - DATA_ARM;
+  - TOPIC_ARM, which always covers objectives, the aim and research questions;
+  - ASK_CLIENT.
+- A topic change, or a change covering most of a chapter, is flagged "COO looks first".
+
+**Storage and controls:**
+- New table `CorrectionItem`, plus the reading fields on `CorrectionSubmission`. Migration `20261214120000_correction_arm_reading` was applied to the shared database with the founder's OK.
+- Cost cap per submission: ₦1,500, or the value of Setting `corrections.readCostCapNaira`. AI usage subsystem `corrections`.
+- Staff see the panel on the worker and admin project pages. It shows what was read from each input, then the numbered corrections with chapter, kind, route, the supervisor's words, our passage and the source. It refreshes every 15 s while reading. The founder and the COO also get **Read again** (`POST /api/admin/projects/[id]/corrections/read`). Nothing of this reaches the client.
+
+**Tested:**
+- `npm run check:corrections`: 141 checks.
+- A real Word 16 file with a comment and a tracked change was read correctly.
+- Live run on throwaway test project EC-00067, with files on the local driver:
+  - Inputs: a Word file marked in Word (3 comments, 2 tracked changes, 1 untracked edit), a handwritten-style photo, a typed note and a voice note.
+  - All 4 marks in the Word file were placed in the right chapter, and the 3 photo marks were read at high confidence.
+  - 10 corrections came out, every anchor found, in 55 s for about ₦50 per reading.
+  - The first run listed "add a fourth objective" twice under two kinds. The prompt now forbids that, and the rerun gave one item.
+- The panel was checked at 1,536 px and 375 px; nothing overflows.
+- The test project was removed.
+
+**Next:** Phase 3 (proposed fixes, the worker's approve/edit/reject, the before/after view). Voice transcription waits on Phase 0.

@@ -21,13 +21,14 @@ import { countRounds } from "@/lib/services/operations/supervisor-corrections";
 import { writeProjectNote } from "@/lib/services/operations/project-ops";
 import { notifyRole, notifyUsers } from "@/lib/services/notifications";
 import { TransitionError, transitionProject } from "@/lib/services/projects";
+import { startReading } from "./reading";
 
 /**
  * Correction Arm, Phase 1 (10 Dec 2026): the client fills a DRAFT submission
  * on the Supervisor tab (voice notes, the marked Word file, photos, a PDF,
  * typed notes) and presses Send. Sending after delivery opens (or joins) a
  * supervisor-corrections round; the worker and the COO are told. Nothing is
- * read or fixed yet: that is Phase 2 onwards.
+ * fixed yet; since Phase 2 (14 Dec 2026) sending starts reading it (reading.ts).
  */
 
 export class CorrectionError extends Error {
@@ -340,6 +341,8 @@ export async function sendSubmission(
     }).catch((e) => console.error("[corrections] project note", e));
   }
   await alertTeam(projectDbId, summary);
+  // Phase 2: HQ reads what was sent in the background (never in this request).
+  await startReading(draft.id).catch((e) => console.error("[corrections] could not start reading", e));
 }
 
 async function alertTeam(projectDbId: string, summary: string): Promise<void> {
