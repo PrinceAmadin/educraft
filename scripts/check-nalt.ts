@@ -77,11 +77,11 @@ eq(
 );
 eq("NALT Chapter Two: three sections", NALT_SECTIONS.LAW_DOCTRINAL[2], ["CONCEPTUAL CLARIFICATIONS", "THEORETICAL AND HISTORICAL FOUNDATION", "LITERATURE REVIEW"]);
 eq(
-  "NALT Chapter Five: four sections (no further studies, founder 15 Dec 2026), the conclusion last",
+  "NALT Chapter Five: five sections, the conclusion last",
   NALT_SECTIONS.LAW_DOCTRINAL[5],
-  ["SUMMARY OF FINDINGS", "RECOMMENDATIONS", "CONTRIBUTIONS TO KNOWLEDGE", "CONCLUSION"],
+  ["SUMMARY OF FINDINGS", "RECOMMENDATIONS", "CONTRIBUTIONS TO KNOWLEDGE", "AREAS FOR FURTHER STUDIES", "CONCLUSION"],
 );
-check("the conclusion is the last section, not the middle one", NALT_SECTIONS.LAW_DOCTRINAL[5][3] === "CONCLUSION");
+check("the conclusion is the last section, not the middle one", NALT_SECTIONS.LAW_DOCTRINAL[5][4] === "CONCLUSION");
 check("Contributions to Knowledge is a section of its own", NALT_SECTIONS.LAW_DOCTRINAL[5].includes("CONTRIBUTIONS TO KNOWLEDGE"));
 check("no chapter list carries an Introduction section", !([1, 2, 5] as const).some((n) => NALT_SECTIONS.LAW_DOCTRINAL[n].some((s) => /^INTRODUCTION$/.test(s))));
 check("the final chapter is the same under both approaches", JSON.stringify(NALT_SECTIONS.LAW_DOCTRINAL[5]) === JSON.stringify(NALT_SECTIONS.LAW_NON_DOCTRINAL[5]));
