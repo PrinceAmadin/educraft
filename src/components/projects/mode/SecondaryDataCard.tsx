@@ -91,7 +91,7 @@ export function SecondaryDataCard({
   const collecting = status.collection?.status === "PLANNING" || status.collection?.status === "COLLECTING";
   const companyFiles = Boolean(status.collection?.takesFiles);
   /** Nothing to press while the reports are awaited, being read or ready: the panel above has the buttons. */
-  const nothingToFetch = companyFiles && ["WAITING_FILES", "COLLECTING", "READY"].includes(status.collection!.status);
+  const nothingToFetch = companyFiles && status.collection!.finds && ["COLLECTING", "READY"].includes(status.collection!.status);
   const blocked = status.chapterFourStarted
     ? "Chapter 4 has been started from this data, so it can no longer change."
     : !status.chapterThreeReady
@@ -116,7 +116,7 @@ export function SecondaryDataCard({
                 ? `Read from the companies' audited accounts and accepted ${formatDateTime(data.fetchedAt)}. Chapters 4 and 5 are written from it.`
                 : `Fetched ${formatDateTime(data.fetchedAt)} for the model in Chapter 3 (each variable's source is below). Chapters 4 and 5 are written from it.`
             : companyFiles
-              ? "This study follows companies, so its data comes from their annual reports, uploaded below. Chapters 4 and 5 are written from it."
+              ? "This study follows companies, so its data comes from their annual reports: found on their own websites, read before for another project, or uploaded below. Chapters 4 and 5 are written from it."
               : "Once Chapter 3 is written, the data for its model is fetched from the sources for this department. Chapters 4 and 5 are written from it."}
         </p>
         {status.routing && !companyFiles ? (
@@ -147,7 +147,7 @@ export function SecondaryDataCard({
       {nothingToFetch && !blocked ? null : <div className="flex flex-wrap items-center gap-3">
         <Button type="button" variant={data ? "outline" : "default"} onClick={() => void fetchData()} disabled={busy || collecting || Boolean(blocked)}>
           {busy ? <LuLoaderCircle className="animate-spin" aria-hidden /> : <LuRefreshCw aria-hidden />}
-          {busy ? "Fetching…" : collecting ? "Collecting…" : companyFiles ? "Read the reports again" : status.collection ? "Collect again" : data ? "Fetch again" : "Fetch data"}
+          {busy ? "Fetching…" : collecting ? "Collecting…" : companyFiles ? (status.collection!.finds ? "Look for the reports again" : "Find the reports online") : status.collection ? "Collect again" : data ? "Fetch again" : "Fetch data"}
         </Button>
         {busy ? <p className="text-xs text-muted-foreground">This takes a few seconds.</p> : blocked ? <p className="text-xs text-muted-foreground">{blocked}</p> : null}
       </div>}

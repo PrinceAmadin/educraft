@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { LuBuilding2, LuCircleCheck, LuDownload, LuFileSearch, LuLoaderCircle, LuSquare, LuTriangleAlert, LuX } from "react-icons/lu";
+import { LuBuilding2, LuCircleCheck, LuCopy, LuDownload, LuFileSearch, LuLoaderCircle, LuSquare, LuTriangleAlert, LuX } from "react-icons/lu";
 import { DataFilesPicker } from "@/components/files/DataFilesPicker";
 import { Button } from "@/components/ui/button";
 import { REPORT_TARGET } from "@/lib/files/paths";
@@ -12,7 +12,7 @@ import type { SecondaryDataStatus } from "@/lib/services/secondary-data";
 const POLL_MS = 10_000;
 const HEADING: Record<string, string> = {
   WAITING_FILES: "Upload the companies' annual reports",
-  PLANNING: "Finding the companies' accounts",
+  PLANNING: "Finding the companies' annual reports",
   COLLECTING: "Reading the companies' accounts",
   READY: "Company figures ready to check",
   STOPPED: "Collection stopped",
@@ -43,6 +43,7 @@ export function CompanyCollectionPanel({
   const [uploading, setUploading] = React.useState(false);
   const [round, setRound] = React.useState(0);
   const [error, setError] = React.useState<string | null>(null);
+  const [copied, setCopied] = React.useState(false);
   const running = collection.status === "PLANNING" || collection.status === "COLLECTING";
   const canUse = (collection.status === "READY" || collection.status === "STOPPED") && collection.coverage.some((c) => c.filled > 0);
 
@@ -95,12 +96,60 @@ export function CompanyCollectionPanel({
             annual reports read, {collection.companies.length} companies.
           </p>
         ) : null}
+        {collection.finds && collection.read ? (
+          <p className="text-sm text-muted-foreground">
+            {[
+              collection.found.website ? `${collection.found.website} from the companies' websites` : null,
+              collection.found.shared ? `${collection.found.shared} already read for other projects` : null,
+              collection.found.upload ? `${collection.found.upload} uploaded here` : null,
+            ]
+              .filter(Boolean)
+              .join(", ")}
+            .
+          </p>
+        ) : null}
         {collection.note ? <p className={`text-sm ${collection.status === "FAILED" ? "text-danger" : "text-muted-foreground"}`}>{collection.note}</p> : null}
       </div>
 
       {collection.total ? (
         <div className="h-1.5 overflow-hidden rounded-full bg-border/60" role="progressbar" aria-label="Annual reports read" aria-valuemin={0} aria-valuemax={collection.total} aria-valuenow={collection.read}>
           <div className="h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${Math.round((100 * collection.read) / collection.total)}%` }} />
+        </div>
+      ) : null}
+
+      {collection.finds && !running && (collection.missing.length || collection.refusedSites.length) ? (
+        <div className="space-y-2 text-sm">
+          <p className="font-medium text-foreground">Reports still needed ({collection.missing.reduce((n, m) => n + m.years.length, 0)})</p>
+          <ul className="space-y-1 text-muted-foreground">
+            {collection.missing.map((m) => (
+              <li key={m.company}>
+                <span className="text-foreground">{m.company}:</span> {m.years.join(", ")}
+              </li>
+            ))}
+          </ul>
+          {collection.refusedSites.map((r) => (
+            <p key={r} className="text-gold">
+              {r}
+            </p>
+          ))}
+          {collection.clientRequest ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                void navigator.clipboard
+                  ?.writeText(collection.clientRequest!)
+                  .then(() => {
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 2_500);
+                  })
+                  .catch(() => setError("Could not copy. Select the list and copy it by hand."));
+              }}
+            >
+              {copied ? <LuCircleCheck aria-hidden /> : <LuCopy aria-hidden />}
+              {copied ? "Copied" : "Copy a request for the client"}
+            </Button>
+          ) : null}
         </div>
       ) : null}
 
@@ -114,7 +163,9 @@ export function CompanyCollectionPanel({
             </Button>
           ) : null}
           <p className="text-xs text-muted-foreground">
-            Upload one report for each company and year of the study, and for the year before it starts. A report also gives most of the figures for the year before its own, so a missing year can often be covered by the next report. EduCraft works out the company and the year by itself.
+            {collection.finds
+              ? "Upload only the reports still needed. EduCraft works out the company and the year by itself, and keeps what it reads for later projects."
+              : "Upload one report for each company and year of the study, and for the year before it starts. A report also gives most of the figures for the year before its own, so a missing year can often be covered by the next report. EduCraft works out the company and the year by itself."}
           </p>
         </div>
       ) : null}

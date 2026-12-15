@@ -321,8 +321,10 @@ export async function callClaudeWithWebSearch<T>({
   usage,
   webSearch,
   timeoutMs = 100_000,
+  model,
 }: ClaudeWebSearchInput): Promise<ClaudeWebSearchResult<T>> {
   const key = await apiKey();
+  const MODEL_USED = model ?? MODEL;
   const deadline = Date.now() + timeoutMs;
   const searchTool: Record<string, unknown> = { type: WEB_SEARCH_TOOL, name: "web_search", max_uses: webSearch.maxUses };
   if (webSearch.allowedDomains?.length) searchTool.allowed_domains = webSearch.allowedDomains;
@@ -347,7 +349,7 @@ export async function callClaudeWithWebSearch<T>({
       res = await fetch(ANTHROPIC_BASE_URL, {
         method: "POST",
         headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-        body: JSON.stringify({ model: MODEL, max_tokens: maxTokens, system, messages, tools, tool_choice: { type: "auto" } }),
+        body: JSON.stringify({ model: MODEL_USED, max_tokens: maxTokens, system, messages, tools, tool_choice: { type: "auto" } }),
         signal: AbortSignal.timeout(left),
       });
     } catch (error) {
@@ -358,7 +360,7 @@ export async function callClaudeWithWebSearch<T>({
         // and its searches cost $10 per 1,000 on top of the tokens.
         await logAiUsage({
           ...usage,
-          model: MODEL,
+          model: MODEL_USED,
           inputTokens: estimateInputTokens(system, JSON.stringify(messages)),
           outputTokens: 0,
           durationMs: Date.now() - startedAt,
@@ -374,7 +376,7 @@ export async function callClaudeWithWebSearch<T>({
     if (usage) {
       await logAiUsage({
         ...usage,
-        model: json?.model ?? MODEL,
+        model: json?.model ?? MODEL_USED,
         inputTokens: json?.usage?.input_tokens ?? 0,
         outputTokens: json?.usage?.output_tokens ?? 0,
         thinkingTokens: json?.usage?.output_tokens_details?.thinking_tokens ?? 0,

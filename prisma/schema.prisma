@@ -4253,10 +4253,26 @@ model ExchangeFiling {
   filedAt       DateTime
   /// The financial year of a set of audited annual accounts; null for anything else.
   financialYear Int?
+  /// EXCHANGE (the Exchange's index: used only with NGX Group's written consent) | UPLOAD (staff uploaded it for one project) | WEB (found on the company's own website, shared by every project)
+  source        String                @default("EXCHANGE")
+  /// The company's name reduced for matching across projects (companyKey() in company-web.ts); "" until known.
+  companyKey    String                @default("")
   reading       CompanyReportReading?
 
   @@index([symbol, financialYear])
   @@index([projectId])
+  @@index([companyKey, financialYear])
+}
+
+/// A company's own website, and whether HQ may download its reports by itself (its terms and robots.txt, checked once).
+model CompanyWebsite {
+  domain    String   @id
+  company   String
+  /// ALLOWED | REFUSED (its terms forbid automated downloads) | UNKNOWN (no terms found: allowed, robots.txt still applies)
+  verdict   String
+  reason    String?  @db.Text
+  termsUrl  String?
+  checkedAt DateTime @default(now()) @updatedAt
 }
 
 model CompanyReportReading {

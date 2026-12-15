@@ -27,6 +27,7 @@ import { estimateDataset, estimationText } from "../src/lib/data-fetchers/estima
 import { canUpload, contentTypeFor, maxBytesFor } from "../src/lib/files/policy";
 import { buildPrivatePath, parsePrivatePath, parseStoredPath, REPORT_TARGET } from "../src/lib/files/paths";
 import { changesWithUnit, itemsNeeded, parseFormula } from "../src/lib/data-fetchers/firm-measures";
+import { bestCopies, clientReportRequest, companyKey, documentLinks, isPdf, isPublicAddress, keysOf, missingYears, onCompanyDomain, robotsAllows, sameCompanyKey, siteDomain, yearList, yearsToRead, type ReportCopy } from "../src/lib/data-fetchers/company-web";
 import { obtainableDataNote } from "../src/lib/data-fetchers/obtainable";
 import { isOpenLicence, wdiCandidates } from "../src/lib/data-fetchers/wdi-search";
 import { FETCH_TIMEOUT_MS, FetchFailure, limiter, timedGetJson, type FetchLike, type RequestLogEntry } from "../src/lib/data-fetchers/timed-fetch";
@@ -771,6 +772,52 @@ async function main() {
   const p = buildPrivatePath({ projectDbId: "ckprojectid0000000000000", purpose: "source", targetId: "secondary-data", random: "a".repeat(24), ext: "csv" });
   check("the dataset path is a valid stored path", parseStoredPath(p)?.purpose === "source");
   check("…that no upload can use", parsePrivatePath(p) === null);
+
+  // ─── Company reports on the companies' own websites, and the shared library (14 Dec 2026) ───
+  check("a holding company and its bank share a key", companyKey("Guaranty Trust Holding Company Plc") === companyKey("GUARANTY TRUST BANK PLC"), [companyKey("Guaranty Trust Holding Company Plc"), companyKey("GUARANTY TRUST BANK PLC")]);
+  check("Access Bank and Access Holdings share a key", companyKey("Access Bank Plc") === "access" && companyKey("Access Holdings Plc") === "access");
+  check("insurers keep the word insurance", companyKey("AIICO Insurance Plc") === "aiico insurance");
+  check("& is and, punctuation goes", companyKey("Cadbury Nigeria Plc.") === "cadbury" && companyKey("A & B Co.") === companyKey("A and B Company"));
+  check("a name of filler words alone keeps them", companyKey("The Bank Plc") === "the bank plc");
+  check("former names give more keys", keysOf({ name: "Access Holdings Plc", aliases: ["Diamond Bank Plc"] }).join("|") === "access|diamond");
+  check("same company under a longer name", sameCompanyKey("zenith", "zenith international"));
+  check("…whole words only", !sameCompanyKey("fidelity", "fid") && !sameCompanyKey("", "x") && !sameCompanyKey("union", "unity"));
+  check("website from a full address", siteDomain("https://www.ZenithBank.com/investors") === "zenithbank.com" && siteDomain("aiicoplc.com.ng") === "aiicoplc.com.ng");
+  check("no website from junk or an IP", siteDomain("") === null && siteDomain("not a site") === null && siteDomain("http://10.0.0.1/x") === null);
+  check("a report on the company's own site or subdomain", onCompanyDomain("https://ir.zenithbank.com/a.pdf", "zenithbank.com") && onCompanyDomain("https://www.zenithbank.com/a.pdf", "zenithbank.com"));
+  check("…never another site, http, a look-alike or a port", !onCompanyDomain("https://zenithbank.com.evil.io/a.pdf", "zenithbank.com") && !onCompanyDomain("http://zenithbank.com/a.pdf", "zenithbank.com") && !onCompanyDomain("https://notzenithbank.com/a.pdf", "zenithbank.com") && !onCompanyDomain("https://zenithbank.com:8443/a.pdf", "zenithbank.com") && !onCompanyDomain("https://u:p@zenithbank.com/a.pdf", "zenithbank.com"));
+  check("private and loopback addresses are refused", ["127.0.0.1", "10.2.3.4", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:127.0.0.1"].every((a) => !isPublicAddress(a)));
+  check("public addresses pass", ["41.58.1.1", "8.8.8.8", "172.32.0.1", "2a00:1450:4001::1"].every(isPublicAddress));
+  check("a PDF is told by its first bytes", isPdf(new TextEncoder().encode("%PDF-1.7 x")) && !isPdf(new TextEncoder().encode("<html>")));
+  const robots = "User-agent: *\nDisallow: /private/\nAllow: /private/reports/\nDisallow: /*.zip$\n\nUser-agent: BadBot\nDisallow: /";
+  check("robots.txt: allowed outside the rules", robotsAllows(robots, "/investors/ar2019.pdf"));
+  check("robots.txt: a disallowed folder", !robotsAllows(robots, "/private/x.pdf"));
+  check("robots.txt: the longer Allow wins", robotsAllows(robots, "/private/reports/ar.pdf"));
+  check("robots.txt: wildcards and $", !robotsAllows(robots, "/files/a.zip") && robotsAllows(robots, "/files/a.zip.pdf"));
+  check("robots.txt: another bot's group is not ours", robotsAllows("User-agent: BadBot\nDisallow: /", "/a.pdf"));
+  check("robots.txt: our own group wins over *", !robotsAllows("User-agent: *\nAllow: /\n\nUser-agent: EduCraft\nDisallow: /reports/", "/reports/a.pdf"));
+  check("robots.txt: an empty file allows everything", robotsAllows("", "/a.pdf"));
+  const copy = (c: Partial<ReportCopy>): ReportCopy => ({ id: 1, source: "WEB", companyKey: "zenith", financialYear: 2019, own: false, status: null, attempts: 0, asked: [], ...c });
+  const pick = (cs: ReportCopy[], items = ["total_assets"]) => bestCopies(cs, items).get("zenith|2019")?.id;
+  check("a copy already read with every item wins", pick([copy({ id: 1 }), copy({ id: 2, source: "UPLOAD", own: true }), copy({ id: 3, status: "READ", asked: ["total_assets"] })]) === 3);
+  check("…over one read with only some", pick([copy({ id: 4, status: "READ", asked: ["x"] }), copy({ id: 5, status: "READ", asked: ["total_assets"] })]) === 5);
+  check("this project's upload beats a website copy", pick([copy({ id: 6 }), copy({ id: 7, source: "UPLOAD", own: true })]) === 7);
+  check("scanned and spent copies are left out", pick([copy({ id: 8, status: "SCANNED" }), copy({ id: 9, status: "FAILED", attempts: 3 })]) === undefined);
+  check("a copy that failed once is tried again", pick([copy({ id: 10, status: "FAILED", attempts: 1 })]) === 10);
+  check("every year read when board figures are needed", yearsToRead([2019, 2020, 2021], true).join() === "2021,2020,2019");
+  check("money only: every other year, the comparatives cover the rest", yearsToRead([2018, 2019, 2020, 2021], false).join() === "2021,2019");
+  check("a gap the next report covers is not missing", missingYears([2016, 2018], 2014, 2018, false).join() === "2014");
+  check("…unless every year is needed", missingYears([2016, 2018], 2014, 2018, true).join() === "2014,2015,2017");
+  check("years written as ranges", yearList([2014, 2015, 2016, 2019, 2021, 2022]) === "2014 to 2016, 2019, 2021, 2022");
+  const ask = clientReportRequest("EC-00063", [{ company: "Zenith Bank Plc", years: [2014, 2015, 2016] }, { company: "Wema Bank Plc", years: [] }]);
+  check("the client request names the project, company and years", Boolean(ask?.includes("EC-00063") && ask.includes("Zenith Bank Plc: 2014 to 2016") && !ask.includes("Wema")));
+  check("…in plain words, nothing about automation", Boolean(ask && !/(AI|Claude|automat|robot|scrap)/i.test(ask)));
+  const irPage = `<a href="/investors/AR-2019.pdf">2019 Annual Report</a> <a href='https://ir.x.com/fs2018.pdf?v=1'><span>Audited Financial Statements 2018</span></a> <a href="/about">About us</a> <a href="javascript:void(0)">x</a> <a href="http://x.com/old.pdf">old</a> <a href="/investors/AR-2019.pdf">again</a> <a href="/dl?id=7">Download 2017 annual report</a>`;
+  const links = documentLinks(irPage, "https://www.x.com/investors/reports");
+  check("report links read off a page, resolved, deduplicated", links.map((l) => l.url).join(" ") === "https://www.x.com/investors/AR-2019.pdf https://ir.x.com/fs2018.pdf?v=1 https://www.x.com/dl?id=7", links);
+  check("…with their text, tags removed", links[1]?.text === "Audited Financial Statements 2018");
+  check("…never plain http, scripts or ordinary pages", !links.some((l) => /about|javascript|http:/.test(l.url)));
+  check("no request when nothing is missing", clientReportRequest("EC-1", [{ company: "X", years: [] }]) === null);
 
   if (failures.length) {
     console.error(`${failures.length} FAILED:\n  - ${failures.join("\n  - ")}`);
