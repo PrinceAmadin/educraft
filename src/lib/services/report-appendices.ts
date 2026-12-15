@@ -34,6 +34,7 @@ import {
   APPENDIX_TEXT,
   KIND_TITLES,
   MAX_PICTURES,
+  buildProjectFiles,
   carriedShape,
   checkWritten,
   codeBlock,
@@ -156,6 +157,8 @@ interface FileRow {
   category: string;
   extractedText: string | null;
   blobPathname: string | null;
+  /** The data pause the file came with (null for the Mode 5 dataset). */
+  pause: { afterChapter: number } | null;
 }
 
 /** The files a report's appendices may carry: every file of a VERIFIED data pause, and the Mode 5 dataset. */
@@ -167,7 +170,7 @@ async function carriedFiles(projectDbId: string): Promise<FileRow[]> {
       OR: [{ category: "data_upload", pause: { status: "RESUMED" } }, { category: "secondary_data" }],
     },
     orderBy: { createdAt: "asc" },
-    select: { id: true, fileName: true, category: true, extractedText: true, blobPathname: true },
+    select: { id: true, fileName: true, category: true, extractedText: true, blobPathname: true, pause: { select: { afterChapter: true } } },
   });
 }
 
@@ -190,13 +193,15 @@ function sentCode(files: FileRow[]): boolean {
  * file (the build). A file that cannot be read is left out with a note, never a failed build.
  */
 async function carriedAppendices(
-  files: FileRow[],
+  allFiles: FileRow[],
   ctx: { section: SectionKey | null; mode: number | null },
   withContent: boolean,
 ): Promise<{ list: (AppendixDoc & { fileNames: string[] })[]; notes: string[] }> {
   const list: (AppendixDoc & { fileNames: string[] })[] = [];
   const notes: string[] = [];
   const pdfs: string[] = [];
+  const { files, dropped } = buildProjectFiles(allFiles, ctx.mode);
+  if (dropped.length) notes.push(`Not carried (a build project carries its latest screenshots and no Word notes): ${dropped.join(", ")}.`);
   const pictures = files.filter((f) => carriedShape(f.fileName) === "PICTURE").slice(0, MAX_PICTURES);
   const code = files.filter((f) => carriedShape(f.fileName) === "CODE");
   for (const f of files) {

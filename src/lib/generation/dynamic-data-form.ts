@@ -21,6 +21,7 @@ import { callClaudeForJson } from "@/lib/anthropic";
 import type { AiUsageContext } from "@/lib/ai-usage-log";
 import { MODE_NAMES, type ResearchModeNumber } from "@/lib/generation/department-map";
 import { listFrom } from "@/lib/research/source-policy";
+import { CODE_FILE_EXTENSIONS } from "@/lib/files/policy";
 import type { PauseKind } from "./pause-points";
 
 // ─── Where the pipeline pauses ───────────────────────────────────────────────
@@ -35,7 +36,9 @@ export type DataFieldType = (typeof FIELD_TYPES)[number];
 /** What each mode's worker may send (Claude reads PDFs and images; we read Word, Excel and CSV). */
 export const MODE_FORMATS: Record<number, readonly string[]> = {
   2: ["pdf", "xlsx", "csv", "docx"],
-  3: ["pdf", "png", "jpg", "docx"],
+  // Mode 3 also takes the program's own source files and the test run's console output as text
+  // (founder, 15 Dec 2026): both are printed as they are, so they are asked for, never written.
+  3: ["pdf", "png", "jpg", "docx", ...CODE_FILE_EXTENSIONS],
   4: ["pdf", "xlsx", "csv", "docx", "png", "jpg"],
   // Mode 6: a qualitative study's evidence is transcripts (docx, pdf) and, often in Nigeria,
   // photographs or scans of handwritten field notes (png, jpg). xlsx and csv are here because a
@@ -129,6 +132,15 @@ export const DATA_FORM_TEXT = {
    */
   qualitative:
     "This is a QUALITATIVE project (Mode 6): the student interviewed people or ran focus groups, and the evidence is what participants said in their own words. Do NOT ask for questionnaires, a data sheet with one row per respondent, SPSS output, reliability tests or any statistics -- none of that exists here. Ask for the interview or focus-group TRANSCRIPTS (as Word or PDF, one file per participant or all of them in one document), the interview guide they actually used, and their own coding or theme notes if they have any. The short questions should ask how many people took part, their roles, how long the interviews ran, how the participants were chosen, and whether anything changed from the plan. The checklist lines should be about what the transcripts must show -- every participant, the full exchange rather than a summary, and enough material on each objective -- never about tables or test results.",
+  /**
+   * Mode 3 (build), founder 15 Dec 2026 (EC-00032): Chapter Three shows the system as handed in and
+   * Chapter Four is the evidence that it works, so the requests ask for exactly that material. These
+   * go last and replace the survey wording (questionnaires, SPSS) above them.
+   */
+  buildSpecification:
+    "This is a BUILD project (Mode 3). Ask for screenshots of the version of the system the student will hand in, one per page or function, each showing it in use with real data (not an empty form or an earlier version); the list of tools, languages and libraries with their versions; and the main source code files themselves (.py, .ts, .js, .php, .java and similar), which are printed in the appendix as they are. Do not ask for a written description of tools or modules as a Word document: the chapter describes them.",
+  buildResults:
+    "This is a BUILD project (Mode 3): Chapter 4 is the evidence that the system works, shown as the system produced it. Ask for: a screenshot of every function the system promised, showing its result (for example a prediction with its explanation, a processed batch, a generated report); any report or file the system exports (PDF or CSV); the console output of the automated test run, complete, as a text file or screenshot (for example the output of npm test or pytest); the output of any training or build run that produced results; and the measured response times if the student has them. If any screen has changed since the earlier screenshots, ask for the new ones: the report must show the current system only. Do not ask for test-case tables or written test records; the short questions ask how and when the tests were run and on what computer and browser.",
   dataFrom: {
     RAW: "This order includes EduCraft's data analysis: ask the student for the data they collected (for example the completed questionnaires, as scans or clear photos, or a data sheet with one row per respondent; or their laboratory readings or test records), never for analysis output. The checklist says what the raw data must include (every item, every respondent or reading, the demographic questions) so the analysis can be run.",
     ANALYSED:
@@ -169,6 +181,7 @@ export function dataFormUserPrompt(ctx: DataFormContext): string {
   if (ctx.kind === "RESULTS") lines.push(DATA_FORM_TEXT.dataFrom[ctx.dataFrom]);
   // Last, so it overrides the survey wording above it.
   if (ctx.mode === 6) lines.push(DATA_FORM_TEXT.qualitative);
+  if (ctx.mode === 3) lines.push(ctx.kind === "RESULTS" ? DATA_FORM_TEXT.buildResults : DATA_FORM_TEXT.buildSpecification);
   if (ctx.kind === "RESULTS" && ctx.checklist.length) lines.push("", DATA_FORM_TEXT.checklistIntro, ...ctx.checklist.map((c) => `- ${c}`));
   const perChapter = Math.floor(CHAPTER_CHARS / Math.max(1, ctx.chapters.length));
   for (const ch of ctx.chapters) {

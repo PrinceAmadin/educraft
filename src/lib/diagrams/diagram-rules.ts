@@ -42,9 +42,20 @@ export function classifyFigure(description: string): FigureKind {
   return STRUCTURE.test(description) ? "diagram" : "evidence";
 }
 
-/** The placeholders in a text, in order, with whether each is drawn. */
-export function figurePlaceholders(text: string): { placeholder: string; description: string; kind: FigureKind }[] {
-  return [...text.matchAll(FIGURE_PLACEHOLDER_LINE)].map((m) => ({ placeholder: m[0], description: m[1], kind: classifyFigure(m[1]) }));
+/**
+ * Whether HQ may draw diagrams in this chapter. A build project's (Mode 3) Chapter Four is the
+ * evidence that the delivered system works: every figure in it is a screenshot of the running
+ * system, a report it exported, or real test or training output, supplied by the specialist.
+ * A drawn diagram there reads as padding to a supervisor (founder, 15 Dec 2026, EC-00032), so
+ * none is drawn, whatever the placeholder says; structural diagrams belong to Chapter Three.
+ */
+export function chapterDrawsDiagrams(mode: number | null | undefined, chapter: number): boolean {
+  return !(mode === 3 && chapter === 4);
+}
+
+/** The placeholders in a text, in order, with whether each is drawn (none, when `evidenceOnly`). */
+export function figurePlaceholders(text: string, opts: { evidenceOnly?: boolean } = {}): { placeholder: string; description: string; kind: FigureKind }[] {
+  return [...text.matchAll(FIGURE_PLACEHOLDER_LINE)].map((m) => ({ placeholder: m[0], description: m[1], kind: opts.evidenceOnly ? "evidence" : classifyFigure(m[1]) }));
 }
 
 export const MAX_DOT_CHARS = 20_000;

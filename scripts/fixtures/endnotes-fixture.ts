@@ -259,12 +259,6 @@ export function endnotesChapters(): { number: number; text: string }[] {
     "Regulators should weigh the customs of the market when they judge rules on agent fees.",
     "Agents should be trained in handling failed transfers, since a single failure costs them the trust of a trader.",
   );
-  c5.h2("5.3 Suggestions for Further Study");
-  c5.p(
-    "Later work could follow a small group of traders over several years to see how the meaning of money changes with habit.",
-    "Studies in markets outside Lagos would show whether these customs travel.",
-    "The place of older traders, who keep cash longest, deserves a study of its own.",
-  );
   c5.endPart();
 
   return [c1, c2, c3, c4, c5].map((c, i) => ({ number: i + 1, text: c.text() }));
