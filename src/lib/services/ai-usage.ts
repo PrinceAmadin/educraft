@@ -443,6 +443,7 @@ export const KNOWN_SUBSYSTEMS = [
   "quality_gate",
   "data_pause",
   "secondary_data",
+  "company_data",
   "preliminary_pages",
 ] as const;
 export type KnownSubsystem = (typeof KNOWN_SUBSYSTEMS)[number] | "other";

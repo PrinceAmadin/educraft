@@ -40,7 +40,7 @@ export function ReconciliationTable({ rows }: { rows: ReconciliationRow[] }) {
       <EmptyState
         icon={LuCheck}
         title="Nothing to reconcile"
-        description="No successful Paystack transactions in this window yet."
+        description="No successful online payments in this window yet."
         className="py-10"
       />
     );
@@ -73,6 +73,7 @@ export function ReconciliationTable({ rows }: { rows: ReconciliationRow[] }) {
                 >
                   {r.ourStatus === "Deleted" ? "Deleted test project" : r.ourStatus}
                 </span>
+                <span className="rounded-full bg-elevated px-2 py-0.5 text-[11px] text-muted-foreground">{r.provider}</span>
                 {r.channel ? (
                   <span className="rounded-full bg-elevated px-2 py-0.5 text-[11px] text-muted-foreground">
                     {r.channel}
@@ -81,7 +82,7 @@ export function ReconciliationTable({ rows }: { rows: ReconciliationRow[] }) {
               </div>
               <p className="mt-1 font-mono text-xs text-muted-foreground">{r.reference}</p>
               <p className="mt-1 text-xs text-muted-foreground">
-                {r.paidAt ? formatDateTime(r.paidAt) : "No paid-at date from Paystack"}
+                {r.paidAt ? formatDateTime(r.paidAt) : `No paid-at date from ${r.provider}`}
               </p>
               {result ? (
                 <p className={cn("mt-1.5 flex items-center gap-1.5 text-xs", result.ok ? "text-success" : "text-danger")}>

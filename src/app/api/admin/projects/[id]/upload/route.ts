@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/api";
 import { db } from "@/lib/db";
-import { MESSAGE_TARGET } from "@/lib/files/paths";
+import { MESSAGE_TARGET, REPORT_TARGET } from "@/lib/files/paths";
 import { handleUploadRequest } from "@/lib/files/upload-route";
+import { reportUploadRefusal } from "@/lib/services/company-collection";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     projectDbId: project.id,
     checkTarget: async (purpose, targetId) => {
       if (purpose === "message") return targetId === MESSAGE_TARGET ? null : "Invalid upload.";
+      if (purpose === "report") return targetId === REPORT_TARGET ? reportUploadRefusal(project.id) : "Invalid upload.";
       if (purpose === "data") {
         // D4: the founder or COO adds files to a data pause the way a specialist would.
         const pause = await db.pipelinePause.findFirst({

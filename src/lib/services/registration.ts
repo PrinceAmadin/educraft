@@ -45,6 +45,7 @@ const ACTION_SELECT = {
   additionalData: true,
   matricNumber: true,
   supervisorName: true,
+  otherSupervisors: true,
   hodName: true,
   client: { select: { fullName: true } },
 } satisfies Prisma.ProjectSelect;
@@ -284,6 +285,7 @@ export async function createOtherProjects(projectDbId: string, actorId: string):
           proBono: false,
           matricNumber: p.matricNumber ?? "",
           supervisorName: p.supervisorName ?? "",
+          otherSupervisors: p.otherSupervisors ?? "",
           hodName: p.hodName ?? "",
           specialInstructions: `Registered together with ${p.projectId}.`,
         },

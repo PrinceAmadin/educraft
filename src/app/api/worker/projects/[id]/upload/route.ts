@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireWorker } from "@/lib/api";
 import { db } from "@/lib/db";
 import { handleUploadRequest } from "@/lib/files/upload-route";
+import { reportUploadRefusal } from "@/lib/services/company-collection";
+import { REPORT_TARGET } from "@/lib/files/paths";
 import { canSubmitDeliverable, whySubmitClosed } from "@/lib/services/deliverables";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +24,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     role: "WORKER",
     projectDbId: project.id,
     checkTarget: async (purpose, targetId) => {
+      if (purpose === "report") return targetId === REPORT_TARGET ? reportUploadRefusal(project.id) : "Invalid upload.";
       if (purpose === "data") {
         // D3c/D4: the specialist's own files, only into this project's active pause once its request is ready.
         const pause = await db.pipelinePause.findFirst({

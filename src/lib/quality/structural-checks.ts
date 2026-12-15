@@ -15,7 +15,7 @@ import { countWords, missingHeadings } from "@/lib/generation/chapter-plan";
 import type { SectionKey } from "@/lib/generation/department-map";
 import type { CitationMatch } from "./citation-check";
 import { normaliseForMatch, plainText } from "./prose";
-import { forbidsDiscussionInChapterFour, requiredSections, type SectionContext } from "./required-sections";
+import { CHAPTER_FIVE_FORBIDDEN, CHAPTER_FIVE_MAX_SECTIONS, forbidsDiscussionInChapterFour, houseChapterFiveRule, requiredSections, type SectionContext } from "./required-sections";
 import { result, shortQuote, type CheckResult, type QualityIssue, type Severity } from "./types";
 import { abstractBand } from "@/lib/generation/preliminary-pages-rules";
 import { collectFootnotes } from "@/lib/assembly/footnotes";
@@ -315,6 +315,18 @@ export function runStructuralChecks(input: StructuralInput): CheckResult[] {
     if (n === 4 && forbidsDiscussionInChapterFour(input.section, sectionCtx)) {
       const d = c.headings.find((h) => h.level === 2 && /discussion/i.test(h.text));
       if (d) issues.push({ level: "FAIL", message: "Chapter Four has a Discussion section; in this department the discussion belongs to Chapter Five.", chapter: 4, quote: d.text, fix: "Move the discussion to Chapter Five." });
+    }
+    // Chapter Five: four numbered sections at most, and no limitations or further study (founder,
+    // 15 Dec 2026). A supervisor's own table of contents is held to above instead and wins, and so
+    // does an external departmental guideline (NALT's law Chapter Five keeps its further studies).
+    if (n === 5 && houseChapterFiveRule(input.section)) {
+      const h2 = c.headings.filter((h) => h.level === 2);
+      if (h2.length > CHAPTER_FIVE_MAX_SECTIONS) {
+        issues.push({ level: "FAIL", message: `Chapter Five has ${h2.length} sections; it has ${CHAPTER_FIVE_MAX_SECTIONS} at most.`, chapter: 5, quote: h2[CHAPTER_FIVE_MAX_SECTIONS].text, fix: "Fold the extra sections into the summary, conclusion and recommendations." });
+      }
+      for (const h of c.headings.filter((x) => x.level <= 3 && CHAPTER_FIVE_FORBIDDEN.test(x.text))) {
+        issues.push({ level: "FAIL", message: "Chapter Five has a limitations, further study or future work section; this report has none.", chapter: 5, quote: h.text, fix: "Remove it. A limitation a reader must know is stated in Chapter One (Scope and Limitations of the Study)." });
+      }
     }
     push(id, issues, `All ${req.length} sections the chapter instructions require are there.`);
   }

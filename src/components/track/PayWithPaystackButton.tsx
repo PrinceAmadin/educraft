@@ -48,7 +48,7 @@ export function PayWithPaystackButton({
     <div className="space-y-2">
       <Button onClick={handlePay} disabled={loading} className="w-full">
         {loading ? <LuLoaderCircle className="size-4 animate-spin" aria-hidden /> : null}
-        {loading ? "Redirecting to Paystack…" : label}
+        {loading ? "Opening the payment page…" : label}
       </Button>
       {error ? <p className="text-sm text-danger">{error}</p> : null}
     </div>

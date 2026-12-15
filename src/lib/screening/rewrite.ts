@@ -42,6 +42,7 @@ export function rewriteRulesLeft(text: string): { rule: VoiceRule; label: string
     meta: "Meta-commentary",
     cross_reference: "Cross-reference",
     first_person: "First person",
+    stock_thanks: "First person",
     vague: "Vague qualifier",
     weak_verb: "Weak verb",
     thin: "Thin",

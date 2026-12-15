@@ -97,7 +97,7 @@ const quiet = cleanupWarnings({
 });
 check("no flag and no signal says so", quiet[0] === CLEANUP_TEXT.noSignal);
 check("hand-recorded money is warned", quiet.some((w) => w.includes("₦40,500")));
-check("Paystack money is warned, with where real money would still be", quiet.some((w) => w.includes("₦31,500") && w.includes("Paystack") && w.includes("still in your Paystack balance")));
+check("Paystack money is warned, with where real money would still be", quiet.some((w) => w.includes("₦31,500") && w.includes("paid online") && w.includes("still with the payment provider")));
 check("a pot left below zero is warned with both figures", quiet.some((w) => w.includes("Claude API pot") && w.includes("₦0") && w.includes("3,163")));
 check("a tier drop is warned", quiet.some((w) => w.includes("Silver to Bronze")));
 check("AI spend is kept and says so", quiet.some((w) => w.includes("stays in AI usage")));

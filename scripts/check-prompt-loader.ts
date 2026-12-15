@@ -352,6 +352,29 @@ async function main() {
   has("Chemistry Chapter 5 replaces the discussion sections", chem5.text, LOADER_TEXT.combinedResultsCh5);
   has("Chemistry Chapter 5 uses a summary-chapter length", chem5.text, /8–14 pages\s+— enforced/);
   has("Chemistry without a sample description gets the generic wording", chem5.text, LOADER_TEXT.nonHumanSamples(LOADER_TEXT.nonHumanDefault));
+  // Founder, 15 Dec 2026 (EC-00032): four sections at most in Chapter Five, limitations in Chapter One,
+  // and a build project's Chapter Three shows the current build while its Chapter Four is evidence only.
+  has("every non-law Chapter 5 gets the four-section note", chem5.text, LOADER_TEXT.chapterFiveFourSections);
+  has("…a computing Chapter 5 as well", (await loadChapterPrompt(input({ chapter: 5, department: "Computer Science", mode: 3 }))).text, LOADER_TEXT.chapterFiveFourSections);
+  {
+    // An external departmental guideline wins over the house rule: NALT's law Chapter Five keeps Areas for Further Studies.
+    const law5 = (await loadChapterPrompt(input({ chapter: 5, department: "Law", mode: 1 }))).text;
+    lacks("a NALT law Chapter 5 does not get the four-section note", law5, LOADER_TEXT.chapterFiveFourSections);
+    has("…and keeps its five sections with Areas for Further Studies", law5, "5.4 AREAS FOR FURTHER STUDIES");
+    const { houseChapterFiveRule } = await import("../src/lib/quality/required-sections");
+    expect("the house rule covers computing but not NALT law", [houseChapterFiveRule("COMPUTER_SCIENCE"), houseChapterFiveRule("LAW_DOCTRINAL"), houseChapterFiveRule("LAW_NON_DOCTRINAL")].join(), "true,false,false");
+  }
+  has("Chapter 1 is told where limitations go",(await loadChapterPrompt(input({ chapter: 1, department: "Marketing", mode: 2 }))).text, LOADER_TEXT.chapterOneLimitations);
+  has("a build project's Chapter 3 shows the current build", (await loadChapterPrompt(input({ chapter: 3, department: "Computer Science", mode: 3 }))).text, LOADER_TEXT.buildChapterThree);
+  const cs4 = (await loadChapterPrompt(input({ chapter: 4, department: "Computer Science", mode: 3 }))).text;
+  has("a build project's Chapter 4 is evidence only", cs4, LOADER_TEXT.buildChapterFour);
+  {
+    const { chapterDrawsDiagrams, figurePlaceholders } = await import("../src/lib/diagrams/diagram-rules");
+    const ph = "[FIGURE PLACEHOLDER: Flowchart of the testing process from unit tests to acceptance]";
+    expect("HQ draws no diagram in a build project's Chapter 4", [chapterDrawsDiagrams(3, 4), chapterDrawsDiagrams(3, 3), chapterDrawsDiagrams(2, 4)].join(), "false,true,true");
+    expect("…so a flowchart placeholder there stays evidence for the specialist", `${figurePlaceholders(ph, { evidenceOnly: true })[0]?.kind}/${figurePlaceholders(ph)[0]?.kind}`, "evidence/diagram");
+  }
+  lacks("a survey Chapter 4 does not get the build note",(await loadChapterPrompt(input({ chapter: 4, department: "Marketing", mode: 2 }))).text, "This is a build project");
   const chemSurvey = await loadChapterPrompt(input({ chapter: 3, department: "Chemistry", mode: 2 }));
   expect("Chemistry on a Mode 2 survey goes to BUSINESS", chemSurvey.section, "BUSINESS");
   lacks("…with no non-human note", chemSurvey.text, "samples are not human participants");
@@ -601,6 +624,13 @@ async function main() {
   has("D5 Ch4: what is missing", eco4.text, "NSE (All-share index): Not available");
   has("D5 Ch4: datasets are cited by name, not listed as references", eco4.text, LOADER_TEXT.secondaryDataCitation);
   expect("D5 Ch4: recorded in blocksUsed", eco4.blocksUsed.includes("d5:dataset 2000-2023"), true);
+  const solved = { ...DATASET, results: "Table: fixed effects\nLEV | -0.0421 | 0.0102", resultsShape: "panel", regression: true } as NonNullable<ChapterPromptInput["secondaryData"]>;
+  const res4 = await loadChapterPrompt(input({ chapter: 4, department: "Economics", mode: 5, secondaryData: solved }));
+  has("company data Ch4: the computed results are in the prompt", res4.text, "LEV | -0.0421 | 0.0102");
+  lacks("company data Ch4: no placeholder once results exist", res4.text, LOADER_TEXT.secondaryDataPlaceholder);
+  const res5 = await loadChapterPrompt(input({ chapter: 5, department: "Economics", mode: 5, secondaryData: solved }));
+  lacks("company data Ch5: the results may be stated", res5.text, LOADER_TEXT.secondaryDataChapterFive);
+  has("Mode 5 Ch3: told what data can be obtained", (await loadChapterPrompt(input({ chapter: 3, department: "Accounting", mode: 5 }))).text, "every variable must be one that can be obtained");
   const eco5 = await loadChapterPrompt(input({ chapter: 5, department: "Economics", mode: 5, secondaryData: { ...DATASET, missing: [] } }));
   has("D5 Ch5: no estimation result may be stated", eco5.text, LOADER_TEXT.secondaryDataChapterFive);
   lacks("D5 Ch5: not the Chapter 4 table rule", eco5.text, LOADER_TEXT.secondaryDataPlaceholder);

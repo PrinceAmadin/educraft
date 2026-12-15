@@ -224,6 +224,7 @@ check("walk: a one-chapter order goes straight to the gate", story(1, [1]) === "
   const tired = decide({ ...f3, run: { ...f3.run, fetchAttempts: MAX_FETCH_ATTEMPTS } });
   check("Mode 5: three failed fetches need a person", tired.kind === "ATTENTION" && tired.reason === "DATA_FETCH_FAILED", tired);
   check("Mode 5: two failed fetches try again", decide({ ...f3, run: { ...f3.run, fetchAttempts: MAX_FETCH_ATTEMPTS - 1 } }).kind === "FETCH_DATA");
+  check("Mode 5: a company study waits for its annual reports, and a supplied dataset ends the wait", same(decide({ ...f3, companyDataPending: true }), { kind: "HOLD", reason: "COMPANY_DATA" }) && same(decide({ ...f3, companyDataPending: true, hasDataset: true }), { kind: "NEED_SLOT", chapter: 4 }));
   check("Mode 5: Chapters 1 to 3 need no dataset", same(decide(facts({ mode: 5, checkpoints: written(1), run: READ })), { kind: "NEED_SLOT", chapter: 2 }));
   check("only Mode 5 fetches", same(decide(facts({ mode: 1, checkpoints: written(1, 2, 3), run: READ })), { kind: "NEED_SLOT", chapter: 4 }));
 }

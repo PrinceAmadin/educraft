@@ -23,8 +23,8 @@ check("monthKey pads single-digit months", monthKey(new Date("2026-01-01T00:00:0
 check("monthKey uses local calendar year+month (Sept mid-day)", monthKey(new Date(2026, 8, 15, 12, 0)) === "2026-09");
 
 // ─── The known subsystems (six + preliminary_pages) ──────────────────────────
-check("seven subsystems are known", KNOWN_SUBSYSTEMS.length === 7, KNOWN_SUBSYSTEMS);
-for (const s of ["research_pipeline", "source_stage", "chapter_generation", "quality_gate", "data_pause", "secondary_data", "preliminary_pages"]) {
+check("eight subsystems are known", KNOWN_SUBSYSTEMS.length === 8, KNOWN_SUBSYSTEMS);
+for (const s of ["research_pipeline", "source_stage", "chapter_generation", "quality_gate", "data_pause", "secondary_data", "company_data", "preliminary_pages"]) {
   check(`${s} is a known subsystem`, (KNOWN_SUBSYSTEMS as readonly string[]).includes(s));
 }
 // D10's new subsystem is present

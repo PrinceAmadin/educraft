@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdminRoles, serverError } from "@/lib/api";
 import { MAX_UPLOAD_CHARS } from "@/lib/data-fetchers/uploaded-dataset";
+import { nudge } from "@/lib/generation/orchestrator";
 import { resolveGenerationProject } from "@/lib/generation/generate-chapter";
 import { projectNotFound, secondaryDataErrorBody } from "@/lib/generation/route-helpers";
 import { MAX_UPLOAD_SOURCE, secondaryDataResponse, SecondaryDataError, uploadSecondaryData } from "@/lib/services/secondary-data";
@@ -32,6 +33,8 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     const project = await resolveGenerationProject(params.id);
     if (!project) return projectNotFound();
     const result = await uploadSecondaryData(project.id, { userId: guard.session.userId, role: "ADMIN" }, parsed.data);
+    // The report was waiting for this data: carry it on now.
+    await nudge(project.id).catch(() => undefined);
     return NextResponse.json(secondaryDataResponse(result.projectCode, result), { headers: NO_STORE });
   } catch (error) {
     if (error instanceof SecondaryDataError) return NextResponse.json(secondaryDataErrorBody(error), { status: error.status, headers: NO_STORE });

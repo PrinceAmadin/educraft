@@ -53,6 +53,7 @@ import { isChapterService } from "@/lib/chapter-pricing";
 import { isReportTemplate } from "@/lib/generation/generation-state";
 import { workNoun, type DegreeLevel } from "@/lib/degree-level";
 import { chapterTitle } from "@/lib/generation/progress-events";
+import { joinNames, readSupervisors } from "@/lib/supervisors";
 import { CERTIFICATE_AWARDS, degreeName, getDegreeFromDepartment, lookupDepartment, resolveSection, type SectionKey } from "@/lib/generation/department-map";
 import { STYLE_LABEL, effectivePlacement } from "@/lib/generation/referencing";
 import { getApprovedModeSettings } from "@/lib/services/research-mode";
@@ -114,6 +115,8 @@ export interface AssemblyInput {
   faculty: string;
   department: string;
   supervisor: string | null;
+  /** Each has their own signature line on the certification page (founder, 15 Dec 2026). */
+  coSupervisors?: string[];
   hod: string | null;
   /** The month and year printed on the cover and title page. */
   submission: Date;
@@ -249,16 +252,18 @@ export const PRELIM_TEXT = {
     `${`A ${workNoun(level)} submitted to the Department of ${dept}, Faculty of ${faculty}, ${university}, in partial fulfilment of the requirements for the award of`.toUpperCase()} ${awardPhrase(degree, true)}`,
   by: "BY",
   supervisedBy: (name: string) => `SUPERVISED BY: ${name.toUpperCase()}`,
+  coSupervisedBy: (name: string) => `CO-SUPERVISOR: ${name.toUpperCase()}`,
   declaration: (title: string, dept: string, faculty: string, university: string, supervisor: string, level: DegreeLevel = "UNDERGRADUATE") =>
     `I hereby declare that this ${workNoun(level)} titled, "${title}", submitted to the Department of ${dept}, Faculty of ${faculty}, ${university}, is an original work carried out by me under the supervision of ${supervisor}. The work has not been submitted wholly or in part for the award of any degree in this or any other institution.`,
-  certification: (title: string, student: string, matric: string, dept: string, faculty: string, university: string, degree: string, level: DegreeLevel = "UNDERGRADUATE") =>
-    `This is to certify that this ${workNoun(level)} titled, "${title}", was carried out by ${student} (${matric}), of the Department of ${dept}, Faculty of ${faculty}, ${university}, under my supervision, and has been found suitable for the award of ${awardPhrase(degree)}.`,
+  certification: (title: string, student: string, matric: string, dept: string, faculty: string, university: string, degree: string, level: DegreeLevel = "UNDERGRADUATE", joint = false) =>
+    `This is to certify that this ${workNoun(level)} titled, "${title}", was carried out by ${student} (${matric}), of the Department of ${dept}, Faculty of ${faculty}, ${university}, under ${joint ? "our" : "my"} supervision, and has been found suitable for the award of ${awardPhrase(degree)}.`,
   /** `level` only changes the noun: "This project is dedicated…" becomes "This dissertation is dedicated…". */
   dedication: (level: DegreeLevel = "UNDERGRADUATE"): Record<string, string> => ({
     God: `This ${workNoun(level)} is dedicated to the Almighty God, the source of my wisdom, strength and understanding.`,
-    Family: `This ${workNoun(level)} is dedicated to my family, whose unwavering support, encouragement and sacrifices made this achievement possible.`,
-    Both: `This ${workNoun(level)} is dedicated to the Almighty God, for His grace and mercy, and to my family, whose unwavering support and sacrifices made this achievement possible.`,
+    Family: `This ${workNoun(level)} is dedicated to my family, whose support, encouragement and sacrifices made this achievement possible.`,
+    Both: `This ${workNoun(level)} is dedicated to the Almighty God, for His grace and mercy, and to my family, whose support and sacrifices made this achievement possible.`,
   }),
+  dedicatedTo: (who: string, level: DegreeLevel = "UNDERGRADUATE") => `This ${workNoun(level)} is dedicated to ${who}.`,
   dedicationPlaceholder: "[DEDICATION TO BE SUPPLIED]",
   acknowledgementPlaceholder: "[ACKNOWLEDGEMENT TO BE SUPPLIED]",
   acknowledgementFromOrder: (note: string) => `[FROM THE ORDER: ${note}]`,
@@ -273,6 +278,7 @@ export const PRELIM_TEXT = {
   signatureLine: "____________________________",
   date: "Date",
   projectSupervisor: "Project Supervisor",
+  coSupervisor: "Co-Supervisor",
   headOfDepartment: "Head of Department",
   externalExaminer: "External Examiner",
 } as const;
@@ -330,6 +336,7 @@ export async function loadAssemblyInput(
       projectTitle: true,
       matricNumber: true,
       supervisorName: true,
+      otherSupervisors: true,
       hodName: true,
       dedicationType: true,
       dedicationDetails: true,
@@ -395,6 +402,7 @@ export async function loadAssemblyInput(
 
   const dedication = (project.dedicationDetails ?? null) as { type?: string | null; details?: string | null } | null;
   const acknowledgement = (project.acknowledgmentDetails ?? null) as { details?: string | null } | null;
+  const supervisors = readSupervisors(project.supervisorName, project.otherSupervisors);
   return {
     projectCode: project.projectId,
     title: project.projectTitle?.trim() || project.projectId,
@@ -402,7 +410,8 @@ export async function loadAssemblyInput(
     university,
     faculty: contact?.faculty || project.client.faculty || "",
     department: settings?.department || contact?.department || project.client.department || "",
-    supervisor: project.supervisorName,
+    supervisor: supervisors.main,
+    ...(supervisors.co.length ? { coSupervisors: supervisors.co } : {}),
     hod: project.hodName,
     submission: project.expectedDeliveryAt ?? project.clientDeadline ?? new Date(),
     degreeLevel: project.degreeLevel,
@@ -1183,7 +1192,8 @@ function titlePage(input: AssemblyInput, degree: string, matric: string, supervi
   );
   // The template's gaps: 6 blank lines after the topic, 3 after the matric number, 3 after the statement, 3 after the supervisor.
   const gaps = [6, 3, 3, 3];
-  let over = linesFor(title) + 3 + linesFor(statement) + 2 + gaps.reduce((a, g) => a + g, 0) - PAGE_LINES;
+  const co = (input.coSupervisors ?? []).map(PRELIM_TEXT.coSupervisedBy);
+  let over = linesFor(title) + 3 + linesFor(statement) + 2 + co.reduce((a, t) => a + linesFor(t), 0) + gaps.reduce((a, g) => a + g, 0) - PAGE_LINES;
   for (let i = 0; over > 0 && i < 20; i++) {
     const k = gaps[0] > 2 ? 0 : gaps.findIndex((g) => g > 1);
     if (k === -1) break;
@@ -1200,6 +1210,7 @@ function titlePage(input: AssemblyInput, degree: string, matric: string, supervi
     boldCentred(statement),
     ...blanks(gaps[2]),
     capsCentred(PRELIM_TEXT.supervisedBy(supervisor)),
+    ...co.map(capsCentred),
     ...blanks(gaps[3]),
     capsCentred(submissionDate(input.submission)),
   ];
@@ -1233,6 +1244,45 @@ function signatureBlock(name: string, role: string | null): Paragraph[] {
   ];
 }
 
+/** A justified 12pt line of body text holds at least 85 characters. */
+const BODY_LINE_CHARS = 85;
+
+/**
+ * The certification's signature blocks: the supervisor, each co-supervisor on their own line, the HOD
+ * and the External Examiner. The template leaves 3 blank lines above the first and 2 above each of the
+ * others; with co-supervisors they close up evenly, so the page stays one page.
+ */
+function certificationBlocks(statement: string, supervisor: string, coSupervisors: string[], hod: string): Paragraph[] {
+  const blocks = [
+    signatureBlock(supervisor, PRELIM_TEXT.projectSupervisor),
+    ...coSupervisors.map((name) => signatureBlock(name, PRELIM_TEXT.coSupervisor)),
+    signatureBlock(hod, PRELIM_TEXT.headOfDepartment),
+    signatureBlock(PRELIM_TEXT.externalExaminer, null),
+  ];
+  const gaps: number[] = blocks.map((_b, i) => (i === 0 ? 3 : 2));
+  if (coSupervisors.length) {
+    let over = 1 + Math.ceil(statement.length / BODY_LINE_CHARS) + blocks.reduce((a, b) => a + b.length, 0) + gaps.reduce((a, g) => a + g, 0) - PAGE_LINES;
+    for (; over > 0 && Math.max(...gaps) > 0; over--) gaps[gaps.indexOf(Math.max(...gaps))]--;
+  }
+  return blocks.flatMap((b, i) => [...blanks(gaps[i]), ...b]);
+}
+
+/**
+ * The dedication. The names the client gave for "To my family" are printed ("my father, Mr Okafor");
+ * until 15 Dec 2026 the form asked for them and the page said "my family" regardless.
+ */
+export function dedicationLine(dedication: AssemblyInput["dedication"], level?: DegreeLevel): string | null {
+  const details = dedication.details?.trim() ?? "";
+  if (dedication.type === "Custom" || (!dedication.type && details)) return details || null;
+  const standard = PRELIM_TEXT.dedication(level)[dedication.type ?? ""] ?? null;
+  if (!standard || !details || dedication.type === "God") return standard;
+  // A whole sentence of their own is their wording, kept as it is.
+  if (details.length > 160 || /[.!?]\s+\S{3,}\s+\S/.test(details.replace(/\b(?:Mr|Mrs|Miss|Ms|Dr|Prof|Engr|Barr|Rev|Chief)\.\s+/gi, "")) || /\bdedicated?\b/i.test(details)) return details;
+  const who = details.replace(/^to\s+/i, "").replace(/^My\b/, "my").replace(/[\s.,]+$/, "");
+  if (/\b(?:god|allah|jesus|christ)\b/i.test(who)) return PRELIM_TEXT.dedicatedTo(who, level);
+  return standard.replace("my family", () => who);
+}
+
 /** TOC1-TOC5: the table of contents, a real field over Heading 1-3, no dotted leaders (finalizeDocx pre-fills it). */
 function contentsPage(pageBreakBefore = true): (Paragraph | TableOfContents)[] {
   return [
@@ -1249,10 +1299,9 @@ function preliminaryChildren(input: AssemblyInput, ctx: Ctx, counts: { tables: n
   const dept = input.department.replace(/^department of\s+/i, "");
   const faculty = input.faculty.replace(/^faculty of\s+/i, "");
 
-  const dedicationText =
-    input.dedication.type === "Custom" || (!input.dedication.type && input.dedication.details)
-      ? orPlaceholder(input.dedication.details, PRELIM_TEXT.dedicationPlaceholder, ctx)
-      : (PRELIM_TEXT.dedication(input.degreeLevel)[input.dedication.type ?? ""] ?? orPlaceholder(null, PRELIM_TEXT.dedicationPlaceholder, ctx));
+  const dedicationText = orPlaceholder(dedicationLine(input.dedication, input.degreeLevel), PRELIM_TEXT.dedicationPlaceholder, ctx);
+  const coSupervisors = input.coSupervisors ?? [];
+  const certification = PRELIM_TEXT.certification(input.title, input.student.name, matric, dept, faculty, input.university, degree, input.degreeLevel, coSupervisors.length > 0);
 
   // D10: the acknowledgement, abstract and list of abbreviations use the stored
   // agent output when the PreliminaryPages row exists; otherwise the founder's
@@ -1277,19 +1326,14 @@ function preliminaryChildren(input: AssemblyInput, ctx: Ctx, counts: { tables: n
     ...titlePage(input, degree, matric, supervisor),
 
     pageTitle(PAGE_TITLES.declaration),
-    new Paragraph({ children: runsFor(PRELIM_TEXT.declaration(input.title, dept, faculty, input.university, supervisor, input.degreeLevel), ctx) }),
+    new Paragraph({ children: runsFor(PRELIM_TEXT.declaration(input.title, dept, faculty, input.university, joinNames([supervisor, ...coSupervisors]), input.degreeLevel), ctx) }),
     ...blanks(2),
     ...signatureBlock(input.student.name, null),
     new Paragraph({ children: [plain(matric)] }),
 
     pageTitle(PAGE_TITLES.certification),
-    new Paragraph({ children: runsFor(PRELIM_TEXT.certification(input.title, input.student.name, matric, dept, faculty, input.university, degree, input.degreeLevel), ctx) }),
-    ...blanks(3),
-    ...signatureBlock(supervisor, PRELIM_TEXT.projectSupervisor),
-    ...blanks(2),
-    ...signatureBlock(hod, PRELIM_TEXT.headOfDepartment),
-    ...blanks(2),
-    ...signatureBlock(PRELIM_TEXT.externalExaminer, null),
+    new Paragraph({ children: runsFor(certification, ctx) }),
+    ...certificationBlocks(certification, supervisor, coSupervisors, hod),
 
     // Justified, not centred (founder's template).
     pageTitle(PAGE_TITLES.dedication),

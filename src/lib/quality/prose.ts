@@ -44,6 +44,8 @@ export function proseParagraphs(chapters: { number: number; text: string }[]): P
 
 /** D7b: the preliminary pages belong to no chapter; their prose is numbered under chapter 0. */
 export const PRELIM_CHAPTER = 0;
+/** The acknowledgement's section name: the one page written in the first person. */
+export const ACK_SECTION = "the acknowledgement";
 
 /**
  * D7b: the Claude-written acknowledgement and abstract as prose, one list per
@@ -53,7 +55,7 @@ export const PRELIM_CHAPTER = 0;
 export function prelimProse(pages: { acknowledgement: string; abstract: string } | null | undefined): ProseParagraph[][] {
   if (!pages) return [];
   const sections: [string, string][] = [
-    ["the acknowledgement", pages.acknowledgement],
+    [ACK_SECTION, pages.acknowledgement],
     ["the abstract", pages.abstract],
   ];
   return sections.map(([section, body]) =>

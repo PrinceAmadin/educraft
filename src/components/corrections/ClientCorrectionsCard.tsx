@@ -4,6 +4,7 @@ import * as React from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   LuCircleCheck,
+  LuMessageCircleQuestion,
   LuFileText,
   LuImage,
   LuLoaderCircle,
@@ -22,7 +23,7 @@ import { VoiceRecorder, type RecordedNote } from "@/components/corrections/Voice
 import { CORRECTION_TEXT, MAX_NOTE_CHARS, clock, inputKindForFile, type CorrectionInputKind } from "@/lib/corrections/rules";
 import { AUDIO_EXTENSIONS } from "@/lib/files/policy";
 import { uploadPrivateFile } from "@/lib/files/upload-client";
-import type { ClientCorrectionsView, CorrectionInputView, CorrectionSubmissionView } from "@/lib/services/corrections/intake";
+import type { ClientCorrectionsView, ClientQuestionView, CorrectionInputView, CorrectionSubmissionView } from "@/lib/services/corrections/intake";
 import { formatDate } from "@/lib/utils";
 
 const AUDIO_ACCEPT = AUDIO_EXTENSIONS.map((e) => `.${e}`).join(",") + ",audio/*";
@@ -110,7 +111,15 @@ export function ClientCorrectionsCard({ projectCode, initial, preview = false }:
     });
   }
 
-  if (!view.window.open && !view.draft && view.sent.length === 0) {
+  const questions = view.questions.length ? (
+    <QuestionList
+      questions={view.questions}
+      disabled={preview}
+      onAnswer={(itemId, answer) => call({ action: "answer", itemId, answer }).then(() => undefined)}
+    />
+  ) : null;
+
+  if (!view.window.open && !view.draft && view.sent.length === 0 && !questions) {
     return (
       <section className="rounded-2xl bg-zone p-5 text-sm" aria-labelledby="corrections-heading">
         <h2 id="corrections-heading" className="font-semibold text-foreground">{CORRECTION_TEXT.title}</h2>
@@ -132,6 +141,8 @@ export function ClientCorrectionsCard({ projectCode, initial, preview = false }:
         ) : null}
         {!view.window.open ? <p className="text-sm text-muted-foreground">{CORRECTION_TEXT.closed[view.window.reason]}</p> : null}
       </div>
+
+      {questions}
 
       <AnimatePresence>
         {justSent ? (
@@ -353,6 +364,73 @@ function SentList({ sent }: { sent: CorrectionSubmissionView[] }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/** Questions our team asked about the supervisor's corrections: open ones first, each answered here. */
+function QuestionList({ questions, disabled, onAnswer }: { questions: ClientQuestionView[]; disabled: boolean; onAnswer: (itemId: string, answer: string) => Promise<void> }) {
+  const open = questions.filter((q) => !q.answer).length;
+  return (
+    <div className="space-y-3" aria-labelledby="corrections-questions">
+      <div className="space-y-1">
+        <h3 id="corrections-questions" className="flex items-center gap-2 text-sm font-semibold text-foreground">
+          <LuMessageCircleQuestion className="size-4 text-primary" aria-hidden />
+          {CORRECTION_TEXT.questionsTitle}
+        </h3>
+        {open > 0 ? <p className="text-sm text-muted-foreground">{CORRECTION_TEXT.questionsIntro}</p> : null}
+      </div>
+      <ul className="space-y-3">
+        {questions.map((q) => (
+          <QuestionRow key={q.id} q={q} disabled={disabled} onAnswer={onAnswer} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function QuestionRow({ q, disabled, onAnswer }: { q: ClientQuestionView; disabled: boolean; onAnswer: (itemId: string, answer: string) => Promise<void> }) {
+  const [text, setText] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const id = `answer-${q.id}`;
+  return (
+    <li className={q.answer ? "space-y-1.5 rounded-2xl p-1 text-sm" : "space-y-2 rounded-2xl bg-zone p-4 text-sm"}>
+      <p className="text-xs text-muted-foreground">
+        {q.chapter ? `Chapter ${q.chapter}` : CORRECTION_TEXT.wholeWork}
+        {q.askedAt ? ` · ${formatDate(q.askedAt)}` : ""}
+      </p>
+      <p className="font-medium text-foreground">{q.question}</p>
+      {q.answer ? (
+        <p className="whitespace-pre-line break-words text-muted-foreground">
+          <span className="font-medium text-success">{CORRECTION_TEXT.answered}:</span> {q.answer}
+        </p>
+      ) : (
+        <div className="space-y-2">
+          <Label htmlFor={id}>{CORRECTION_TEXT.answerLabel}</Label>
+          <Textarea id={id} value={text} onChange={(e) => setText(e.target.value)} rows={3} maxLength={3000} disabled={disabled || busy} />
+          {error ? <p className="text-sm text-danger" role="alert">{error}</p> : null}
+          <Button
+            type="button"
+            className="min-h-12 w-full sm:w-auto"
+            disabled={disabled || busy || text.trim().length < 2}
+            onClick={async () => {
+              setBusy(true);
+              setError(null);
+              try {
+                await onAnswer(q.id, text.trim());
+              } catch (e) {
+                setError(e instanceof Error ? e.message : "Something went wrong. Try again.");
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? <LuLoaderCircle className="size-4 animate-spin" aria-hidden /> : <LuSend className="size-4" aria-hidden />}
+            {CORRECTION_TEXT.answerSend}
+          </Button>
+        </div>
+      )}
+    </li>
   );
 }
 

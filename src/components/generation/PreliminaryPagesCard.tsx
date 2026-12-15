@@ -171,6 +171,24 @@ function Notices({ view, editIntakeHref, readOnly }: { view: PreliminaryPagesVie
       tone: "gold",
       text: `The text still has blanks: ${view.blanks.join(", ")}.${readOnly ? "" : " Add the details on Edit intake and write the pages again, or fill them in by hand."}`,
     });
+  if (view.stockPhrases.length)
+    lines.push({
+      tone: "gold",
+      text: `The acknowledgement has banned words: ${view.stockPhrases.join(", ")}.${readOnly ? " EduCraft corrects it." : " Say what the person actually did instead: edit it, or write it again."}`,
+    });
+  if (view.ackNoteThin && !readOnly)
+    lines.push({
+      tone: "gold",
+      text: (
+        <>
+          The client has not said what the people they thank did, so the acknowledgement can only be short and general. Ask them,{" "}
+          <Link href={editIntakeHref} className="font-medium text-primary underline-offset-4 hover:underline">
+            add it on Edit intake
+          </Link>
+          , then write the pages.
+        </>
+      ),
+    });
   if (pages?.changedSince)
     lines.push({
       tone: "gold",

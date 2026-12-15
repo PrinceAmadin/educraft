@@ -72,6 +72,7 @@ export type { CitationPlacement, ReferencingStyleKey } from "./referencing";
 
 import type { DegreeLevel } from "@/lib/degree-level";
 import { QUESTIONNAIRE_CHAPTER_NOTE } from "@/lib/questionnaire/report-text";
+import { obtainableDataNote } from "@/lib/data-fetchers/obtainable";
 import { chapterShape, evidenceFor, evidenceNotes, isSocioLegal, questionnaireChapters, usesDataset, type SecondaryEvidence } from "./secondary-evidence";
 
 const PROMPTS_ROOT = path.join(process.cwd(), "prompts");
@@ -162,6 +163,12 @@ export interface PromptSecondaryData {
   /** The EViews-layout descriptive statistics and the Pearson correlation matrix, as text tables. */
   statsTable: string;
   correlationTable: string;
+  /** A company-by-year (or state-by-year) dataset. */
+  panel?: { unit: string; entities: string[] };
+  /** The estimation tables EduCraft computed from the dataset, when it could (estimation.ts). */
+  results?: string;
+  resultsShape?: "panel" | "series";
+  regression?: boolean;
   /** Variables or years the dataset lacks, each with its reason. */
   missing: string[];
 }
@@ -248,6 +255,29 @@ export const LOADER_TEXT = {
     "Results and Discussion: in this department Chapter Four presents the results AND discusses them in the same chapter (chapter title: RESULTS AND DISCUSSION). Interpret each result against the literature straight after presenting it, citing only the verified references. This replaces the results-only rule in the department section and the mode instructions, and the Chapter 4 cardinal rules PRESENT FIRST, DISCUSS LATER and NO NEW LITERATURE.",
   combinedResultsCh5:
     "Results and Discussion were combined in Chapter Four for this department. Chapter Five is the Summary, Conclusion and Recommendations (chapter title: SUMMARY, CONCLUSION AND RECOMMENDATIONS). This replaces every discussion section in the department section (5.2 Discussion of Findings) and in the mode instructions (5.1 Discussion of Results and 5.2 Mechanism / Explanation): do not write a separate discussion of findings.",
+  /**
+   * Founder, 15 Dec 2026 (EC-00032 supervisor review): Chapter Five has at most four numbered
+   * sections in every report. The prompt files still list 5.5 Limitations, 5.6 Further Study and
+   * 5.7 Contribution; this note replaces them. NALT law reports get their own four-section note.
+   */
+  chapterFiveFourSections:
+    "Chapter Five has at most four numbered sections, 5.1 to 5.4, and nothing numbered after 5.4. Do not write a Limitations of the Study or Limitations of the System section, a Suggestions for Further Study, Further Research or Future Work section, or a Contribution to Knowledge section, whatever the department section or the mode instructions list: their 5.5, 5.6 and 5.7 are replaced by this note. Keep the summary of findings (or the discussion, where Chapter Four did not discuss its results), the conclusion and the recommendations; an introduction, if written, counts as one of the four, and anything else the department section lists is folded into these. Recommendations name who should act and on what, from the findings; they are not a list of further studies. A limitation a reader must know is stated in Chapter One, not here.",
+  /** Chapter One carries the limitations Chapter Five no longer has (founder, 15 Dec 2026). */
+  chapterOneLimitations:
+    "This report has no limitations section in Chapter Five. Where the study has a limitation a reader must know (for example a small sample, simulated or secondary data, or a system tested only by its developer), state it briefly in Chapter One, in the scope section, titled Scope and Limitations of the Study. State it as a fact about the study, once, without apology.",
+  /**
+   * A build project (Mode 3) Chapter Three describes the system that is handed in. The EC-00032
+   * report showed screenshots of an earlier version whose numbers no longer matched the system.
+   */
+  buildChapterThree:
+    "This is a build project. Every screenshot of the system in this chapter shows the current build, the version the client hands in, not an earlier version or a mock-up. Each screenshot placeholder names the page and the exact state it must show (for example: Predict page after predicting study record M26), and every number the text gives for a screen is the number that screen shows. Results of testing and evaluation are not given here: they belong to Chapter Four.",
+  /**
+   * A build project (Mode 3) Chapter Four is the evidence that the system works (founder, 15 Dec
+   * 2026): "the results are supposed to come just the way they are, a snapshot ... of how the
+   * application promised to deliver its result". HQ draws no diagram here (chapterDrawsDiagrams).
+   */
+  buildChapterFour:
+    "This is a build project, and Chapter Four is the evidence that the delivered system works: its results are what the system itself produced, shown as they are. Every figure in this chapter is evidence: a screenshot of the running system showing a result, a report or file the system exported, or the real console output of a test run, a build or a training run. Ask for no structural diagram here (no flowchart, architecture, data flow, use case, sequence or testing-process diagram): those belong to Chapter Three, and HQ draws none in this chapter. Write no test-case table of invented inputs and expected outputs and do not list tests one by one in prose: summarise the test suite in one table (test file, what it checks, number of tests, number passed) taken from the client's real run, and show the run itself as a figure. For each function the system promised, show the screen that delivers it with the result on it, then say in two or three sentences what it shows. Every number in the text comes from the client's material (test output, screenshots, exported reports, measured timings); where it has not been supplied, write a placeholder for it, never a value. Say each result once, beside the figure that shows it, with no padding between figures.",
   /** A Chapter Five with no discussion in it is a summary chapter: the range the other standard summary chapters use. */
   conclusionChapterPages: "8–14 pages",
   /** Non-doctrinal Law (founder, 26 Sept): the discussion is in Chapter Four only. */
@@ -381,12 +411,26 @@ export const LOADER_TEXT = {
   /** D5: the fetched Mode 5 dataset (Chapters 4 and 5). */
   secondaryDataIntro: (start: number, end: number, fetchedOn: string) =>
     `This is the project's dataset: annual data for Nigeria, ${start}–${end}, fetched on ${fetchedOn} from the sources named in the notes, for the model and period Chapter Three specifies. The values are levels, in the units the notes give; any logarithms or differences the model uses are taken during estimation.`,
+  secondaryDataPanelIntro: (unit: string, entities: string[], start: number, end: number, fetchedOn: string) =>
+    `This is the project's dataset: annual panel data for ${entities.length} ${/^compan|^firm|^bank/i.test(unit) ? "companies" : "units"} (${entities.join("; ")}), ${start}–${end}, recorded on ${fetchedOn} from the source named in the notes, for the model Chapter Three specifies. One row is one ${unit.toLowerCase()} in one year. Every column is already measured as Chapter Three defines it: a variable the model uses as a logarithm is already a logarithm here. Where the chapter describes the sample, it is exactly these ${entities.length}. Do not print the whole dataset as a table.`,
   secondaryDataModel: (equation: string, technique: string) =>
     `The model (Chapter Three): ${equation || "as specified in Chapter Three"}. Estimation technique: ${technique || "as stated in Chapter Three"}.`,
   secondaryDataComputed:
     "EduCraft computed the descriptive statistics and the correlation matrix below from this dataset. Use them exactly, figure for figure, in the descriptive statistics and correlation tables (Sections 4.1 and 4.2), and interpret them; do not recompute them or round them differently.",
   secondaryDataPlaceholder:
     "The unit root, cointegration, lag selection, estimation (regression), diagnostic, stability and Granger causality results are produced by EduCraft's specialist in EViews or Stata from this dataset, and they are not available yet. Write each of those tables with its full title, rows and columns, and put [DATA NOT PROVIDED — COO TO REVIEW] in every cell that would hold a result. Write the text around each table in general terms, and write [DATA NOT PROVIDED — COO TO REVIEW] in place of any sentence that would state a result. Never invent a statistic, coefficient, p-value or test outcome.",
+  secondaryDataResults: (shape: "panel" | "series", regression: boolean) =>
+    `EduCraft estimated the model from this dataset; the results are below. Present each table the chapter's sections call for with these figures exactly, to four decimal places, and interpret them: the sign, size and significance of each coefficient, the decision on each hypothesis at the 5% level, and how each finding compares with the studies in Chapter Two.${
+      shape === "panel"
+        ? " Report the pooled, fixed effects and random effects results, use the tests to say which model is chosen, and draw the conclusions from the chosen model. Where the heteroskedasticity test is significant, judge significance on the clustered standard errors and say so."
+        : regression
+          ? ""
+          : " Only the unit root tests could be computed here."
+    } Never change a figure, and never state a result that contradicts these tables. Any other test or estimate Chapter Three names that is not below (for example ${
+      shape === "panel" ? "cross-sectional dependence or system GMM" : "cointegration, lag selection, error correction, stability or Granger causality"
+    }) is produced by the specialist and is not available yet: write its table with its title, rows and columns and [DATA NOT PROVIDED — COO TO REVIEW] in each result cell, and state no outcome for it.`,
+  secondaryDataResultsChapterFive:
+    "EduCraft's estimation results for this study are below. The summary, conclusion and recommendations rest on them: state each finding as these figures show it, significant or not, and never claim an effect they do not support. Where a finding depends on a test that is not below, write [DATA NOT PROVIDED — COO TO REVIEW] in its place.",
   secondaryDataChapterFive:
     "Chapter Four's estimation results are not available yet: their tables carry [DATA NOT PROVIDED — COO TO REVIEW]. Do not state any estimated relationship, coefficient, significance level or test outcome; wherever a finding, conclusion or recommendation depends on one, write [DATA NOT PROVIDED — COO TO REVIEW] in its place. What the dataset itself shows (its period, levels and trends, and the descriptive statistics) may be stated.",
   secondaryDataMissing: (lines: string[]) =>
@@ -440,14 +484,25 @@ Write the surrounding sentence so that the placeholder reads naturally where the
 function secondaryDataPart(data: PromptSecondaryData, chapter: ChapterNumber): string[] {
   const clean = (s: string) => neutralize(s.trim());
   return [
-    LOADER_TEXT.secondaryDataIntro(data.period.start, data.period.end, clean(data.fetchedOn)),
+    data.panel
+      ? LOADER_TEXT.secondaryDataPanelIntro(clean(data.panel.unit), data.panel.entities.map(clean), data.period.start, data.period.end, clean(data.fetchedOn))
+      : LOADER_TEXT.secondaryDataIntro(data.period.start, data.period.end, clean(data.fetchedOn)),
     LOADER_TEXT.secondaryDataModel(clean(data.equation), clean(data.technique)),
     `Notes on the data:\n${data.notes.map(clean).join("\n")}`,
     `The dataset (CSV):\n${clean(data.csv)}`,
     LOADER_TEXT.secondaryDataComputed,
     `Descriptive statistics:\n${clean(data.statsTable)}`,
     `Correlation matrix (Pearson):\n${clean(data.correlationTable)}`,
-    chapter === 4 ? LOADER_TEXT.secondaryDataPlaceholder : LOADER_TEXT.secondaryDataChapterFive,
+    ...(data.results
+      ? [
+          chapter === 4
+            ? LOADER_TEXT.secondaryDataResults(data.resultsShape ?? "series", data.regression ?? false)
+            : data.regression
+              ? LOADER_TEXT.secondaryDataResultsChapterFive
+              : LOADER_TEXT.secondaryDataChapterFive,
+          `Estimation results:\n${clean(data.results)}`,
+        ]
+      : [chapter === 4 ? LOADER_TEXT.secondaryDataPlaceholder : LOADER_TEXT.secondaryDataChapterFive]),
     ...(data.missing.length ? [LOADER_TEXT.secondaryDataMissing(data.missing.map(clean))] : []),
     LOADER_TEXT.secondaryDataCitation,
   ];
@@ -1081,7 +1136,16 @@ export async function loadChapterPrompt(input: ChapterPromptInput): Promise<Asse
     if (chapter === 1) notes.push(LOADER_TEXT.naltChapterOne(lawSections[1]));
     if (chapter === 2) notes.push(LOADER_TEXT.naltChapterTwo(NALT_CHAPTER_TITLES[2][section], lawSections[2]));
     if (chapter === 5) notes.push(LOADER_TEXT.naltChapterFive(lawSections[5]));
+  } else {
+    // Every other report: four sections at most in Chapter Five, limitations in Chapter One.
+    if (chapter === 5) notes.push(LOADER_TEXT.chapterFiveFourSections);
+    if (chapter === 1) notes.push(LOADER_TEXT.chapterOneLimitations);
   }
+  // A build project: Chapter Three shows the current build; Chapter Four is evidence, not diagrams.
+  if (input.mode === 3 && chapter === 3) notes.push(LOADER_TEXT.buildChapterThree);
+  if (input.mode === 3 && chapter === 4) notes.push(LOADER_TEXT.buildChapterFour);
+  // A study of published data: the variables are chosen here, so this chapter is told what can be obtained.
+  if (chapter === 3 && usesDataset(input.mode, input.secondaryEvidence)) notes.push(obtainableDataNote(input.department));
   // Mode 6 reads its host Mode 2's block, which is written for a questionnaire survey. These notes
   // replace the two chapters where a qualitative study is not one: Chapter Three's population,
   // sample-size formula, validity and reliability, and Chapter Four's demographic tables and

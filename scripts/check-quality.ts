@@ -65,7 +65,7 @@ const GOOD_ABSTRACT = [0, 1, 2]
   .join(" ")
   .replace(/[^.]*$/, "");
 const GOOD_ACK = [
-  "The researcher wishes to express gratitude to Dr. K. Bello for the patient guidance and careful reading of every chapter.",
+  "The researcher wishes to express gratitude to Dr. K. Bello for the guidance and careful reading of every chapter.",
   "Special appreciation goes to the parents of the researcher, whose support sustained the work through every stage of the programme.",
 ].join("\n\n");
 const pagesWith = (over: Partial<NonNullable<AssemblyInput["preliminary"]>> = {}): Partial<AssemblyInput> => ({
@@ -114,7 +114,13 @@ async function checkWrittenPrelims() {
 
   const firstPerson = await prepare(fixtureChapters(), pagesWith({ acknowledgement: "I wish to thank Dr. K. Bello for the guidance given throughout the work on this project and for reading every chapter." }));
   const fpIssues = byId(finish(firstPerson.prepared, firstPerson.chapters).checks, "VOICE").issues;
-  check("D7b: first person in the acknowledgement is found", fpIssues.some((i) => i.chapter == null && /First person in the acknowledgement/.test(i.message)), JSON.stringify(fpIssues.filter((i) => i.chapter == null)));
+  // 15 Dec 2026: the acknowledgement is the student speaking, so first person is right there (and still wrong in the abstract).
+  check("D7b: first person in the acknowledgement is left alone", !fpIssues.some((i) => i.chapter == null), JSON.stringify(fpIssues.filter((i) => i.chapter == null)));
+  const fpAbstract = await prepare(fixtureChapters(), pagesWith({ abstract: `We surveyed the traders. ${GOOD_ABSTRACT}` }));
+  check("D7b: first person in the abstract is found", byId(finish(fpAbstract.prepared, fpAbstract.chapters).checks, "VOICE").issues.some((i) => /First person in the abstract/.test(i.message)));
+  const stock = await prepare(fixtureChapters(), pagesWith({ acknowledgement: "I thank Dr. K. Bello for the patient guidance and constructive criticism given on every chapter of this project." }));
+  const stockIssues = byId(finish(stock.prepared, stock.chapters).checks, "VOICE").issues.filter((i) => i.chapter == null);
+  check("a banned stock phrase in the acknowledgement is named for the COO", stockIssues.length === 1 && /constructive criticism, patient/.test(stockIssues[0].fix ?? ""), JSON.stringify(stockIssues));
 
   const chapterBased = finish((await prepare(fixtureChapters(), { ...pagesWith({ abstract: OPENER + " " + GOOD_ABSTRACT }), includePrelims: false })).prepared, written.chapters);
   check("D7b: a chapter-based order scans no preliminary pages", !byId(chapterBased.checks, "VOICE").issues.some((i) => i.chapter == null));
@@ -419,6 +425,10 @@ const replaceOnce = (s: string, a: string | RegExp, b: string) => {
   }
   await st("ST6: no Hypotheses Testing section fails", "ST6", withChapter(4, (t) => t.replace("[H2] 4.6 Hypotheses Testing", "[H2] 4.6 Further Results")));
   await st("ST7: no Recommendations section fails", "ST7", withChapter(5, (t) => t.replace("[H2] 5.4 Recommendations", "[H2] 5.4 Advice to Traders")));
+  // Founder, 15 Dec 2026: Chapter Five has four sections at most, and no limitations or further study.
+  await st("ST7: a Chapter Five 5.5 Limitations section fails", "ST7", withChapter(5, (t) => `${t}\n\n[H2] 5.5 Limitations of the Study\n\nThe study covered three markets only.`));
+  await st("ST7: a Further Study section inside 5.4 fails", "ST7", withChapter(5, (t) => `${t}\n\n[H3] 5.4.1 Suggestions for Further Study\n\nLater studies should follow traders for a year.`));
+  check("ST7: the four-section Chapter Five fixture passes", statusOf(finish((await prepare(fixtureChapters())).prepared, fixtureChapters()).checks, "ST7") === "PASS");
   await st("ST8: an objective not stated word for word fails", "ST8", fixtureChapters(), { ctx: { objectives: [...FIXTURE_OBJECTIVES.slice(0, 2), "To measure the cost of cash handling among market traders in Lagos State."] } });
   // The aim (founder, 30 Sept 2026): every report states one; Chapter One must carry it word for word under an aim heading.
   {
@@ -459,7 +469,7 @@ ${AIM}
     const r = finish(lean, c2);
     check("ST12: 20 verified references cited fails (35 needed)", statusOf(r.checks, "ST12") === "FAIL");
   }
-  await st("ST13: Chapter Five citing a new source fails", "ST13", withChapter(5, (t) => t.replace("Studies in Abuja and Kano markets would test whether the findings travel.", `Studies in Abuja and Kano markets would test whether the findings travel ${"(Coker & Akande, 2023)"}.`)).map((c) => (c.number === 2 ? { ...c, text: c.text.replace(/\(Coker & [A-Za-z]+, \d{4}\)/, "") } : c)));
+  await st("ST13: Chapter Five citing a new source fails", "ST13", withChapter(5, (t) => t.replace("Wallet providers should publish agent ratings in each market.", `Wallet providers should publish agent ratings in each market ${"(Coker & Akande, 2023)"}.`)).map((c) => (c.number === 2 ? { ...c, text: c.text.replace(/\(Coker & [A-Za-z]+, \d{4}\)/, "") } : c)));
   await st("ST14: a table never referred to fails", "ST14", withChapter(4, (t) => t.replace("Table 4.1 shows that 58% of the respondents were women.", "Most respondents were women.")));
   await st("ST15: an equation with no symbol definitions fails", "ST15", withChapter(3, (t) => t.replace(/where n is the sample size[^\n]*/, "The sample was then drawn from each market register.")));
   await st("ST16: a review placeholder left in fails", "ST16", withChapter(4, (t) => t.replace("Trust in agents had a mean of 3.18.", "Trust in agents had a mean of [DATA NOT PROVIDED — COO TO REVIEW].")));

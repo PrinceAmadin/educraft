@@ -101,6 +101,7 @@ export async function addSlidesOrder(input: AddSlidesOrderInput): Promise<AddSli
       clientId: true,
       matricNumber: true,
       supervisorName: true,
+      otherSupervisors: true,
       degreeLevel: true,
       clientDeadline: true,
       ambassadorId: true,
@@ -138,6 +139,7 @@ export async function addSlidesOrder(input: AddSlidesOrderInput): Promise<AddSli
       projectTitle: SLIDES_ORDER_TEXT.orderTitle(report.projectTitle ?? report.projectId),
       matricNumber: report.matricNumber ?? "",
       supervisorName: report.supervisorName ?? "",
+      otherSupervisors: report.otherSupervisors ?? "",
       degreeLevel: report.degreeLevel,
       clientDeadline: deadlineFor(report.clientDeadline),
       // The report's referrer earns on its slides as on any order of the client's.

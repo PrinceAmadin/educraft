@@ -223,6 +223,8 @@ const PROJECT_FACTS = {
   pauses: { select: { id: true, afterChapter: true, status: true, formStatus: true, formError: true } },
   // Mode 2 (9 Dec 2026): the questionnaire HQ wrote; Chapter 3 waits until it is settled.
   questionnaire: { select: { status: true, format: true } },
+  // Mode 5 on listed companies (12 Dec 2026): Chapter 4 waits while the figures are collected and checked.
+  companyCollection: { select: { status: true } },
   // Chapter review: each chapter's versions, for the COO's approvals.
   deliverables: {
     where: { kind: "CHAPTER" as const },
@@ -319,6 +321,7 @@ function factsFrom(run: OrchestratorRun, p: ProjectFacts, now: Date, maxRewrites
     questionnaireReady: questionnaireReady(p.questionnaire),
     questionnaireFrom: layout.questionnaireFrom,
     datasetNeeded: layout.datasetNeeded,
+    companyDataPending: ["WAITING_FILES", "PLANNING", "COLLECTING", "READY"].includes(p.companyCollection?.status ?? ""),
     research: { state: researchState(p.researchJob), kept: p._count.references },
     gate: {
       ranAt: p.qaReview?.qualityRunAt ?? null,
@@ -644,6 +647,11 @@ async function perform(ctx: Ctx, action: Action): Promise<Outcome> {
       try {
         await runSecondaryDataFetch(project.id, { userId: run.startedById, role: "ADMIN" });
       } catch (error) {
+        // A listed-company study: the figures are now being collected, and the rules hold the report until a person has checked them.
+        if (error instanceof SecondaryDataError && error.code === "COLLECTING") {
+          await update(run.id, { fetchAttempts: 0 });
+          return { again: true };
+        }
         const detail = summarizeSecondaryDataFailure(error);
         console.warn(`${TAG} ${code}: the dataset could not be fetched`, detail);
         // Nothing a second fetch could change (no source publishes these variables, or a project state): ask a person now.

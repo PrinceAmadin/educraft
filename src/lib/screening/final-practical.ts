@@ -41,6 +41,7 @@ const VOICE_LABEL: Record<VoiceRule, string> = {
   meta: "Meta-commentary",
   cross_reference: "Cross-reference instead of explanation",
   first_person: "First person",
+  stock_thanks: "First person",
   vague: "Vague qualifier",
   weak_verb: "Weak verb",
   thin: "Thin paragraph",

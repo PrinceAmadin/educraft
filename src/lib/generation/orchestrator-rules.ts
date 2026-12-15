@@ -63,7 +63,7 @@ export type AttentionReason =
   | "GATE_ERROR"
   | "PASSED_NOT_SUBMITTED";
 
-export type HoldReason = "PROJECT_ON_HOLD" | "AWAITING_CLIENT_INPUT" | "NOT_IN_PROGRESS" | "IN_QA" | "RESEARCH_RUNNING" | "QUESTIONNAIRE";
+export type HoldReason = "PROJECT_ON_HOLD" | "AWAITING_CLIENT_INPUT" | "NOT_IN_PROGRESS" | "IN_QA" | "RESEARCH_RUNNING" | "QUESTIONNAIRE" | "COMPANY_DATA";
 
 export type StopReason = "PROJECT_CANCELLED" | "PROJECT_REFUNDED" | "STOPPED_BY_PERSON";
 
@@ -169,6 +169,8 @@ export interface OrchestratorFacts {
    * Chapter 3, as in Mode 5. Mode 5 always needs it; absent means no.
    */
   datasetNeeded?: boolean;
+  /** The companies' annual reports are awaited or being read, or the figures wait for a person to check them (company-collection.ts). */
+  companyDataPending?: boolean;
 }
 
 /** A dataset is fetched before chapter `n` (Chapter 4 on) in Mode 5, and in Modes 2 and 6 with the dataset add-on. */
@@ -374,6 +376,7 @@ function decideSequential(f: OrchestratorFacts): Action {
     }
 
     if (needsDataset(f) && next >= 4 && !f.hasDataset) {
+      if (f.companyDataPending) return { kind: "HOLD", reason: "COMPANY_DATA" };
       if (f.run.fetchAttempts >= MAX_FETCH_ATTEMPTS) return { kind: "ATTENTION", reason: "DATA_FETCH_FAILED", chapter: next, checkpointId: null, detail: null };
       return { kind: "FETCH_DATA" };
     }
@@ -521,7 +524,9 @@ function decideParallel(f: OrchestratorFacts): Action {
       }
     }
     if (!blocked && needsDataset(f) && n >= 4 && !f.hasDataset) {
-      blocked = f.run.fetchAttempts >= MAX_FETCH_ATTEMPTS ? { kind: "ATTENTION", reason: "DATA_FETCH_FAILED", chapter: n, checkpointId: null, detail: null } : { kind: "FETCH_DATA" };
+      blocked = f.companyDataPending
+        ? { kind: "HOLD", reason: "COMPANY_DATA" }
+        : f.run.fetchAttempts >= MAX_FETCH_ATTEMPTS ? { kind: "ATTENTION", reason: "DATA_FETCH_FAILED", chapter: n, checkpointId: null, detail: null } : { kind: "FETCH_DATA" };
     }
     if (blocked) {
       // A pause or the fetch gives the slot up: never while another chapter is being written.
@@ -857,6 +862,8 @@ export const ORCHESTRATOR_TEXT = {
     NOT_IN_PROGRESS: "The project is not in progress (it needs a specialist who has accepted it). Generation carries on by itself when it is.",
     IN_QA: "The report is with QA. Nothing is written while it is there.",
     RESEARCH_RUNNING: "The research is running again. Generation starts when it finishes.",
+    COMPANY_DATA:
+      "Chapter 3 is written. Chapter 4 needs figures from the companies' audited annual reports. On the secondary data card, upload the reports (EduCraft reads them) and press Use this data once you have checked the figures, or supply the data with the template. Chapter 4 then starts by itself.",
     QUESTIONNAIRE: "The chapters before the questionnaire is needed are written. The next one starts once the supervisor has approved the questionnaire (or, for an online form, once it closes). See the questionnaire card.",
   } satisfies Record<HoldReason, string>,
   attention: {

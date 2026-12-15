@@ -39,7 +39,7 @@ export function ClientPaymentsPanel({
   const paid = payments.filter((p) => p.status === "Confirmed").reduce((sum, p) => sum + p.amount, 0);
   const due = Math.max(0, project.price - paid);
   const pending = payments.some((p) => p.status === "Pending");
-  const bankLink = educraftWaLink(whatsapp, `Hi EduCraft, I'd like to pay for ${project.code} by bank transfer.`);
+  const bankLink = educraftWaLink(whatsapp, `Hi EduCraft, I need help paying for ${project.code}.`);
   const plan = project.plan;
   // On an instalment plan the balance is paid one part at a time.
   const balanceCharge = plan?.next && plan.next.number > 1 ? plan.next.amount : project.balanceAmount;
@@ -124,13 +124,13 @@ export function ClientPaymentsPanel({
           </p>
           {preview ? (
             <p className="text-sm font-medium text-foreground">
-              [Pay {formatNaira(chargeNow)} with Paystack]
+              [Pay {formatNaira(chargeNow)}]
             </p>
           ) : (
             <ClientPayButton
               projectCode={project.code}
               leg={project.canPayDownpayment ? "downpayment" : "balance"}
-              label={`Pay ${formatNaira(chargeNow)} with Paystack`}
+              label={`Pay ${formatNaira(chargeNow)}`}
             />
           )}
           <a
@@ -140,7 +140,7 @@ export function ClientPaymentsPanel({
             className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary underline-offset-4 hover:underline"
           >
             <LuMessageCircle className="size-4" aria-hidden />
-            Prefer a bank transfer? Message us on WhatsApp
+            Trouble paying? Message us on WhatsApp
           </a>
         </section>
       ) : null}

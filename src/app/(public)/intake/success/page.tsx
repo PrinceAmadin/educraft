@@ -165,7 +165,7 @@ export default async function IntakeSuccessPage({
                   {formatNaira(project.downpaymentAmount)}
                 </span>{" "}
                 to begin. Balance of {formatNaira(project.price - project.downpaymentAmount)} after
-                approval. You&apos;ll be redirected to Paystack automatically — stay on this page if you&apos;d
+                approval. You&apos;ll be taken to the payment page automatically — stay on this page if you&apos;d
                 rather pay by bank transfer instead.
               </p>
             ) : (
@@ -181,7 +181,7 @@ export default async function IntakeSuccessPage({
                   <PayWithPaystackButton
                     projectId={project.projectId}
                     leg="downpayment"
-                    label={`Pay ${formatNaira(project.downpaymentAmount)} with Paystack`}
+                    label={`Pay ${formatNaira(project.downpaymentAmount)}`}
                     autoStart
                   />
                 </div>

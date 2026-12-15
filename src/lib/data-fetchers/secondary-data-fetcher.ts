@@ -5,10 +5,10 @@
  * the module in source-registry.ts.
  *
  * For each variable, in model order:
- *   1. its first source in the catalogue (8 s at most; a source with a retry
- *      policy is asked once more within the same 8 s when the first try times
- *      out or fails in passing: 5 s for the first try, the rest for the retry);
- *   2. its next source, if it has one (8 s);
+ *   1. its first source in the catalogue (20 s at most; a source with a retry
+ *      policy is asked once more within the same 20 s when the first try times
+ *      out or fails in passing: 12.5 s for the first try, the rest for the retry);
+ *   2. its next source, if it has one (20 s);
  *   3. the last good copy of that same series EduCraft saved (the cache);
  *   4. otherwise it is missing: an empty column, listed with the reason.
  * A series always comes whole from one source, never pieced together.
@@ -19,7 +19,7 @@
 
 import { routeDepartment, type DomainRouting } from "./domain-map";
 import { indicatorFor, sourceNamesForDomains, type CatalogueIndicator } from "./indicator-catalogue";
-import { roundTo, type Dataset, type DatasetColumn, type MissingItem, missingYears, yearRanges } from "./dataset-csv";
+import { gapText, roundTo, type Dataset, type DatasetColumn, type MissingItem, missingYears } from "./dataset-csv";
 import type { ModelSpec } from "./model-spec";
 import type { AnnualSeries } from "./series";
 import type { SourceContext, SourceModule } from "./source-module";
@@ -28,7 +28,7 @@ import type { SeriesSource, SourceName } from "./source-types";
 import { FETCH_TIMEOUT_MS, FetchFailure, limiter, type FetchLike, type RequestLogEntry } from "./timed-fetch";
 
 /**
- * A source with a retry policy gets one retry inside the same 8-second window:
+ * A source with a retry policy gets one retry inside the same 20-second window:
  * the first attempt gets 5/8 of it, the retry whatever is left.
  */
 export const FIRST_ATTEMPT_SHARE = 5 / 8;
@@ -78,6 +78,12 @@ export const MISSING_TEXT = {
   ALL_SOURCES_FAILED: (failures: string[]) => `Could not be fetched: ${failures.join("; ")}. Fetch again later; if it keeps failing, the specialist supplies it.`,
   YEARS_MISSING: (source: string, ranges: string) => `${source} has no value for ${ranges}. The specialist fills these years or the COO shortens the period.`,
 } as const;
+
+/** A series found in the World Bank's list (wdi-search.ts), as a one-source catalogue entry: the values as published. */
+function wdiIndicator(v: ModelSpec["variables"][number]): CatalogueIndicator | null {
+  if (!v.wdi) return null;
+  return { key: `wdi:${v.wdi.code}`, name: v.wdi.name, unit: v.wdi.name, scale: 1, decimals: 4, hint: "", domains: [], sources: [{ source: "WB", code: v.wdi.code }] };
+}
 
 function scaled(ind: CatalogueIndicator, raw: Record<number, number>, start: number, end: number): Record<number, number> {
   const out: Record<number, number> = {};
@@ -161,7 +167,7 @@ export async function fetchSecondaryData(spec: ModelSpec, opts: FetchSecondaryOp
   const routingSources = sourceNamesForDomains(routing.domains).map((n) => SOURCE_REGISTRY[n].shortName);
 
   const columnFor = async (v: ModelSpec["variables"][number]): Promise<{ column: DatasetColumn; missing: MissingItem[] }> => {
-    const ind = indicatorFor(v.catalogueKey);
+    const ind = indicatorFor(v.catalogueKey) ?? wdiIndicator(v);
     const base = { symbol: v.symbol, name: v.name, role: v.role, catalogueKey: v.catalogueKey, decimals: ind?.decimals ?? 2 };
     if (!ind) {
       const none = routing.domains.length === 0;
@@ -233,7 +239,7 @@ export async function fetchSecondaryData(spec: ModelSpec, opts: FetchSecondaryOp
   for (const c of dataset.columns) {
     if (!c.source) continue;
     const gaps = missingYears(dataset, c);
-    if (gaps.length) missing.push({ symbol: c.symbol, name: c.name, code: "YEARS_MISSING", reason: MISSING_TEXT.YEARS_MISSING(c.source, yearRanges(gaps)), years: gaps });
+    if (gaps.length) missing.push({ symbol: c.symbol, name: c.name, code: "YEARS_MISSING", reason: MISSING_TEXT.YEARS_MISSING(c.source, gapText(dataset, gaps)), years: gaps });
   }
   return { dataset, missing, requests };
 }

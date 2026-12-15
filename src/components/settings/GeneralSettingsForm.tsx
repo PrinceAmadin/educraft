@@ -581,7 +581,7 @@ export function GeneralSettingsForm({
         title="Email alerts"
         description={
           canEditPricing
-            ? "Emailed the moment an ambassador or worker applies, and when a client's downpayment on an order comes in through Paystack."
+            ? "Emailed the moment an ambassador or worker applies, and when a client's downpayment on an order comes in online."
             : "Only the founder (Super Admin) can change where alerts go."
         }
         action={!canEditPricing ? <LuLock className="size-4 text-muted-foreground" aria-label="Locked" /> : null}

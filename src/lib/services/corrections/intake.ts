@@ -21,13 +21,14 @@ import { countRounds } from "@/lib/services/operations/supervisor-corrections";
 import { writeProjectNote } from "@/lib/services/operations/project-ops";
 import { notifyRole, notifyUsers } from "@/lib/services/notifications";
 import { TransitionError, transitionProject } from "@/lib/services/projects";
+import { startReading } from "./reading";
 
 /**
  * Correction Arm, Phase 1 (10 Dec 2026): the client fills a DRAFT submission
  * on the Supervisor tab (voice notes, the marked Word file, photos, a PDF,
  * typed notes) and presses Send. Sending after delivery opens (or joins) a
  * supervisor-corrections round; the worker and the COO are told. Nothing is
- * read or fixed yet: that is Phase 2 onwards.
+ * fixed yet; since Phase 2 (14 Dec 2026) sending starts reading it (reading.ts).
  */
 
 export class CorrectionError extends Error {
@@ -64,6 +65,8 @@ export interface ClientCorrectionsView {
   chapters: ChapterOption[];
   draft: CorrectionSubmissionView | null;
   sent: CorrectionSubmissionView[];
+  /** Phase 3: questions our team put to the client about a correction (unanswered first). */
+  questions: ClientQuestionView[];
 }
 
 const inputSelect = {
@@ -154,9 +157,10 @@ export async function draftIdForUpload(projectDbId: string, targetId: string): P
 }
 
 export async function getClientCorrections(projectDbId: string): Promise<ClientCorrectionsView> {
-  const [{ window, received }, rows] = await Promise.all([
+  const [{ window, received }, rows, questions] = await Promise.all([
     loadWindow(projectDbId),
     db.correctionSubmission.findMany({ where: { projectId: projectDbId }, select: submissionSelect, orderBy: { createdAt: "desc" }, take: 20 }),
+    clientQuestions(projectDbId),
   ]);
   const views = rows.map(toView);
   return {
@@ -164,8 +168,41 @@ export async function getClientCorrections(projectDbId: string): Promise<ClientC
     chapters: chapterOptions(received),
     draft: views.find((v) => v.status === "DRAFT") ?? null,
     sent: views.filter((v) => v.status === "SENT"),
+    questions,
   };
 }
+
+export interface ClientQuestionView {
+  id: string;
+  chapter: number | null;
+  supervisorSaid: string;
+  question: string;
+  askedAt: string | null;
+  answer: string | null;
+  answeredAt: string | null;
+}
+
+/** The questions put to the client (open ones first), for their Corrections tab. */
+export async function clientQuestions(projectDbId: string): Promise<ClientQuestionView[]> {
+  const rows = await db.correctionItem.findMany({
+    where: { submission: { projectId: projectDbId }, clientQuestion: { not: null } },
+    select: { id: true, chapterNumber: true, supervisorSaid: true, clientQuestion: true, askedAt: true, clientAnswer: true, answeredAt: true },
+    orderBy: { askedAt: "desc" },
+    take: 40,
+  });
+  return rows
+    .map((r) => ({
+      id: r.id,
+      chapter: r.chapterNumber,
+      supervisorSaid: r.supervisorSaid,
+      question: r.clientQuestion as string,
+      askedAt: r.askedAt?.toISOString() ?? null,
+      answer: r.clientAnswer,
+      answeredAt: r.answeredAt?.toISOString() ?? null,
+    }))
+    .sort((a, b) => Number(Boolean(a.answer)) - Number(Boolean(b.answer)));
+}
+
 
 /** The project's one open draft, made on first use (only while corrections are open). */
 export async function ensureDraft(projectDbId: string, userId: string): Promise<string> {
@@ -340,6 +377,8 @@ export async function sendSubmission(
     }).catch((e) => console.error("[corrections] project note", e));
   }
   await alertTeam(projectDbId, summary);
+  // Phase 2: HQ reads what was sent in the background (never in this request).
+  await startReading(draft.id).catch((e) => console.error("[corrections] could not start reading", e));
 }
 
 async function alertTeam(projectDbId: string, summary: string): Promise<void> {

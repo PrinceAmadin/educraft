@@ -245,6 +245,7 @@ const assignmentSelect = {
   status: true,
   matricNumber: true,
   supervisorName: true,
+  otherSupervisors: true,
   hodName: true,
   projectType: true,
   chapterCount: true,

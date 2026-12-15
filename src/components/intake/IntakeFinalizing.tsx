@@ -69,7 +69,7 @@ export function IntakeFinalizing({ reference, phone }: { reference: string; phon
           We couldn&apos;t confirm your payment
         </h1>
         <p className="mt-3 text-muted-foreground">
-          If Paystack took your payment, message us on {phone} with your payment reference and
+          If your payment went through, message us on {phone} with your payment reference and
           we&apos;ll sort it out. Otherwise, you can try submitting again.
         </p>
         <p className="mt-2 font-mono text-xs text-muted-foreground">{reference}</p>

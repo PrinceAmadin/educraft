@@ -20,6 +20,7 @@ import crypto from "crypto";
 import { db } from "@/lib/db";
 import { loadAssemblyInput } from "@/lib/assembly/assemble";
 import { extractMedia, readChapterDocx, type ImageType } from "@/lib/assembly/read-chapter-docx";
+import { supervisorsLine } from "@/lib/supervisors";
 import { extensionOf } from "@/lib/files/policy";
 import { expectedChapters } from "@/lib/deliverables";
 import { isReportTemplate } from "@/lib/generation/generation-state";
@@ -54,6 +55,7 @@ const REPORT_SELECT = {
   projectTitle: true,
   matricNumber: true,
   supervisorName: true,
+  otherSupervisors: true,
   degreeLevel: true,
   chapterCount: true,
   additionalData: true,
@@ -129,7 +131,7 @@ export async function deckReportInfo(projectDbId: string): Promise<DeckReportInf
     section: (lookupDepartment(p.client.department)?.section ?? null) as SectionKey | null,
     student: p.client.fullName,
     matric: p.matricNumber?.trim() ? p.matricNumber.trim().toUpperCase() : null,
-    supervisor: p.supervisorName,
+    supervisor: supervisorsLine(p.supervisorName, p.otherSupervisors),
     university: p.client.university?.name ?? null,
     chapterReport,
     chapters,

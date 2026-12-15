@@ -65,7 +65,7 @@ export const INTAKE_FIELDS: IntakeFieldDef[] = [
   { key: "projectTitle", label: "Topic or title", target: "project", kind: "text" },
   { key: "matricNumber", label: "Matric number", target: "project", kind: "text" },
   { key: "supervisorName", label: "Supervisor", target: "project", kind: "text", templates: ["academic_fyp", "academic_seminar"] },
-  { key: "otherSupervisors", label: "Other supervisors", target: "project", kind: "text", templates: FYP },
+  { key: "otherSupervisors", label: "Co-supervisor", target: "project", kind: "text", templates: ["academic_fyp", "academic_seminar"], hint: "Each gets their own signature line on the certification page. Separate two names with a semicolon." },
   { key: "hodName", label: "Head of department", target: "project", kind: "text", templates: FYP },
   { key: "projectPartners", label: "Project partners", target: "project", kind: "text", templates: FYP },
   {
@@ -114,8 +114,8 @@ export const INTAKE_FIELDS: IntakeFieldDef[] = [
     options: ["God", "Family", "Both", "Custom"].map((v) => ({ value: v, label: v })),
     templates: FYP,
   },
-  { key: "dedicationDetails", label: "Dedication wording", target: "project", kind: "textarea", templates: FYP },
-  { key: "acknowledgmentDetails", label: "Acknowledgement details", target: "project", kind: "textarea", templates: FYP },
+  { key: "dedicationDetails", label: "Dedication names or wording", target: "project", kind: "textarea", templates: FYP, hint: "Names (\"my father, Mr Okafor\") go into the standard line; a full sentence is printed as typed." },
+  { key: "acknowledgmentDetails", label: "Acknowledgement details", target: "project", kind: "textarea", templates: FYP, hint: "Who to thank and what each one did. \"Supervisor, family, friends\" alone can only give a short, general page." },
 
   // ── Service-specific (stored in additionalData) ──
   { key: "proposalNotes", label: "Proposal notes", target: "additional", kind: "textarea", templates: FYP },

@@ -40,7 +40,7 @@ import { CooActions, type TransitionOption } from "@/components/operations/CooAc
 import { NotesTimeline } from "@/components/operations/NotesTimeline";
 import { SupervisorCorrectionsPanel } from "@/components/operations/SupervisorCorrectionsPanel";
 import { CorrectionsReceived } from "@/components/corrections/CorrectionsReceived";
-import { listSentCorrections } from "@/lib/services/corrections/intake";
+import { listStaffCorrections } from "@/lib/services/corrections/staff-view";
 import { listDeliverablesForAdmin } from "@/lib/services/deliverables";
 import { ensureChapterDrafts } from "@/lib/services/chapter-review";
 import { approvedVersion } from "@/lib/chapter-review";
@@ -132,7 +132,7 @@ export default async function ProjectDetailPage({
   // Mode 2: the questionnaire written in HQ (the card decides whether it applies).
   const questionnaire = reportProject ? await getQuestionnaireCard(project.id).catch(() => null) : null;
   // Correction Arm: the supervisor's corrections the client sent from their dashboard.
-  const corrections = await listSentCorrections(project.id).catch(() => []);
+  const corrections = await listStaffCorrections(project.id).catch(() => []);
   // The appendix writer (10 Dec 2026): every appendix after the references, carried or written.
   const appendices = reportProject ? await getAppendicesView(project.id).catch(() => null) : null;
   const adminBase = `/api/admin/projects/${encodeURIComponent(project.projectId)}`;
@@ -258,6 +258,7 @@ export default async function ProjectDetailPage({
                     initial={secondary}
                     endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/generation/fetch-secondary-data`}
                     uploadEndpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/generation/upload-secondary-data`}
+                    companyEndpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/generation/company-data`}
                     filesBase={`/api/admin/projects/${encodeURIComponent(project.projectId)}`}
                   />
                 ) : null}
@@ -421,7 +422,12 @@ export default async function ProjectDetailPage({
         hasWorker={Boolean(project.worker?.userId)}
       />
 
-      <CorrectionsReceived submissions={corrections} filesBase={`/api/admin/projects/${encodeURIComponent(project.projectId)}/files`} />
+      <CorrectionsReceived
+        submissions={corrections}
+        filesBase={`/api/admin/projects/${encodeURIComponent(project.projectId)}/files`}
+        readAgainUrl={`/api/admin/projects/${encodeURIComponent(project.projectId)}/corrections/read`}
+        decideUrl={`/api/admin/projects/${encodeURIComponent(project.projectId)}/corrections/decide`}
+      />
 
       <OpsOverview
         project={project}

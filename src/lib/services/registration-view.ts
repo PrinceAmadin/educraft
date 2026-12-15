@@ -14,6 +14,7 @@ import {
   cleanTopics,
   isRegistrationService,
   mainRegistrationService,
+  registrationChoiceName,
   registrationPicksProblem,
   registrationServicesOf,
   type RegistrationPick,
@@ -100,7 +101,7 @@ export async function resolveRegistrationPicks(
   const codes = list.map((p) => p.serviceCode.trim().toUpperCase());
   const services = await db.service.findMany({
     where: { serviceCode: { in: codes }, isActive: true },
-    select: { id: true, serviceCode: true, serviceName: true, intakeFormTemplate: true, variants: { where: { isActive: true }, select: { id: true } } },
+    select: { id: true, serviceCode: true, serviceName: true, intakeFormTemplate: true, variants: { where: { isActive: true }, orderBy: { sortOrder: "asc" }, select: { id: true, name: true } } },
   });
   const rows: RegistrationServiceRow[] = [];
   let mainTemplate: FormTemplate | null = null;
@@ -114,7 +115,7 @@ export async function resolveRegistrationPicks(
       const t = resolveTemplate(s.intakeFormTemplate);
       mainTemplate = t && t !== "project_registration" ? t : null;
     }
-    rows.push({ serviceId: s.id, serviceCode: s.serviceCode, serviceName: s.serviceName, variantId, main: i === 0 });
+    rows.push({ serviceId: s.id, serviceCode: s.serviceCode, serviceName: registrationChoiceName(s.serviceName, s.variants, variantId), variantId, main: i === 0 });
   });
   if (!mainTemplate) throw new RegistrationError("That project cannot be registered online. Message us.");
   return { rows, mainTemplate };

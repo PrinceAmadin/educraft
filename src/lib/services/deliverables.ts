@@ -31,7 +31,7 @@ import { notifyOperations, notifyUsers } from "@/lib/services/notifications";
 import { fixView, parseFixState, type UploadFixView } from "@/lib/quality/upload-fix";
 import { chapterGateStep, checkView, failureLines, gateFactFrom, repairsSettingAllowed, REPAIRS_SETTING, rewritePolicy, rewritesAllowed, REWRITES_SETTING, type AiTextView, type CheckView } from "@/lib/quality/chapter-gate";
 import type { QualityItem } from "@/lib/quality/types";
-import { figurePlaceholders } from "@/lib/diagrams/diagram-rules";
+import { chapterDrawsDiagrams, figurePlaceholders } from "@/lib/diagrams/diagram-rules";
 import { deliverIfFinalReleased, transitionProject } from "@/lib/services/projects";
 
 /** A stored file becomes the deliverable's next version (older unreviewed ones are superseded); the deliverable goes IN_REVIEW. */
@@ -371,7 +371,9 @@ async function chapterGateViews(
       rewritesUsed: cp.gateRewriteNo,
       check: row && row.status !== "RUNNING" ? checkView(row, withCost) : null,
       // Staff only: diagrams still placeholders that HQ can draw ("Draw the figures").
-      ...(withCost && cp.fullOutput ? { figuresToDraw: figurePlaceholders(cp.fullOutput).filter((f) => f.kind === "diagram").length } : {}),
+      ...(withCost && cp.fullOutput
+        ? { figuresToDraw: figurePlaceholders(cp.fullOutput, { evidenceOnly: !chapterDrawsDiagrams(project.researchMode?.modeNumber, cp.chapterNumber) }).filter((f) => f.kind === "diagram").length }
+        : {}),
     });
   }
   return { uploads, aiText, fixes };

@@ -385,7 +385,7 @@ export interface CleanupPreview extends CleanupRow {
 
 function paymentLabel(p: Footprint["payments"][number]): string {
   const kind = p.type === "CLIENT_DOWNPAYMENT" ? "Downpayment" : p.type === "CLIENT_BALANCE" ? "Balance" : p.type === "REFUND" ? "Refund" : p.type.toLowerCase().replace(/_/g, " ");
-  return `${kind} · ${p.source === "PAYSTACK" ? "Paystack" : p.source === "MANUAL" ? "recorded by hand" : "system"} · ${p.status}`;
+  return `${kind} · ${p.source === "PAYSTACK" ? "online payment" : p.source === "MANUAL" ? "recorded by hand" : "system"} · ${p.status}`;
 }
 
 /** What deleting these projects would do, project by project, and what stops any of them. Read-only. */
@@ -827,6 +827,7 @@ async function storedFilesOf(projectDbId: string): Promise<StoredFiles> {
     db.projectSource.findMany({ where: { projectId: projectDbId, pdfPath: { not: null } }, select: { pdfPath: true } }),
     db.payment.findMany({ where: { projectId: projectDbId, receiptBlobPath: { not: null } }, select: { receiptBlobPath: true } }),
   ]);
+  const reports = await db.exchangeFiling.findMany({ where: { projectId: projectDbId, filePath: { not: null } }, select: { filePath: true } });
   const host = ourPublicBlobHost();
   const isOurPublicBlob = (url: string) => {
     try {
@@ -841,6 +842,7 @@ async function storedFilesOf(projectDbId: string): Promise<StoredFiles> {
       ...references.map((r) => r.pdfBlobPath),
       ...sources.map((s) => s.pdfPath),
       ...payments.map((x) => x.receiptBlobPath),
+      ...reports.map((r) => r.filePath),
     ].filter((x): x is string => Boolean(x)),
     public: files.filter((f) => !f.blobPathname && isOurPublicBlob(f.fileUrl)).map((f) => f.fileUrl),
   };

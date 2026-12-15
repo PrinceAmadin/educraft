@@ -27,6 +27,7 @@ UNIVERSITY:           {university}
 PROJECT_TOPIC:        {project_title}
 SUPERVISOR_NAME:      {supervisor_name}  (include title: Dr., Prof., Engr., etc.)
 SUPERVISOR_TITLE:     {supervisor_title}
+CO_SUPERVISORS:       {co_supervisors}  (empty when there is none)
 HOD_NAME:             {hod_name}
 HOD_TITLE:            {hod_title}
 PARENT_REFERENCE:     {parent_reference}  (e.g. "Mr and Mrs Adeyemi" or a specific name)
@@ -35,7 +36,8 @@ SUBMISSION_YEAR:      {submission_year}
 SUBMISSION_MONTH:     {submission_month}
 RESEARCH_MODE:        {research_mode}  (Mode 1–5 — affects abstract framing)
 DEDICATION_NOTE:      {dedication_note}  (optional client-provided dedication text)
-ACKNOWLEDGMENT_NOTE:  {acknowledgment_note}  (optional client-provided names to thank)
+ACKNOWLEDGMENT_NOTE:  {acknowledgment_note}  (the client's own words: who to thank and what each person did)
+PROJECT_PARTNERS:     {project_partners}  (joint work only)
 
 CHAPTER_1_AIM:        {extracted_aim}        (extracted from completed Chapter 1)
 CHAPTER_1_OBJECTIVES: {extracted_objectives}  (numbered list, extracted from Chapter 1)
@@ -152,6 +154,8 @@ Project Supervisor
 Date: ___________________
 ```
 
+**Co-supervisor(s):** every co-supervisor has their own signature block, the same as the supervisor's, with "Co-Supervisor" under the name. Two names never share one line, and the statement then reads "under our supervision".
+
 **Right column (HOD):**
 ```
 ________________________
@@ -170,7 +174,7 @@ Date: ___________________
 
 **If no dedication note was provided:** Generate a standard dedication using the parent reference:
 
-> This project is dedicated to {parent_reference}, whose unwavering support, encouragement, and sacrifices made this achievement possible.
+> This project is dedicated to {parent_reference}, whose support, encouragement, and sacrifices made this achievement possible.
 
 Heading: `DEDICATION` (14pt Bold, centred)
 
@@ -188,25 +192,27 @@ Heading: `ACKNOWLEDGEMENT` (14pt Bold, centred)
 
 Body (12pt, TNR, 2.0 spacing, justified):
 
-Generate a 2–3 paragraph acknowledgement that includes the following, in this order:
+This is the one part of the report the student is expected to write from their own head, and the first page a supervisor checks for AI writing. If someone is acknowledged, it is done properly: say what that person did. A thank-you that could be pasted into any other student's report has failed.
 
-**Paragraph 1 — God / Higher power:**
-Express gratitude to God (use the phrasing "the Almighty God" — this is culturally appropriate for Nigerian academic context). Keep this to 2–3 sentences.
+**Who, in this order. One paragraph each, and only the people the context gives:**
 
-**Paragraph 2 — Supervisor and academic staff:**
-Express genuine, specific gratitude to the supervisor by name and title. If `ACKNOWLEDGMENT_NOTE` contains names of other lecturers or academic staff provided by the client, include them here. Do not fabricate names not in the data.
+1. **God.** Two to four sentences. If the client said what they are thanking God for (healing, school fees, a hard year), say that. Otherwise thank Him plainly for bringing this project to completion.
+2. **The supervisor**, by name and title, then each co-supervisor by name. Say what they did, from the ACKNOWLEDGMENT_NOTE. If the note does not say, thank them in one plain sentence for supervising this particular project, naming what the project was about, and stop there.
+3. **The Head of Department and any lecturer or staff member named.** The same rule: what they did, or one plain sentence.
+4. **Family**, by the names given, each with what they did. If the client named nobody and said nothing about family, leave family out.
+5. **Friends, course mates, partners and anyone else named**, with what they did.
 
-Example phrasing: *"I wish to express my profound gratitude to {supervisor_title} {supervisor_name} for the patient guidance, constructive criticism, and scholarly direction provided throughout the course of this project."*
-
-**Paragraph 3 — Family and friends:**
-Express gratitude to family, referencing the parent reference by name. If `ACKNOWLEDGMENT_NOTE` includes friends or colleagues, include them.
-
-Example phrasing: *"Special appreciation goes to {parent_reference}, whose love, prayers, and financial support sustained me through every stage of this programme."*
+**How to be specific without inventing anything:**
+- Every detail must come from the ACKNOWLEDGMENT_NOTE, the family named, or the project itself (its topic, where the work was done, what was built, tested or surveyed). Turn the client's short notes into full sentences in their own plain voice, and keep their details exactly.
+- Never invent a character trait, a habit, an event, a gift, a gender or a feeling for anyone. Where the context does not show whether someone is a man or a woman, use their name and title again instead of he or she.
+- A person about whom nothing is known gets one short sentence. Two lines of praise about nothing is what makes a page read as machine-written.
+- Vary how each paragraph opens. Do not begin every one with "I wish to express" or "Special appreciation goes to".
+- No lists of three virtues ("guidance, encouragement and support"), no praise that fits everybody ("conducive environment", "at every stage of this programme", "in one way or another").
 
 **Rules for Acknowledgement:**
-- Write in the FIRST PERSON, in the student's own voice ("I wish to express my gratitude..." NOT "The researcher wishes to express..."). The acknowledgement is the student thanking people personally; never call the student "the researcher" or "the author" here. Use "we" and "our" only when the ACKNOWLEDGMENT_NOTE shows the project was done jointly by a group of students.
-- Do not fabricate the names of lecturers, friends, or family members not provided
-- Length: 150–200 words maximum
+- Write in the FIRST PERSON, in the student's own voice. Never call the student "the researcher" or "the author" here. Use "we" and "our" only when PROJECT_PARTNERS is given or the ACKNOWLEDGMENT_NOTE shows the project was done jointly by a group of students.
+- Do not fabricate the names of lecturers, friends, or family members not provided.
+- The length is stated at the end of these instructions; it depends on how much the client told us.
 
 ---
 
@@ -349,8 +355,9 @@ Before returning your output, verify:
 - [ ] Abstract is between 250–300 words (count them)
 - [ ] Abstract contains no citations or references
 - [ ] Declaration is in first person, as is the Acknowledgement; the Abstract is in the third person
-- [ ] Certification has two signature blocks (Supervisor + HOD)
+- [ ] Certification has a signature block each for the Supervisor, every Co-supervisor and the HOD
 - [ ] Acknowledgement is in the first person ("I", or "we" for joint work), never "the researcher"
+- [ ] Every person thanked in the Acknowledgement is thanked for something specific, and no banned word is in it
 - [ ] No hyphenation anywhere
 - [ ] No fabricated names (only names from the project context data)
 - [ ] All headings use Title Case then ALL CAPS as appropriate per page

@@ -625,6 +625,18 @@ Every student in HQ before their topic is approved, for a ₦1,500 commitment fe
 - **Delete** (founder only, `DELETE /api/admin/settings/services/[id]`). Never ordered = the row is removed for good. Named by past projects, or by a sent pro bono or payment plan link = switched off and stamped `deletedAt`, so it leaves the settings list, the price list and every form while those projects keep their record; "Deleted services" at the foot of the page restores it, switched off. Refused, with the reason, while another service's price is worked out from it, while a registration or topic package waits to become it, or when a client opened its payment page in the last hour. Every delete and restore writes a `CashflowAuditLog` row (the full service is in `beforeJson`). Rules: `src/lib/service-delete.ts`.
 - **Verified:** `check:service-placement` (131), the create / edit / delete / restore flow on a throwaway local Postgres, and the screens in the browser at 375 px and 1280 px.
 
+### Mode 5 data: company studies, computed results, a wider World Bank search (12 Dec 2026, founder: "always return as not fetched")
+
+- **Why it always failed.** No source was down. Both Mode 5 studies so far (EC-00002, EC-00063) follow companies over several years, while the fetcher only knew about 120 national yearly series, the dataset could not hold a company column (the upload refused a repeated year), and Chapter 3 was written without knowing what HQ could get. A company model could never succeed.
+- **Company-by-year datasets** (`Dataset.panel`): stored, uploaded (template has Company, Year), described and given to Chapters 4-5.
+- **Annual reports are uploaded, HQ reads them.** On the secondary data card the specialist, COO or founder uploads the reports (PDF, 50 MB each, purpose `report`). HQ works out the company and the year, sends the few pages that matter to Claude Haiku 5.5 (about ₦5 a report, up to about ₦160 when fully scanned), then looks every figure up again on its page: one not printed there is thrown away. Scanned pages are read as pictures and marked for checking. Formulas written from Chapter 3 (`firm-measures.ts`) work out each variable, discretionary accruals included. Nothing is used until a person presses **Use this data**; "Figures with their pages (CSV)" is the checking list. Chapter 4 waits (hold `COMPANY_DATA`) and starts by itself. Service: `company-collection.ts`, on the scheduler's tick; cost limit per project = Setting `company_data_cap_naira` (default 5,000).
+- **The automatic Nigerian Exchange collector is built but locked.** NGX Group's website terms (ngxgroup.com/terms-and-conditions) forbid systematic or automated data collection without its written consent. This was found after the collector was tested (the filings index and 69 reports were fetched); it was stopped at once. HQ calls the Exchange only when Setting `exchange_collection_consent` holds a record of that consent. Do not set it without the letter.
+- **Results are calculated in code** (`econometrics.ts`, `estimation.ts`): descriptive statistics, correlation, VIF, pooled / fixed / random effects with Hausman for companies; unit root, OLS with diagnostics and ARDL bounds for a national series. Checked against statsmodels and linearmodels (Grunfeld data). Chapters 4-5 get the real tables instead of placeholders.
+- **National variables outside the catalogue** are searched in the World Bank's whole indicator list; only CC BY 4.0 series are used. The timeout is 20 s with retries (8 s cut off answers that were coming).
+- **Chapter 3 and the objectives are told what data can be had**, so a new study chooses measures that exist.
+- **Verified:** `check:secondary` (220), `check:prompts`, `check:orchestrator`; three real annual reports (AIICO 2024, GTBank 2019, Sterling 2019) through the real service on EC-00063, then removed; the card at 375 px and 1280 px, light and dark. **Not tested:** a full sample of companies through to Chapter 4, and the upload button itself on the live site.
+- Migrations `20261212100000_company_data`, `20261212200000_company_report_uploads` (additive, applied).
+
 ### Formatting arm, Phase 2: production for Formatting orders (12 Dec 2026)
 
 - **Scope:** `FMT-UG` / `FMT-PG` only. Editing & Formatting (`EDFMT-*`) has no production stage yet (Phase 3, its own session).
@@ -642,3 +654,139 @@ The founder could not find where a student types the topics they already hold. I
 - Both registration pages now open with two tabs, **No topic yet** and **I have topics, not approved** (`/register/topics` opens on the second). On the topics tab, typing the 3 to 10 topics is the first step after picking the project, and it cannot be passed with fewer than 3.
 - Projects has a **Registration links** button that jumps to both links on the Registration tab, each with Open and Copy link.
 - Browser-checked at 375 px and 1280 px on the local test copy; `check:registration`, `check:client-copy`, tsc clean.
+
+### Registration: with and without data analysis listed separately (12 Dec 2026, founder)
+
+The tick list only showed each project's base price, so a student could not register for a project **with** data analysis. Each option of a service is now its own line at its own price (`registrationChoices`), for the final year project, master's and PhD; ticking one option replaces the other. The choice is stored with its name, shown to client and staff, and used as the price at activation. New options added on Settings > Services appear by themselves.
+- `check:registration` 117; local DB run register -> topic -> activate at the with-data-analysis price; browser-checked at 375 px.
+
+## Correction Arm, Phase 2: HQ reads the corrections and lists them (14 Dec 2026)
+
+**Founder, 14 Dec:** "proceed to phase 2". The parts that need no speech-to-text vendor are built. Voice notes wait for the vendor, which is chosen in Phase 0.
+
+**What happens on Send:** sending a submission starts a background reading. It uses the ENT arm's lease and slice pattern, a signed hand-over through `/api/internal/corrections/step`, and `arm-resume.ts` carries on a reading that went quiet.
+
+How each kind of input is read:
+- **Word file** (`src/lib/corrections/markup.ts`, no AI):
+  - `readSupervisorMarkup` returns comments with their anchored text and author, and tracked insertions and deletions with the words around them. Paragraphs are read as they were before the tracked changes.
+  - `compareWithOurs` lines the file up with our approved chapters (longest common run of identical paragraphs). That gives each mark its chapter and finds edits made without Track Changes.
+  - Only gaps between two matched paragraphs count as differences. A long stretch of ours missing from the file is a chapter left out, not a deletion.
+- **Photos and PDF scans:** read with Claude vision, with our version in the cached system prompt. Photos go up to 6 per call, after sharp shrinks them to 1,800 px. Each mark records the printed words at it, the note as read and a confidence. A word that can't be read becomes [unclear], never a guess.
+- **Voice notes:** "not transcribed yet: listen to it".
+- **Typed notes:** used as they are.
+
+**Itemise** (`src/lib/corrections/items.ts`): one Sonnet call turns everything read into separate corrections. The reply is checked in code:
+- Every source must be a code that exists, such as W1.c3 (Word file 1, comment 3).
+- Each anchor must be found exactly once in OUR text. Otherwise the correction is marked "Location needed".
+- The same correction from two sources is merged.
+- Each correction is routed:
+  - PATCH for wording, content, structure and references;
+  - FORMAT;
+  - DATA_ARM;
+  - TOPIC_ARM, which always covers objectives, the aim and research questions;
+  - ASK_CLIENT.
+- A topic change, or a change covering most of a chapter, is flagged "COO looks first".
+
+**Storage and controls:**
+- New table `CorrectionItem`, plus the reading fields on `CorrectionSubmission`. Migration `20261214120000_correction_arm_reading` was applied to the shared database with the founder's OK.
+- Cost cap per submission: ₦1,500, or the value of Setting `corrections.readCostCapNaira`. AI usage subsystem `corrections`.
+- Staff see the panel on the worker and admin project pages. It shows what was read from each input, then the numbered corrections with chapter, kind, route, the supervisor's words, our passage and the source. It refreshes every 15 s while reading. The founder and the COO also get **Read again** (`POST /api/admin/projects/[id]/corrections/read`). Nothing of this reaches the client.
+
+**Tested:**
+- `npm run check:corrections`: 141 checks.
+- A real Word 16 file with a comment and a tracked change was read correctly.
+- Live run on throwaway test project EC-00067, with files on the local driver:
+  - Inputs: a Word file marked in Word (3 comments, 2 tracked changes, 1 untracked edit), a handwritten-style photo, a typed note and a voice note.
+  - All 4 marks in the Word file were placed in the right chapter, and the 3 photo marks were read at high confidence.
+  - 10 corrections came out, every anchor found, in 55 s for about ₦50 per reading.
+  - The first run listed "add a fourth objective" twice under two kinds. The prompt now forbids that, and the rerun gave one item.
+- The panel was checked at 1,536 px and 375 px; nothing overflows.
+- The test project was removed.
+
+**Next:** Phase 3 (proposed fixes, the worker's approve/edit/reject, the before/after view). Voice transcription waits on Phase 0.
+
+### Mode 5 company data: reports found on the companies' own websites, one shared library, a request for the client (14 Dec 2026, founder: "uploading and manually doing it would be stressful")
+
+- **What changed.** Without NGX Group's written consent (which still locks the Exchange collector), a company study no longer starts by waiting for uploads. HQ chooses the sample's companies from Chapter 3 (Sonnet 5, up to 4 web searches, once per project) with each company's own website, then for each company: (1) uses any report already read for another project (the shared library: `ExchangeFiling.source` WEB, and uploads of other projects that were read); (2) searches that website only (Haiku 5.5, 3 searches) for the page listing its annual reports, reads the links off that page and the report pages it links to itself, and has Haiku match years to links (no address is ever made up); (3) one more short search for years still missing, keeping only addresses a search returned. Each PDF is downloaded (https, public addresses only, redirects kept inside the website, 50 MB), checked to be that company's full-year report for that year, stored, and read as before. What nobody could find is listed on the card with **Copy a request for the client** (plain words, project code, companies and years). Uploads still work at any time and fill the gaps.
+- **Each website's terms are checked once** (`CompanyWebsite`, re-checked after 90 days). A site whose terms expressly forbid automated access is never downloaded from (EC-00063: First HoldCo); a general copyright notice does not count. robots.txt is obeyed for every page and PDF.
+- **Cost.** First version used Sonnet for each website search: about ₦460 a company. Now about ₦50-100 a company for the search and ₦5 a report to read. Cap per project: Setting `company_data_cap_naira` (default 5,000).
+- **EC-00063, live.** 12 companies chosen (banks + 2 insurers); first pass found and read 29 reports from 7 websites (33 of 120 company-years). Genuine reports were first refused because the check was given every company's name; it now asks about the one company only. A connection reset on one download stopped the whole step; one report's error now fails only that report.
+- **Consent letter to NGX:** `docs/letters/ngx-consent-request.md`, for the founder to send.
+- Migration `20261214120000_company_report_library` (additive, applied). `check:secondary` covers the new rules (names across projects, the company-domain check, private addresses, robots.txt, the best copy, the years to read, the client request, the links on a page). Production takes the EC-00063 collection on after this deploy.
+
+### Co-supervisors and genuine acknowledgements (15 Dec 2026; founder)
+
+**Co-supervisors.** EC-00032's certification printed "Dr. Mebawondu Josephine, Co-Supervisor: Dr Olaiya Folorunsho" on one signature line. Now each has their own block (line, date, name, "Co-Supervisor"), the statement says "under our supervision", the declaration and title page name everyone, and the page stays one page. `readSupervisors()` in `src/lib/supervisors.ts` reads the Supervisor box and `Project.otherSupervisors` (an existing column nothing printed), so orders with both names typed in one box are right without editing. Co-supervisor box added to the order form (project and seminar), New project and Edit intake. No migration.
+
+**Why the acknowledgements all read the same:**
+- The prompt's own example was "patient guidance, constructive criticism, and scholarly direction"; it stood word for word in EC-00033 and EC-00034.
+- The client's note never reached the writer: the form saves `details`, the writer read `note`. The same for the dedication names.
+- The form asked for "people to thank", so clients typed "supervisor, family, friends".
+
+**What changed:**
+- `src/lib/generation/acknowledgement-rules.ts` holds the rules. Banned in any form: unwavering, constructive criticism/feedback, invaluable, patient/patience, scholarly, fostering ("patients", "Foster" and "foster mother" are allowed). Also sent back: a run of 7 words copied from the founder's approved example, "the researcher", and a guessed he/she. Up to 2 rewrites, step `acknowledgement_retry`.
+- The founder's approved acknowledgement (names removed) is in the prompt as the standard. Length follows what the client said: 180-320 words, or 60-130 when the note is under 20 words.
+- The order form asks person by person what each one did; the answers are stored as one labelled note in `acknowledgmentDetails`.
+- The Report tab card names banned words (hand edits too) and says when the client gave no details. The quality gate warns on banned words and no longer warns about first person in the acknowledgement.
+- No more guessed "Dr." for a supervisor or HOD typed without a title.
+- Dedication: "unwavering" removed from the standard lines, and the names the client gave are printed in place of "my family".
+
+**Effect on stored pages:** the writer's input changed, so untouched pages are written again at the next quality check (about ₦100 each). Hand-edited pages are kept.
+
+**Tested:** check:prelim 125, check:assembly 278, check:quality 172. Certification with 1 and 2 co-supervisors rendered in Word. Live runs on EC-00032's order, nothing saved: its own thin note gave 116 plain words; a detailed test note gave 272 words using every detail. Order form walked at 390 px, not submitted.
+
+## Correction Arm, Phase 3: a proposed fix for each correction, and the worker's decision (15 Dec 2026)
+
+**Founder, 15 Dec:** "proceed to phase 3", then OK'd the live migration, the live test and the deploy.
+
+**Proposals** (`src/lib/corrections/proposals.ts`, pure; `services/corrections/proposing.ts`): after itemising, the reading job goes on to a new stage, `PROPOSING` (same lease, slice and `arm-resume` as Phase 2; the same cost cap). One Sonnet call per chapter over its open items, using the reading's cached system turn (our version), so the cache is shared. For each item Claude gives find/replace edits copied character for character from our approved chapter, a short new section only for CONTENT_ADD/STRUCTURE, a one-line rationale, or `cannot` with the reason.
+- Each item's edits are checked ALONE against the chapter by `checkOps` (the upload-fix `applyFixOps` rules: anchor exactly once, an edit not a rewrite, no table/figure/equation separated from its caption, max 8 edits). A half-applicable set is refused whole.
+- Refused items go back once with the reasons AND the list of what the chapter's other corrections already settled; then they are `NEEDS_WRITING` with the reason.
+- Never invented: new sources (only the project's verified references may be cited), new data, results, hospital names, years. Those come back as `cannot` and the worker writes them.
+- Topic changes, data requests and questions are never proposed as text fixes.
+- Each proposal records the approved chapter version it was written against; a newer version makes it stale (refused on approve, "Propose again").
+
+**Decisions** (`services/corrections/decisions.ts`; `POST /api/worker/projects/[id]/corrections/decide` for the assigned worker, `POST /api/admin/projects/[id]/corrections/decide` for the founder and the COO): approve, edit then approve (or write the change, placing an unplaced item in a chapter), reject with a reason, ask the client, send to another arm (COO alerted), propose again with a steer, undo; plus "Approve the N clear wording fixes" (WORDING, high confidence, not flagged for the COO). Every edit is re-checked by `checkOps`; every move is a compare-and-set on the item's status. `finalEdits` holds what Phase 4 will apply. Nothing changes in the chapter yet.
+
+**Client questions:** a question appears on the client's Corrections tab ("Questions from your team", no mention of automation); the client answers there (`action: "answer"`); the worker and the COO are told, and "Propose again" uses the answer. Leaving ASKED before an answer withdraws the question.
+
+**Panel** (`CorrectionItemReview.tsx`): per correction, the proposed fix as "Now" / "After the fix" of the whole paragraph with words removed and added marked (jsdiff `diffWords`, new dependency `diff@9`), side by side on a wide screen, stacked on a phone; status chip; the decision's who/when/why. **Read again** is refused once any correction has a decision.
+
+**Storage:** migration `20261215120000_correction_arm_review` (13 nullable columns on `CorrectionItem`), applied to the shared database with the founder's OK.
+
+**Tested:**
+- `npm run check:corrections`: 189 checks (48 new).
+- Live on throwaway EC-00068 (local file driver, QA_NOTIFY_ONLY): reading + proposals 141 s; the supervisor's struck-out text and tracked wording were proposed exactly; "add five studies", "name the hospitals and years" and "check the reference list" came back as needing a writer rather than invented. Three faults found and fixed live:
+  1. "Add a fourth objective" was listed twice (comment and note on two anchors): items of the same kind, chapter and exactly the same sources now merge.
+  2. A new "Theoretical Framework" section was written on the theory another correction had just replaced: proposals must agree, and the retry is given the chapter's settled corrections. After the fix the section used the new theory.
+  3. A section Claude numbered itself ("2.3 Theoretical Framework") was refused twice: the number is now taken off.
+- Every decision run through the real service: 13 of 13 (approve, refuse a second approve, undo, edit, a bad edit refused, reject, ask, the client sees and answers once, propose again waits for the answer then proposes with it, route, a stale proposal refused).
+- Total test spend ₦296. Test data removed afterwards.
+- **Not done:** the panel was not checked in a browser, and `next build` did not finish locally: the laptop had about 0.7 GB of 8 GB free and both the build and the dev server were killed. The Hostinger build is the build check.
+
+### Money Moves replaces Paystack for new checkouts (15 Dec 2026, founder)
+
+Paystack is withholding a ₦125,000 payout. Founder's calls: the client bears the fee as before; bank transfer only at first; no cards is fine.
+
+**How it works**
+- `payment-types.ts` (pure: provider choice, references, labels), `moneymoves.ts` (API client, signature check), `payment-gateway.ts` (the one door: start and verify), `services/moneymoves-events.ts` + `/api/webhooks/money-moves`. No migration: the provider is read off the reference (`-MM`), and the checkout is found again with `GET /checkouts?reference=`.
+- Crediting is the same code for both (`services/paystack-payments.ts`): always re-verified with the provider, the row claimed first, the project's own amount recorded (₦6,750), never the gross with the client's fee (₦6,885).
+- A checkout not yet paid is `pending` and writes nothing. On Paystack a non-success marks the payment or staged order Failed, and a FAILED staged order is never credited; with bank transfers that would lose a late payment.
+- The webhook answers 500 when HQ fails so Money Moves sends it again, and answers within 8 s (their limit is 10 s).
+- `payment.underpaid` and `dispute.created` ring finance and email the founder and COO.
+- Reconciliation lists both providers, shows which one, survives one being unreachable, and now also shows a paid Money Moves order that never became a project (Sync creates it). Instalment references (`-I2-`) are now matched too; they were skipped before.
+- Client wording names no provider; "Prefer a bank transfer?" became "Trouble paying?".
+
+**Verified** against Money Moves test mode with a private local Postgres (nothing on the live database): pay-first order through a real browser, return page, replayed and forged webhooks, a short payment, an older checkout paid late with only the webhook reporting it, a double payment held as Duplicate, a dispute, Sync from the finance page. `check:payments` 28. The Paystack rollback was run against a stand-in as far as the shared crediting code, not against Paystack itself.
+
+**Live 15 Dec 2026** (Hostinger build `01a27903`, commit `fd5287d`): a webhook signed with the live secret answers 200, and an order on educraft-hq.com opened a live Money Moves checkout (cancelled unpaid, staged row removed). Balances on older Paystack projects go to Money Moves too, since the provider is chosen when the client clicks Pay (4 projects, ₦131,400 owed that day; no open Paystack balance checkouts). **First real payment, same day:** the founder paid ₦1,530 for Project Registration; HQ made EC-00068 and recorded ₦1,500 (EC-PAY-00018) within 3 s of the payment, and Money Moves marked ₦1,500 settled to the bank 11 s after it. The founder confirmed the webhook delivery shows 200, the money arrived, and the Opay account is the right one.
+## Chapters Four and Five as evidence, and appendices that are the client's own work (15 Dec 2026)
+
+The founder's review of EC-00032 (a Mode 3 build) after a supervisor would read it: Chapter Four was drawn diagrams and padded text, not the results of the system the report claims was built; Chapter Five carried Limitations and Further Study; the appendices were Word lists of tools and test notes, a written user manual, written test cases and source code HQ had invented, and screenshots of an earlier version beside the current one.
+
+- **Chapter Five, every report: four numbered sections at most.** `required-sections.ts` drops Limitations and Further Study from every Chapter Five list (`CHAPTER_FIVE_MAX_SECTIONS`, `CHAPTER_FIVE_FORBIDDEN`); ST7 fails a Chapter Five with more than four `[H2]` sections or any limitations / further study / future work heading (a supervisor's own table of contents still wins). An external departmental guideline that says otherwise wins over this house rule (`houseChapterFiveRule`): NALT's law Chapter Five keeps its five sections, Areas for Further Studies included, and gets neither the four-section note nor the ST7 limit. Loader notes: `chapterFiveFourSections` on every non-law Chapter Five (it overrides the prompt files' 5.5–5.7), `chapterOneLimitations` on Chapter One (a limitation that matters goes in Scope and Limitations of the Study).
+- **Mode 3 Chapter Three** (`buildChapterThree`): screenshots of the current build only, numbers in the text as the screen shows them.
+- **Mode 3 Chapter Four** (`buildChapterFour`): evidence only — screenshots with results, exported reports, real test and training output; one table summarising the real test run; no invented test-case tables; no structural diagrams. `chapterDrawsDiagrams(mode, chapter)` makes every figure in a build project's Chapter Four the specialist's (`figurePlaceholders(text, { evidenceOnly })`), in drawing before the check, "Draw the figures" and the staff count.
+- **Mode 3 data requests**: `DATA_FORM_TEXT.buildSpecification` / `buildResults` ask for current screenshots, the source files, exported reports, the complete test-run output and timings; Mode 3 may now send code and `.txt` files (`MODE_FORMATS[3]`).
+- **Mode 3 appendices**: nothing is written (no SOURCE_CODE, USER_MANUAL or TEST_CASES; Engineering keeps sample calculations). `buildProjectFiles` carries the screenshots of the latest pause only and no Word notes, and says what it left out.
+- Checks: `check:quality` (ST7 cases), `check:prompts` (notes and the diagram guard), `check:appendices` (Mode 3 lists, latest-pause pictures), `check:dataform` (build requests and formats), `check:prompts` (NALT law keeps its own Chapter Five). Fixtures lose their 5.5/5.6 and 5.3 Further Study sections.

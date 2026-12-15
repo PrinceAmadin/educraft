@@ -5,13 +5,13 @@ import { getPaystackReconciliation } from "@/lib/services/paystack-payments";
 import { ReconciliationTable } from "@/components/finance/ReconciliationTable";
 import { formatNaira } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Paystack reconciliation" };
+export const metadata: Metadata = { title: "Online payment reconciliation" };
 export const dynamic = "force-dynamic";
 
 const WINDOW_DAYS = 30;
 
 export default async function ReconciliationPage() {
-  const { rows, matchedCount, outOfSyncCount } = await getPaystackReconciliation(WINDOW_DAYS);
+  const { rows, matchedCount, outOfSyncCount, unavailable } = await getPaystackReconciliation(WINDOW_DAYS);
   const totalAmount = rows.reduce((sum, r) => sum + r.amount, 0);
 
   return (
@@ -26,17 +26,23 @@ export default async function ReconciliationPage() {
 
       <div>
         <h1 className="font-display text-2xl font-bold tracking-tight text-foreground">
-          Paystack reconciliation
+          Online payment reconciliation
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Paystack&apos;s own successful transactions from the last {WINDOW_DAYS} days, checked against
+          Successful payments on Money Moves and Paystack from the last {WINDOW_DAYS} days, checked against
           EduCraft&apos;s records — a mismatch usually means a webhook delivery was missed.
         </p>
       </div>
 
+      {unavailable.length ? (
+        <p role="alert" className="text-sm text-danger">
+          {unavailable.join(" and ")} could not be read just now, so its payments are missing below. Refresh in a minute.
+        </p>
+      ) : null}
+
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-2xl bg-zone p-4">
-          <p className="text-sm text-muted-foreground">Paystack revenue ({WINDOW_DAYS}d)</p>
+          <p className="text-sm text-muted-foreground">Online payments ({WINDOW_DAYS}d)</p>
           <p className="mt-1 font-mono text-2xl font-medium tabular-nums text-foreground">
             {formatNaira(totalAmount)}
           </p>

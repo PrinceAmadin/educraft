@@ -251,7 +251,7 @@ interface FixedText {
   buffer: Uint8Array;
 }
 
-async function verifiedReferences(projectDbId: string): Promise<string[]> {
+export async function verifiedReferences(projectDbId: string): Promise<string[]> {
   const rows = await db.reference.findMany({
     where: { projectId: projectDbId, status: "KEPT" },
     select: { authors: true, year: true, title: true, journal: true },

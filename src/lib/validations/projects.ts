@@ -162,6 +162,7 @@ export const createProjectSchema = z
     // FYP / academic
     matricNumber: optionalText,
     supervisorName: optionalText,
+    otherSupervisors: optionalText,
     hodName: optionalText,
     referencingStyle: z.enum(referencingValues).optional().or(z.literal("")),
     minimumPages: pageRequirement,

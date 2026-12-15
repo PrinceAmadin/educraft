@@ -61,7 +61,7 @@ npm run check:modes            # Phase D3 mode classifier: department defaults, 
 npm run check:sources          # Phase D3b objectives + Law/History source stage: department gate, 16-search budget, URL/blocked-site checks, Supreme Court matching, objectives rules, card view, prompt lines (no DB, no Claude)
 npm run check:client-material  # The client's own material: word-for-word matching, citations sorted and matched (a review is never the book), chapters to import, the guide in the brief, a reply held to its file, files that do not fit, where the aim/objectives/plan come from (never a guide), the COO's ticks, drafting waits until confirmed, the Mode 1 titles, the looser rules for the client's own wording (no DB, no Claude)
 npm run check:dataupload       # Phase D4 client data upload: canUpload edge cases, frozen countdown + progress wording, order -> raw/analysed data, chapter attachment limits, pause clock, upload limits, the overlap guard, client wording (no DB, no Claude)
-npm run check:secondary        # Mode 5 secondary data: department → domain routing over every Table A department, the source registry, the catalogue (domains, cache keys), the per-department model-reader enum, the World Bank / CBN / IMF / DHS / OWID / NASA POWER parsers, 8 s timeout + retry policies + request log, the fallback chain, the five missing-variable codes, the specialist's CSV upload, CSV, EViews statistics, correlations (no DB, no network, no Claude)
+npm run check:secondary        # Mode 5 secondary data: department → domain routing over every Table A department, the source registry, the catalogue (domains, cache keys), the per-department model-reader enum, the World Bank / CBN / IMF / DHS / OWID / NASA POWER parsers, 8 s timeout + retry policies + request log, the fallback chain, the five missing-variable codes, the specialist's CSV upload, CSV, EViews statistics, correlations, company studies (annual-report figures checked on their page, formulas, panel regressions; reports found on companies' own websites: names across projects, the company-domain and public-address checks, robots.txt, the best copy, the client request), the World Bank search (no DB, no network, no Claude)
 npm run check:progress         # Phase D6 progress dashboard: pause phases and wording, pause statuses, SSE event payloads per audience (worker without Claude cost), queue order (express first) and start estimate, event keys, project phase, chapter titles, waiting reasons (no DB)
 npm run check:assembly         # Phase D7 document assembly: chapter parser, text rules (et al., dashes, heading case, proper nouns, subscripts, citations), equation OMML, then two whole reports read back from their XML rule by rule against the 71 formatting rules and the founder's preliminary-page template (no DB, no Word, no Claude; -- --out <dir> writes the two .docx files)
 npm run check:quality          # Phase D8 quality gate: the 89 checks on a complete fixture report (scripts/fixtures/quality-fixture.ts), one XML or chapter change per rule family that must fail exactly its rule, voice tables vs anti_ai_rules.md, required sections vs the chapter prompt files, scoring (85/89, CRITICAL block), the 30-minute recall, the failure block in a re-generated brief (no DB, no Claude)
@@ -322,6 +322,15 @@ The live structure, published by the founder on Settings > EduCraft Cashflow wit
 - On-time delivery rate > 97%:               ₦30,000
 - Zero supervisor rejections in a month:     ₦50,000
 - Client satisfaction > 90% positive:        ₦25,000
+
+## Payment providers
+
+Client checkouts go through `src/lib/payment-gateway.ts` (15 Dec 2026, founder: HQ leaves Paystack for **Money Moves**, docs.usemoneymoves.xyz). New checkouts use Money Moves once `MONEYMOVES_SECRET_KEY` is set; on the live site only with a LIVE key AND `MONEYMOVES_WEBHOOK_SECRET`, otherwise they stay on Paystack. `PAYMENT_PROVIDER=paystack` forces them back. Bank transfer only; the client pays the fee on top (never counted as revenue).
+
+- **A reference ending `-MM` is Money Moves; anything else is Paystack.** Make references with `checkoutReference()`. Keep the Paystack key and webhook: they confirm old payments.
+- `Payment.source = "PAYSTACK"` means "an online checkout", whoever took it; the provider's name is `gatewayName(reference)`. `services/paystack-payments.ts` credits both.
+- **A Money Moves checkout that is not paid is `pending`, never failed** (open, expired, cancelled, short): a late bank transfer still lands and must be credited, so nothing is written for it.
+- Webhook `/api/webhooks/money-moves`; short payments and disputes (3 days to reply) alert finance, the founder and the COO. `npm run check:payments` after touching any of it.
 
 ## Intake Forms
 

@@ -22,6 +22,7 @@ import {
   WRITTEN_KINDS,
   appendixHeading,
   appendixLetter,
+  buildProjectFiles,
   carriedShape,
   checkWritten,
   codeBlock,
@@ -84,13 +85,23 @@ eq(
   ["INTERVIEW_GUIDE"],
 );
 eq("Mode 6 qualitative: consent letter and interview guide", kinds("BUSINESS", 6), ["CONSENT_LETTER", "INTERVIEW_GUIDE"]);
+// Founder, 15 Dec 2026 (EC-00032): a build project's appendices are what the client built, carried
+// from the pauses. No code, manual or test-case list is written for it, sent code or not.
 eq(
-  "Mode 3 computing, no code sent, tested: code, manual, test cases",
+  "Mode 3 computing, no code sent, tested: nothing is written",
   kinds("COMPUTER_SCIENCE", 3, { chapter3: "", chapter4: "Each module was tested; the test cases are summarised below." }),
-  ["SOURCE_CODE", "USER_MANUAL", "TEST_CASES"],
+  [],
 );
-eq("Mode 3 computing, the client sent code: no code is written", kinds("COMPUTER_SCIENCE", 3, none, true), ["USER_MANUAL"]);
-eq("Mode 3 engineering: code, manual, sample calculations", kinds("ENGINEERING", 3), ["SOURCE_CODE", "USER_MANUAL", "SAMPLE_CALCULATIONS"]);
+eq("Mode 3 computing, the client sent code: nothing is written", kinds("COMPUTER_SCIENCE", 3, none, true), []);
+eq("Mode 3 engineering: sample calculations only", kinds("ENGINEERING", 3), ["SAMPLE_CALCULATIONS"]);
+{
+  const f = (fileName: string, afterChapter: number | null) => ({ fileName, pause: afterChapter === null ? null : { afterChapter } });
+  const files = [f("01-old-predict.png", 3), f("Tools and modules.docx", 3), f("main.py", 3), f("v-predict.png", 4), f("results.csv", 4), f("t-all.png", 4)];
+  const built = buildProjectFiles(files, 3);
+  eq("Mode 3: only the latest pause's screenshots, no Word notes, code and tables kept", built.files.map((x) => x.fileName), ["main.py", "v-predict.png", "results.csv", "t-all.png"]);
+  eq("Mode 3: what is left out is named", built.dropped, ["01-old-predict.png", "Tools and modules.docx"]);
+  eq("other modes carry every file", buildProjectFiles(files, 2).files.length, files.length);
+}
 eq("Mode 4 laboratory: sample calculations", kinds("MEDICAL_SCIENCE", 4), ["SAMPLE_CALCULATIONS"]);
 eq("Mode 5 secondary data: variable definitions", kinds("ECONOMICS", 5), ["VARIABLE_DEFINITIONS"]);
 

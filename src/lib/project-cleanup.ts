@@ -110,7 +110,7 @@ export function cleanupWarnings(w: CleanupWarningInput): string[] {
   const out: string[] = [];
   if (!w.flagged && w.signals.length === 0) out.push(CLEANUP_TEXT.noSignal);
   if (w.paystackMoney > 0) {
-    out.push(`${formatNaira(w.paystackMoney)} paid through Paystack leaves revenue and the buckets. If any of it was real money, it is still in your Paystack balance.`);
+    out.push(`${formatNaira(w.paystackMoney)} paid online leaves revenue and the buckets. If any of it was real money, it is still with the payment provider or in your bank.`);
   }
   if (w.otherMoney > 0) out.push(`${formatNaira(w.otherMoney)} recorded as paid by hand leaves revenue and the buckets.`);
   for (const pot of w.potsGoingNegative) out.push(`The ${pot.label} pot goes from ${formatNaira(pot.from)} to ${formatNaira(pot.to)}.`);

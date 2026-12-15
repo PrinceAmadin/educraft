@@ -26,7 +26,8 @@ import { isPublicationService } from "@/lib/publication-pricing";
 import { computePrice } from "@/lib/pricing";
 import { expressPriceFields } from "@/lib/express";
 import { resolveTemplate } from "@/lib/intake-templates";
-import { callbackBaseUrl, initializeTransaction, PaystackError, type PaystackTransactionData } from "@/lib/paystack";
+import { callbackBaseUrl, checkoutReference, initializeTransaction } from "@/lib/payment-gateway";
+import { GatewayError, gatewayName, type GatewayTransaction } from "@/lib/payment-types";
 import { IntakeAccountError, passwordHashForNewLogin } from "@/lib/services/intake-account";
 import { IntakeError, submitIntake } from "@/lib/services/intake";
 import { notifyOperations } from "@/lib/services/notifications";
@@ -282,7 +283,7 @@ export async function initializeCartPayment(
     throw error;
   }
 
-  const reference = `INTAKE-${crypto.randomUUID()}`;
+  const reference = checkoutReference(`INTAKE-${crypto.randomUUID()}`);
   const pending = await db.pendingIntake.create({
     data: {
       serviceCode: sorted[0].payload.serviceCode!,
@@ -299,6 +300,7 @@ export async function initializeCartPayment(
   try {
     const tx = await initializeTransaction({
       email: items[0].data.email?.trim() || `${pending.id}@no-email.educraft.ng`,
+      customerName: [items[0].data.firstName, items[0].data.surname].filter(Boolean).join(" ") || items[0].data.fullName,
       amountNaira: dueNow,
       reference,
       callbackUrl: `${callbackBaseUrl()}/intake/success?ref=${encodeURIComponent(reference)}`,
@@ -307,7 +309,7 @@ export async function initializeCartPayment(
     return { authorizationUrl: tx.authorizationUrl };
   } catch (error) {
     await db.pendingIntake.update({ where: { id: pending.id }, data: { status: "FAILED" } });
-    if (error instanceof PaystackError) throw new PaystackPaymentError(error.message);
+    if (error instanceof GatewayError) throw new PaystackPaymentError(error.message);
     throw error;
   }
 }
@@ -316,7 +318,7 @@ export async function initializeCartPayment(
 export async function processCartIntake(
   reference: string,
   pending: { id: string; items: Prisma.JsonValue; passwordHash: string | null; resultProjectCodes: string[]; payload: Prisma.JsonValue },
-  verified: PaystackTransactionData
+  verified: GatewayTransaction
 ): Promise<CreditReferenceResult> {
   const items = (Array.isArray(pending.items) ? pending.items : []) as unknown as StoredCartItem[];
   const codes = [...pending.resultProjectCodes];
@@ -350,7 +352,7 @@ export async function processCartIntake(
       alertPaidIntakeFailed(pending.id, { reference, amountNaira: verified.amount / 100, paidOn, reason });
       await notifyOperations({
         title: "Payment received, order not fully created",
-        message: `Paystack confirmed ${reference}, but ${reason}. Contact the client, then create the rest by hand or refund them in Paystack.`,
+        message: `${gatewayName(reference)} confirmed ${reference}, but ${reason}. Contact the client, then create the rest by hand or refund them in ${gatewayName(reference)}.`,
         type: "urgent",
         link: "/admin/projects/new",
       });

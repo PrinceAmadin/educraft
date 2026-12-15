@@ -7,6 +7,7 @@ import {
   ALERT_AUDIENCE_EXEC,
   ambassadorApplicationAlert,
   paidIntakeFailedAlert,
+  paymentAttentionAlert,
   paidOrderAlert,
   reportReadyAlert,
   reportStoppedAlert,
@@ -128,7 +129,7 @@ export async function getAlertRoleRecipients(): Promise<AlertRoleRecipient[]> {
 }
 
 /** Dates in alerts read in Nigerian time, whatever the server's zone. */
-function watDateTime(value: Date): string {
+export function watDateTime(value: Date): string {
   return `${new Intl.DateTimeFormat("en-NG", {
     day: "numeric",
     month: "short",
@@ -391,6 +392,13 @@ export function alertPaidIntakeFailed(
       newProjectUrl: `${siteUrl()}/admin/projects/new`,
     });
   });
+}
+
+// ── A payment that needs a person (Money Moves) ──────────────
+
+/** The founder and the COO are emailed: a short transfer, or a dispute with a deadline. */
+export function alertPaymentAttention(key: string, alert: Parameters<typeof paymentAttentionAlert>[0]): void {
+  queue(`payment attention ${key}`, "operations", async () => paymentAttentionAlert(alert));
 }
 
 // ── Report production (Phase D9) ─────────────────────────────
