@@ -26,15 +26,26 @@ import { CouponError, prospectiveLegs, resolveCouponForOrder } from "@/lib/servi
 import { computePrice } from "@/lib/pricing";
 import { intakeBasePrice, isChapterService, normalizeChapters } from "@/lib/chapter-pricing";
 import type { IntakeSubmitInput } from "@/lib/validations/intake";
+import { callbackBaseUrl, checkoutReference, initializeTransaction, verifyTransaction } from "@/lib/payment-gateway";
 import {
-  callbackBaseUrl,
-  initializeTransaction,
-  isValidWebhookSignature,
-  listTransactions,
-  verifyTransaction,
-  PaystackError,
-  type PaystackTransactionData,
-} from "@/lib/paystack";
+  GatewayError,
+  PROVIDER_LABEL,
+  gatewayMethod,
+  gatewayName,
+  providerOfReference,
+  type GatewayTransaction,
+  type GatewayTransactionListItem,
+  type PaymentProvider,
+} from "@/lib/payment-types";
+import { isValidWebhookSignature, listTransactions } from "@/lib/paystack";
+import { listSuccessful } from "@/lib/moneymoves";
+
+/*
+ * Client checkouts, and what happens when one is paid, for BOTH providers. The
+ * file and its names predate Money Moves (15 Dec 2026): which provider took a
+ * payment is read off its reference (payment-types.ts), and Payment.source
+ * "PAYSTACK" means "an online checkout", whoever took it.
+ */
 
 export class PaystackPaymentError extends Error {}
 
@@ -132,7 +143,7 @@ export async function initializePaystackPayment(
   if (!(amount > 0)) throw new PaystackPaymentError("Nothing owed for this leg yet");
 
   const legTag = leg === "downpayment" ? "DP" : charge.instalment ? `I${charge.instalment.number}` : "BAL";
-  const reference = `${project.projectId}-${legTag}-${Date.now()}`;
+  const reference = checkoutReference(`${project.projectId}-${legTag}-${Date.now()}`);
   // Paystack requires a syntactically valid email even when the client gave none.
   const email = project.client.email?.trim() || `${project.projectId.toLowerCase()}@no-email.educraft.ng`;
 
@@ -140,6 +151,7 @@ export async function initializePaystackPayment(
   try {
     const tx = await initializeTransaction({
       email,
+      customerName: project.client.fullName,
       amountNaira: amount,
       reference,
       // Paystack adds &reference=… on the way back; the project page checks it
@@ -154,7 +166,7 @@ export async function initializePaystackPayment(
     });
     authorizationUrl = tx.authorizationUrl;
   } catch (error) {
-    if (error instanceof PaystackError) throw new PaystackPaymentError(error.message);
+    if (error instanceof GatewayError) throw new PaystackPaymentError(error.message);
     throw error;
   }
 
@@ -175,7 +187,7 @@ export async function initializePaystackPayment(
       personName: project.client.fullName,
       personRole: "Client",
       amount,
-      paymentMethod: "Paystack",
+      paymentMethod: gatewayName(reference),
       reference,
       status: "Pending",
       source: "PAYSTACK",
@@ -336,7 +348,7 @@ export async function initializeIntakePayment(
   delete storedForm.password;
   delete storedForm.passwordConfirm;
 
-  const reference = `INTAKE-${crypto.randomUUID()}`;
+  const reference = checkoutReference(`INTAKE-${crypto.randomUUID()}`);
   const pending = await db.pendingIntake.create({
     data: {
       serviceCode: input.serviceCode,
@@ -359,6 +371,7 @@ export async function initializeIntakePayment(
   try {
     const tx = await initializeTransaction({
       email,
+      customerName: [input.firstName, input.surname].filter(Boolean).join(" ") || input.fullName,
       amountNaira: billed.downpaymentAmount,
       reference,
       callbackUrl: `${callbackBaseUrl()}/intake/success?ref=${encodeURIComponent(reference)}`,
@@ -367,7 +380,7 @@ export async function initializeIntakePayment(
     authorizationUrl = tx.authorizationUrl;
   } catch (error) {
     await db.pendingIntake.update({ where: { id: pending.id }, data: { status: "FAILED" } });
-    if (error instanceof PaystackError) throw new PaystackPaymentError(error.message);
+    if (error instanceof GatewayError) throw new PaystackPaymentError(error.message);
     throw error;
   }
 
@@ -419,7 +432,9 @@ export type CreditReferenceResult =
  * so it can't go through the existing Payment-row lookup below.
  */
 async function creditReference(reference: string): Promise<CreditReferenceResult> {
-  const verified: PaystackTransactionData = await verifyTransaction(reference);
+  const verified: GatewayTransaction = await verifyTransaction(reference);
+  // Not paid yet, but it still can be (a bank transfer on its way): write nothing.
+  if (verified.status === "pending") return { status: "not_successful", paystackStatus: "pending" };
   const metadata = verified.metadata ?? {};
 
   if (typeof metadata.pendingIntakeId === "string") {
@@ -439,7 +454,7 @@ function deletedPaymentReferences(summary: unknown): Set<string> {
   return new Set((Array.isArray(payments) ? payments : []).map((p) => p?.reference).filter((r): r is string => Boolean(r)));
 }
 
-async function alertIfDeletedProject(reference: string, verified: PaystackTransactionData): Promise<void> {
+async function alertIfDeletedProject(reference: string, verified: GatewayTransaction): Promise<void> {
   if (verified.status !== "success") return;
   const code = projectCodeFromReference(reference);
   const projectDbId = typeof verified.metadata?.projectDbId === "string" ? verified.metadata.projectDbId : null;
@@ -454,7 +469,7 @@ async function alertIfDeletedProject(reference: string, verified: PaystackTransa
   console.warn(`[paystack] ${reference}: paid for ${deleted.projectCode}, a deleted test project; nothing credited`);
   await notifyFinance({
     title: "Payment for a deleted project",
-    message: `Paystack confirmed ${formatNaira(verified.amount / 100)} (${reference}) for ${deleted.projectCode}, which was deleted as a test project. Nothing was credited: refund it from the Paystack dashboard.`,
+    message: `${gatewayName(reference)} confirmed ${formatNaira(verified.amount / 100)} (${reference}) for ${deleted.projectCode}, which was deleted as a test project. Nothing was credited: refund it from the ${gatewayName(reference)} dashboard.`,
     type: "urgent",
     link: "/admin/finance/reconciliation",
   });
@@ -462,7 +477,7 @@ async function alertIfDeletedProject(reference: string, verified: PaystackTransa
 
 async function creditProjectPayment(
   reference: string,
-  verified: PaystackTransactionData
+  verified: GatewayTransaction
 ): Promise<CreditReferenceResult> {
   const payment = await db.payment.findFirst({ where: { reference } });
   if (!payment) {
@@ -505,7 +520,7 @@ async function creditProjectPayment(
     : null;
 
   const paidOn = verified.paid_at ? new Date(verified.paid_at) : new Date();
-  const method = verified.channel ? `Paystack (${verified.channel})` : "Paystack";
+  const method = gatewayMethod(reference, verified.channel);
 
   const legStatus = leg === "downpayment" ? project.downpaymentStatus : project.balanceStatus;
   if (legStatus === "Verified") {
@@ -520,7 +535,7 @@ async function creditProjectPayment(
     if (held.count === 1) {
       await notifyFinance({
         title: "Possible double payment",
-        message: `${project.projectId}: Paystack confirmed ${formatNaira(payment.amount)} for a ${leg} that was already verified. Refund it — it is held as a duplicate in the Revenue Tracker.`,
+        message: `${project.projectId}: ${gatewayName(reference)} confirmed ${formatNaira(payment.amount)} for a ${leg} that was already verified. Refund it — it is held as a duplicate in the Revenue Tracker.`,
         type: "urgent",
         link: "/admin/finance/revenue?status=Duplicate",
       });
@@ -534,7 +549,7 @@ async function creditProjectPayment(
   const amountNaira = verified.amount / 100;
   if (amountNaira < payment.amount - 1) {
     console.error(
-      `[paystack] short payment on ${reference}: expected ${payment.amount}, Paystack confirmed ${amountNaira}`
+      `[paystack] short payment on ${reference}: expected ${payment.amount}, ${gatewayName(reference)} confirmed ${amountNaira}`
     );
   }
   const advanceIfComplete = project.status === LEG_REQUIRED_STATUS[leg] ? LEG_ADVANCE_STATUS[leg] : null;
@@ -588,7 +603,7 @@ async function creditProjectPayment(
             projectId: project.id,
             fromStatus: project.status,
             toStatus: advance,
-            notes: `${leg === "downpayment" ? "Downpayment" : "Balance"} verified via Paystack (${reference})`,
+            notes: `${leg === "downpayment" ? "Downpayment" : "Balance"} verified via ${gatewayName(reference)} (${reference})`,
           },
         });
       }
@@ -617,7 +632,7 @@ async function creditProjectPayment(
 
   await notifyRole(["CO_CEO_CFO"], {
     title: leg === "downpayment" ? "Downpayment received" : "Balance received",
-    message: `Paystack confirmed ${formatNaira(payment.amount)} (${partLabel ?? leg}) for ${project.projectId}.`,
+    message: `${gatewayName(reference)} confirmed ${formatNaira(payment.amount)} (${partLabel ?? leg}) for ${project.projectId}.`,
     type: "success",
     link: "/admin/finance/revenue",
   });
@@ -627,7 +642,7 @@ async function creditProjectPayment(
   if (leg === "downpayment") {
     alertPaidOrder(project.id, {
       reference,
-      paymentMethod: verified.channel ? `Paystack (${verified.channel})` : "Paystack",
+      paymentMethod: gatewayMethod(reference, verified.channel),
       paidOn,
       newOrder: false,
       advanced: advance !== null,
@@ -638,12 +653,12 @@ async function creditProjectPayment(
     title: leg === "downpayment" ? "Downpayment received" : "Balance received",
     message:
       leg === "downpayment"
-        ? `Paystack confirmed the downpayment for ${project.projectId}.`
+        ? `${gatewayName(reference)} confirmed the downpayment for ${project.projectId}.`
         : !outcome.complete
-          ? `Paystack confirmed ${partLabel ?? "a balance instalment"} for ${project.projectId}. More of the balance is still to come.`
+          ? `${gatewayName(reference)} confirmed ${partLabel ?? "a balance instalment"} for ${project.projectId}. More of the balance is still to come.`
           : advance
-          ? `Paystack confirmed the balance for ${project.projectId} — ready for delivery.`
-          : `Paystack confirmed the balance for ${project.projectId} early. Chapters 3+ and the final unlock for the client; delivery still waits for QA.`,
+          ? `${gatewayName(reference)} confirmed the balance for ${project.projectId} — ready for delivery.`
+          : `${gatewayName(reference)} confirmed the balance for ${project.projectId} early. Chapters 3+ and the final unlock for the client; delivery still waits for QA.`,
     type: "success",
     link: `/admin/projects/${project.projectId}`,
   });
@@ -715,11 +730,12 @@ export async function initializeTopicFeePayment(projectDbId: string): Promise<In
   const fee = await topicFee();
   if (!fee) throw new PaystackPaymentError("Topics are not on sale right now. Message us.");
 
-  const reference = `${project.projectId}-TOP-${Date.now()}`;
+  const reference = checkoutReference(`${project.projectId}-TOP-${Date.now()}`);
   let authorizationUrl: string;
   try {
     const tx = await initializeTransaction({
       email: project.client.email?.trim() || `${project.projectId.toLowerCase()}@no-email.educraft.ng`,
+      customerName: project.client.fullName,
       amountNaira: fee,
       reference,
       callbackUrl: `${callbackBaseUrl()}/client/projects/${encodeURIComponent(project.projectId)}?tab=topic&payment=success`,
@@ -727,7 +743,7 @@ export async function initializeTopicFeePayment(projectDbId: string): Promise<In
     });
     authorizationUrl = tx.authorizationUrl;
   } catch (error) {
-    if (error instanceof PaystackError) throw new PaystackPaymentError(error.message);
+    if (error instanceof GatewayError) throw new PaystackPaymentError(error.message);
     throw error;
   }
   await db.payment.updateMany({
@@ -743,7 +759,7 @@ export async function initializeTopicFeePayment(projectDbId: string): Promise<In
       personName: project.client.fullName,
       personRole: "Client",
       amount: fee,
-      paymentMethod: "Paystack",
+      paymentMethod: gatewayName(reference),
       reference,
       status: "Pending",
       source: "PAYSTACK",
@@ -757,9 +773,10 @@ export async function initializeTopicFeePayment(projectDbId: string): Promise<In
 
 async function creditTopicFee(
   payment: { id: string; projectId: string | null; amount: number; reference: string | null },
-  verified: PaystackTransactionData,
+  verified: GatewayTransaction,
 ): Promise<CreditReferenceResult> {
   if (!payment.projectId) return { status: "missing_metadata" };
+  const reference = payment.reference ?? verified.reference;
   const project = await db.project.findUnique({
     where: { id: payment.projectId },
     select: { id: true, projectId: true, registrationServices: true, client: { select: { fullName: true } } },
@@ -770,7 +787,7 @@ async function creditTopicFee(
     ? await db.service.findUnique({ where: { id: main.serviceId }, select: { basePrice: true, variants: { select: { id: true, priceAddon: true } } } })
     : null;
   const paidOn = verified.paid_at ? new Date(verified.paid_at) : new Date();
-  const method = verified.channel ? `Paystack (${verified.channel})` : "Paystack";
+  const method = gatewayMethod(reference, verified.channel);
 
   // The payment row is claimed first, then the topics are started only if the
   // registration still waits for them; money that comes too late (already
@@ -817,7 +834,7 @@ async function creditTopicFee(
   if (outcome === "held") {
     await notifyFinance({
       title: "Topic fee to refund",
-      message: `${project.projectId}: Paystack confirmed ${formatNaira(payment.amount)} for topics, but this registration no longer needs them. It is held as a duplicate in the Revenue Tracker: refund it.`,
+      message: `${project.projectId}: ${gatewayName(reference)} confirmed ${formatNaira(payment.amount)} for topics, but this registration no longer needs them. It is held as a duplicate in the Revenue Tracker: refund it.`,
       type: "urgent",
       link: "/admin/finance/revenue?status=Duplicate",
     });
@@ -832,7 +849,7 @@ async function creditTopicFee(
   });
   await notifyRole(["CO_CEO_CFO"], {
     title: "Topic package paid",
-    message: `Paystack confirmed ${formatNaira(payment.amount)} for ${project.projectId}, topics on a registration (a deposit credited to their project later).`,
+    message: `${gatewayName(reference)} confirmed ${formatNaira(payment.amount)} for ${project.projectId}, topics on a registration (a deposit credited to their project later).`,
     type: "success",
     link: "/admin/finance/revenue",
   });
@@ -862,7 +879,7 @@ async function creditTopicFee(
 async function creditPendingIntake(
   reference: string,
   pendingIntakeId: string,
-  verified: PaystackTransactionData
+  verified: GatewayTransaction
 ): Promise<CreditReferenceResult> {
   const pending = await db.pendingIntake.findUnique({ where: { id: pendingIntakeId } });
   if (!pending || pending.reference !== reference) return { status: "no_local_record" };
@@ -890,7 +907,7 @@ async function creditPendingIntake(
 async function processPendingIntake(
   reference: string,
   pendingIntakeId: string,
-  verified: PaystackTransactionData
+  verified: GatewayTransaction
 ): Promise<CreditReferenceResult> {
   const pending = await db.pendingIntake.findUnique({ where: { id: pendingIntakeId } });
   if (!pending || pending.reference !== reference) return { status: "no_local_record" };
@@ -946,7 +963,7 @@ async function processPendingIntake(
         const who = [form.fullName, form.phone].filter((v) => typeof v === "string" && v.trim()).join(", ");
         await notifyOperations({
           title: "Payment received, order not created",
-          message: `Paystack confirmed ${reference}${who ? ` from ${who}` : ""}, but the order could not be created (${error.message}). Contact the client, then create the project by hand or refund them in Paystack.`,
+          message: `${gatewayName(reference)} confirmed ${reference}${who ? ` from ${who}` : ""}, but the order could not be created (${error.message}). Contact the client, then create the project by hand or refund them in ${gatewayName(reference)}.`,
           type: "urgent",
           link: "/admin/projects/new",
         });
@@ -971,7 +988,7 @@ async function processPendingIntake(
 export async function settleIntakeProject(
   reference: string,
   pendingIntakeId: string,
-  verified: PaystackTransactionData,
+  verified: GatewayTransaction,
   projectCode: string,
   opts: { consume: boolean; checkAmount: boolean }
 ): Promise<CreditReferenceResult> {
@@ -1000,7 +1017,7 @@ export async function settleIntakeProject(
   const amountNaira = verified.amount / 100;
   if (opts.checkAmount && amountNaira < project.downpaymentAmount - 1) {
     console.error(
-      `[paystack] short payment on ${reference}: expected ${project.downpaymentAmount}, Paystack confirmed ${amountNaira}`
+      `[paystack] short payment on ${reference}: expected ${project.downpaymentAmount}, ${gatewayName(reference)} confirmed ${amountNaira}`
     );
   }
   const paidOn = verified.paid_at ? new Date(verified.paid_at) : new Date();
@@ -1040,7 +1057,7 @@ export async function settleIntakeProject(
           personName: project.client.fullName,
           personRole: "Client",
           amount: project.downpaymentAmount,
-          paymentMethod: verified.channel ? `Paystack (${verified.channel})` : "Paystack",
+          paymentMethod: gatewayMethod(reference, verified.channel),
           reference,
           status: "Confirmed",
           source: "PAYSTACK",
@@ -1055,7 +1072,7 @@ export async function settleIntakeProject(
           projectId: project.id,
           fromStatus: "NEW",
           toStatus: "DOWNPAYMENT_VERIFIED",
-          notes: `Downpayment verified via Paystack (${reference}) — project created on payment success`,
+          notes: `Downpayment verified via ${gatewayName(reference)} (${reference}) — project created on payment success`,
         },
       });
       if (opts.consume) {
@@ -1091,7 +1108,7 @@ export async function settleIntakeProject(
   // Queued before anything else can throw, so it is never lost.
   alertPaidOrder(project.id, {
     reference,
-    paymentMethod: verified.channel ? `Paystack (${verified.channel})` : "Paystack",
+    paymentMethod: gatewayMethod(reference, verified.channel),
     paidOn,
     newOrder: true,
     advanced: true,
@@ -1103,17 +1120,17 @@ export async function settleIntakeProject(
       ? `${project.projectId}: ${project.client.fullName} paid ${formatNaira(project.downpaymentAmount)} to register a project. It waits on the Registration tab until they bring an approved topic.`
       : topic
       ? `${project.projectId}: a student paid ${formatNaira(project.downpaymentAmount)} for a topic package. HQ is drafting their topics for you to check.`
-      : `Paystack confirmed the downpayment for ${project.projectId} — new project created.`,
+      : `${gatewayName(reference)} confirmed the downpayment for ${project.projectId} — new project created.`,
     type: "success",
     link: `/admin/projects/${project.projectId}`,
   });
   await notifyRole(["CO_CEO_CFO"], {
     title: registration ? "Project registration paid" : topic ? "Topic package paid" : "Downpayment received",
     message: registration
-      ? `Paystack confirmed ${formatNaira(project.downpaymentAmount)} for ${project.projectId}, a project registration (a deposit credited to their project later).`
+      ? `${gatewayName(reference)} confirmed ${formatNaira(project.downpaymentAmount)} for ${project.projectId}, a project registration (a deposit credited to their project later).`
       : topic
-      ? `Paystack confirmed ${formatNaira(project.downpaymentAmount)} for ${project.projectId}, a topic package (a deposit credited to their project later).`
-      : `Paystack confirmed ${formatNaira(project.downpaymentAmount)} for ${project.projectId} — a new order.`,
+      ? `${gatewayName(reference)} confirmed ${formatNaira(project.downpaymentAmount)} for ${project.projectId}, a topic package (a deposit credited to their project later).`
+      : `${gatewayName(reference)} confirmed ${formatNaira(project.downpaymentAmount)} for ${project.projectId} — a new order.`,
     type: "success",
     link: "/admin/finance/revenue",
   });
@@ -1220,7 +1237,7 @@ export async function resyncPaystackReference(reference: string): Promise<Credit
   try {
     return await creditReference(reference);
   } catch (error) {
-    if (error instanceof PaystackError) throw new PaystackResyncError(error.message);
+    if (error instanceof GatewayError) throw new PaystackResyncError(error.message);
     throw error;
   }
 }
@@ -1245,42 +1262,73 @@ export interface PaystackReconciliation {
   rows: ReconciliationRow[];
   matchedCount: number;
   outOfSyncCount: number;
+  /** Providers whose own list could not be read just now. */
+  unavailable: string[];
 }
 
-/** Reference format is `<projectCode>-DP-<ts>` or `<projectCode>-BAL-<ts>`. */
+/** Reference format is `<projectCode>-<DP | BAL | TOP | I2>-<ts>`, plus `-MM` for Money Moves. */
 function projectCodeFromReference(reference: string): string | null {
-  const match = reference.match(/^(EC-\d+)-(DP|BAL|TOP)-/);
+  const match = reference.match(/^(EC-\d+)-(DP|BAL|TOP|I\d+)-/);
   return match ? match[1] : null;
 }
 
+/** Each provider's own successful payments; one that cannot be read never hides the other's. */
+async function successfulSince(from: string): Promise<{ data: GatewayTransactionListItem[]; unavailable: PaymentProvider[] }> {
+  const sources: { provider: PaymentProvider; read: () => Promise<GatewayTransactionListItem[]> }[] = [];
+  if (process.env.PAYSTACK_SECRET_KEY) {
+    sources.push({ provider: "PAYSTACK", read: async () => (await listTransactions({ from, status: "success", perPage: 100 })).data });
+  }
+  if (process.env.MONEYMOVES_SECRET_KEY) sources.push({ provider: "MONEYMOVES", read: () => listSuccessful(from) });
+  const results = await Promise.allSettled(sources.map((x) => x.read()));
+  const data: GatewayTransactionListItem[] = [];
+  const unavailable: PaymentProvider[] = [];
+  results.forEach((r, i) => {
+    if (r.status === "fulfilled") data.push(...r.value);
+    else {
+      console.error(`[reconciliation] ${sources[i].provider} could not be read`, r.reason);
+      unavailable.push(sources[i].provider);
+    }
+  });
+  return { data, unavailable };
+}
+
 /**
- * Cross-references Paystack's own successful-transaction list against our
- * Payment records for the same window, so a webhook that never arrived (or
- * failed) shows up as an out-of-sync row an admin can manually resync.
+ * Cross-references the providers' own successful payments against our Payment
+ * records for the same window, so a webhook that never arrived (or failed)
+ * shows up as an out-of-sync row an admin can manually resync.
  */
 export async function getPaystackReconciliation(daysBack = 30): Promise<PaystackReconciliation> {
   const from = new Date(Date.now() - daysBack * 86_400_000).toISOString();
-  const { data: allTransactions } = await listTransactions({ from, status: "success", perPage: 100 });
+  const { data: allTransactions, unavailable } = await successfulSince(from);
 
-  // The Paystack account can carry transactions from other integrations
-  // sharing its keys — only ours match this reference shape, so only those
-  // are reconcilable against a local Payment record in the first place.
-  const data = allTransactions.filter((t) => projectCodeFromReference(t.reference) !== null);
+  // An account can carry payments that are not HQ's (a payment link, another
+  // integration): only our reference shapes are kept. Money Moves pay-first
+  // orders are kept too, so a paid order that never became a project shows here.
+  const isPayFirst = (r: string) => r.startsWith("INTAKE-") && providerOfReference(r) === "MONEYMOVES";
+  const data = allTransactions.filter((t) => projectCodeFromReference(t.reference) !== null || isPayFirst(t.reference));
 
   const references = data.map((t) => t.reference);
-  const ours = references.length
-    ? await db.payment.findMany({
-        where: { reference: { in: references } },
-        select: { reference: true, status: true, project: { select: { projectId: true } } },
-      })
-    : [];
+  const payFirst = references.filter(isPayFirst);
+  const [ours, staged] = await Promise.all([
+    references.length
+      ? db.payment.findMany({
+          where: { reference: { in: references } },
+          select: { reference: true, status: true, project: { select: { projectId: true } } },
+        })
+      : [],
+    payFirst.length
+      ? db.pendingIntake.findMany({ where: { reference: { in: payFirst } }, select: { reference: true, resultProjectCode: true } })
+      : [],
+  ]);
   const ourByRef = new Map(ours.map((p) => [p.reference, p]));
+  const stagedCode = new Map(staged.map((p) => [p.reference, p.resultProjectCode]));
+  const codeOf = (r: string) => projectCodeFromReference(r) ?? stagedCode.get(r) ?? null;
 
   // A payment the founder deleted with its test project is accounted for: nothing to sync.
   const unmatched = references.filter((r) => !ourByRef.has(r));
   const deletedRefs = new Set<string>();
   if (unmatched.length) {
-    const codes = [...new Set(unmatched.map((r) => projectCodeFromReference(r)).filter((c): c is string => Boolean(c)))];
+    const codes = [...new Set(unmatched.map(codeOf).filter((c): c is string => Boolean(c)))];
     const tombstones = await db.deletedProject.findMany({ where: { projectCode: { in: codes } }, select: { summary: true } });
     for (const t of tombstones) for (const r of deletedPaymentReferences(t.summary)) deletedRefs.add(r);
   }
@@ -1289,9 +1337,10 @@ export async function getPaystackReconciliation(daysBack = 30): Promise<Paystack
     const our = ourByRef.get(t.reference);
     return {
       reference: t.reference,
-      projectCode: our?.project?.projectId ?? projectCodeFromReference(t.reference),
+      provider: gatewayName(t.reference),
+      projectCode: our?.project?.projectId ?? codeOf(t.reference),
       amount: t.amount / 100,
-      channel: t.channel,
+      channel: t.channel?.replace(/_/g, " ") ?? null,
       paidAt: t.paid_at,
       ourStatus: (our?.status as ReconciliationRow["ourStatus"] | undefined) ?? (deletedRefs.has(t.reference) ? "Deleted" : "Missing"),
     };
@@ -1303,5 +1352,6 @@ export async function getPaystackReconciliation(daysBack = 30): Promise<Paystack
     rows,
     matchedCount: rows.filter((r) => isReconciled(r.ourStatus)).length,
     outOfSyncCount: rows.filter((r) => !isReconciled(r.ourStatus)).length,
+    unavailable: unavailable.map((p) => PROVIDER_LABEL[p]),
   };
 }

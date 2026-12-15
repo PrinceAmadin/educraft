@@ -300,7 +300,7 @@ export const REGISTRATION_TEXT = {
   addTopic: "Add another topic",
   payNow: "Pay now",
   nextSteps:
-    "You'll be taken to Paystack to pay. Once it goes through, you can sign in to your dashboard and tell us your approved topic there. Your project's price and days start only when we start it.",
+    "You'll be taken to a secure page to pay. Once it goes through, you can sign in to your dashboard and tell us your approved topic there. Your project's price and days start only when we start it.",
   terms: (fee: number) =>
     `I agree to EduCraft's terms: ${naira(fee)} registers me and comes off my project when it starts. The project's own price is paid then.`,
   successTitle: "You're registered",

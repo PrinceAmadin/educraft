@@ -23,6 +23,7 @@
     "check:merge": "tsx scripts/check-merge.ts",
     "check:client-access": "tsx scripts/check-client-access.ts",
     "check:rbac": "tsx scripts/check-rbac.ts",
+    "check:payments": "tsx scripts/check-payments.ts",
     "check:finance": "tsx scripts/check-finance-math.ts",
     "check:call-name": "tsx scripts/check-call-name.ts",
     "check:tiers": "tsx scripts/check-ambassador-tiers.ts",

@@ -30,7 +30,7 @@ export const REVENUE_SOURCES = ["PAYSTACK", "MANUAL", "SYSTEM"] as const;
 export type RevenueSource = (typeof REVENUE_SOURCES)[number];
 
 export const REVENUE_SOURCE_LABELS: Record<RevenueSource, string> = {
-  PAYSTACK: "Paystack",
+  PAYSTACK: "Online payment",
   MANUAL: "Bank transfer / cash",
   SYSTEM: "System",
 };

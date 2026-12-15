@@ -856,7 +856,7 @@ export async function getToday(now: Date = new Date()): Promise<TodayPayload> {
       kind: "payment",
       at: paymentTime(p.project?.id, p.type, p.date).toISOString(),
       title: `Payment confirmed: ${who}${naira(p.amount)} ${leg}`,
-      detail: p.source === "PAYSTACK" ? "Paystack" : "Bank transfer, verified by finance",
+      detail: p.source === "PAYSTACK" ? "Online payment" : "Bank transfer, verified by finance",
       href: "/admin/finance/revenue",
     });
   }

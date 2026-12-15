@@ -10,6 +10,7 @@ import {
 } from "@/lib/finance/revenue-constants";
 import type { RevenueQuery } from "@/lib/validations/finance";
 import { markPaymentPaid, rejectPayment, verifyPayment, TransitionError } from "@/lib/services/projects";
+import { gatewayName } from "@/lib/payment-types";
 import { siteUrl } from "@/lib/site-url";
 import { formatNaira } from "@/lib/utils";
 import { greetingName, toWaNumber, waLink } from "@/lib/whatsapp";
@@ -128,7 +129,7 @@ function toRow(p: RowSource): RevenueRow {
   const person = p.confirmedBy ? (p.confirmedBy.displayName ?? p.confirmedBy.email.split("@")[0]) : null;
   const verifiedBy =
     p.status === "Confirmed" || p.status === "Duplicate" || p.status === "Rejected"
-      ? (person ?? (p.source === "PAYSTACK" ? "Paystack" : "System"))
+      ? (person ?? (p.source === "PAYSTACK" ? gatewayName(p.reference) : "System"))
       : null;
   return {
     id: p.id,
@@ -411,7 +412,7 @@ async function loadPendingRow(id: string) {
     throw new RevenueError("Only a client payment can be confirmed or refused here");
   }
   if (row.source !== "MANUAL") {
-    throw new RevenueError("A Paystack payment is confirmed by Paystack — use Sync on the reconciliation page if it is stuck");
+    throw new RevenueError("An online payment is confirmed by the payment provider — use Sync on the reconciliation page if it is stuck");
   }
   if (row.status !== "Pending") throw new RevenueError(`That payment is already ${row.status.toLowerCase()}`);
   return { ...row, projectId: row.projectId, leg: (row.type === "CLIENT_BALANCE" ? "balance" : "downpayment") as "balance" | "downpayment" };

@@ -385,7 +385,7 @@ export interface CleanupPreview extends CleanupRow {
 
 function paymentLabel(p: Footprint["payments"][number]): string {
   const kind = p.type === "CLIENT_DOWNPAYMENT" ? "Downpayment" : p.type === "CLIENT_BALANCE" ? "Balance" : p.type === "REFUND" ? "Refund" : p.type.toLowerCase().replace(/_/g, " ");
-  return `${kind} · ${p.source === "PAYSTACK" ? "Paystack" : p.source === "MANUAL" ? "recorded by hand" : "system"} · ${p.status}`;
+  return `${kind} · ${p.source === "PAYSTACK" ? "online payment" : p.source === "MANUAL" ? "recorded by hand" : "system"} · ${p.status}`;
 }
 
 /** What deleting these projects would do, project by project, and what stops any of them. Read-only. */

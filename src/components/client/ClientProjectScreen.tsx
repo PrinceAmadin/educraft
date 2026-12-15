@@ -103,7 +103,7 @@ async function TopicTab({ view, preview, returnedFromPaystack }: { view: ClientP
       {returnedFromPaystack && registration.canBuyTopics ? (
         <p className="flex items-start gap-2 rounded-2xl bg-gold/10 p-4 text-sm text-foreground">
           <LuHourglass className="mt-0.5 size-4 shrink-0 text-gold" aria-hidden />
-          If you have just paid, we&apos;re confirming it with Paystack. Refresh in a minute.
+          If you have just paid, we&apos;re confirming it. Refresh in a minute.
         </p>
       ) : null}
       {topic ? <ClientTopicCard key={topic.stage} projectCode={view.code} initial={topic} preview={preview} /> : null}
@@ -323,7 +323,7 @@ async function PaymentsTab({
         pending ? (
           <p className="flex items-start gap-2 rounded-2xl bg-gold/10 p-4 text-sm text-foreground">
             <LuHourglass className="mt-0.5 size-4 shrink-0 text-gold" aria-hidden />
-            Thank you. We&apos;re confirming your payment with Paystack; refresh in a minute if it still shows as being
+            Thank you. We&apos;re confirming your payment; refresh in a minute if it still shows as being
             confirmed.
           </p>
         ) : (

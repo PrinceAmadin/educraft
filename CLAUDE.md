@@ -323,6 +323,15 @@ The live structure, published by the founder on Settings > EduCraft Cashflow wit
 - Zero supervisor rejections in a month:     ₦50,000
 - Client satisfaction > 90% positive:        ₦25,000
 
+## Payment providers
+
+Client checkouts go through `src/lib/payment-gateway.ts` (15 Dec 2026, founder: HQ leaves Paystack for **Money Moves**, docs.usemoneymoves.xyz). New checkouts use Money Moves once `MONEYMOVES_SECRET_KEY` is set; on the live site only with a LIVE key AND `MONEYMOVES_WEBHOOK_SECRET`, otherwise they stay on Paystack. `PAYMENT_PROVIDER=paystack` forces them back. Bank transfer only; the client pays the fee on top (never counted as revenue).
+
+- **A reference ending `-MM` is Money Moves; anything else is Paystack.** Make references with `checkoutReference()`. Keep the Paystack key and webhook: they confirm old payments.
+- `Payment.source = "PAYSTACK"` means "an online checkout", whoever took it; the provider's name is `gatewayName(reference)`. `services/paystack-payments.ts` credits both.
+- **A Money Moves checkout that is not paid is `pending`, never failed** (open, expired, cancelled, short): a late bank transfer still lands and must be credited, so nothing is written for it.
+- Webhook `/api/webhooks/money-moves`; short payments and disputes (3 days to reply) alert finance, the founder and the COO. `npm run check:payments` after touching any of it.
+
 ## Intake Forms
 
 Different services use different multi-step form templates. The `intakeFormTemplate` field on the Service model determines which form loads.

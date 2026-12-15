@@ -439,7 +439,7 @@ export function CartOrderFlow({
         </Button>
         <Button type="button" onClick={pay} disabled={paying}>
           {paying ? <LuLoaderCircle className="size-4 animate-spin" aria-hidden /> : null}
-          {paying ? "Redirecting to Paystack…" : `Pay ${formatNaira(dueNow)}`}
+          {paying ? "Opening the payment page…" : `Pay ${formatNaira(dueNow)}`}
         </Button>
       </div>
     </div>

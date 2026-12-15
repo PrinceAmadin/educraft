@@ -283,7 +283,7 @@ export function paidIntakeFailedAlert(input: {
     eyebrow: "Client orders",
     heading: "Payment received, order not created",
     intro:
-      "Paystack confirmed this downpayment, but the order could not be turned into a project, so it does not appear anywhere in HQ. Contact the client, then create the project by hand, or refund them from the Paystack dashboard.",
+      "This downpayment was confirmed online, but the order could not be turned into a project, so it does not appear anywhere in HQ. Contact the client, then create the project by hand, or refund them from the payment provider's dashboard.",
     rows: [
       { label: "Reason", value: input.reason },
       { label: "Client", value: input.clientName },
@@ -296,6 +296,27 @@ export function paidIntakeFailedAlert(input: {
     ],
     actionLabel: "Create the project",
     actionUrl: input.newProjectUrl,
+  });
+}
+
+// ── A payment that needs a person (Money Moves) ──────────────
+
+/** A transfer that arrived short, or a payment a client (or their bank) is disputing. */
+export function paymentAttentionAlert(input: {
+  subject: string;
+  heading: string;
+  intro: string;
+  rows: { label: string; value: string | null; mono?: boolean }[];
+}): AlertEmail {
+  return alertEmail({
+    audience: "operations",
+    subject: input.subject,
+    eyebrow: "Client payments",
+    heading: input.heading,
+    intro: input.intro,
+    rows: input.rows,
+    actionLabel: "Open Money Moves",
+    actionUrl: "https://business.usemoneymoves.xyz",
   });
 }
 

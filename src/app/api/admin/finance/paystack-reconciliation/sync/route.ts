@@ -6,9 +6,9 @@ import { paystackResyncBodySchema } from "@/lib/validations/payments";
 const MESSAGE: Record<string, string> = {
   confirmed: "Synced — the payment is now confirmed.",
   already_confirmed: "Already confirmed — nothing to do.",
-  not_successful: "Paystack does not show this transaction as successful.",
+  not_successful: "The payment provider does not show this payment as complete.",
   no_local_record: "No matching Payment record found for this reference.",
-  missing_metadata: "Paystack has no project/leg metadata for this transaction.",
+  missing_metadata: "The order for this payment could not be completed. Check your alerts for the reason.",
 };
 
 export async function POST(req: NextRequest) {

@@ -763,3 +763,20 @@ How each kind of input is read:
 - Every decision run through the real service: 13 of 13 (approve, refuse a second approve, undo, edit, a bad edit refused, reject, ask, the client sees and answers once, propose again waits for the answer then proposes with it, route, a stale proposal refused).
 - Total test spend ₦296. Test data removed afterwards.
 - **Not done:** the panel was not checked in a browser, and `next build` did not finish locally: the laptop had about 0.7 GB of 8 GB free and both the build and the dev server were killed. The Hostinger build is the build check.
+
+### Money Moves replaces Paystack for new checkouts (15 Dec 2026, founder)
+
+Paystack is withholding a ₦125,000 payout. Founder's calls: the client bears the fee as before; bank transfer only at first; no cards is fine.
+
+**How it works**
+- `payment-types.ts` (pure: provider choice, references, labels), `moneymoves.ts` (API client, signature check), `payment-gateway.ts` (the one door: start and verify), `services/moneymoves-events.ts` + `/api/webhooks/money-moves`. No migration: the provider is read off the reference (`-MM`), and the checkout is found again with `GET /checkouts?reference=`.
+- Crediting is the same code for both (`services/paystack-payments.ts`): always re-verified with the provider, the row claimed first, the project's own amount recorded (₦6,750), never the gross with the client's fee (₦6,885).
+- A checkout not yet paid is `pending` and writes nothing. On Paystack a non-success marks the payment or staged order Failed, and a FAILED staged order is never credited; with bank transfers that would lose a late payment.
+- The webhook answers 500 when HQ fails so Money Moves sends it again, and answers within 8 s (their limit is 10 s).
+- `payment.underpaid` and `dispute.created` ring finance and email the founder and COO.
+- Reconciliation lists both providers, shows which one, survives one being unreachable, and now also shows a paid Money Moves order that never became a project (Sync creates it). Instalment references (`-I2-`) are now matched too; they were skipped before.
+- Client wording names no provider; "Prefer a bank transfer?" became "Trouble paying?".
+
+**Verified** against Money Moves test mode with a private local Postgres (nothing on the live database): pay-first order through a real browser, return page, replayed and forged webhooks, a short payment, an older checkout paid late with only the webhook reporting it, a double payment held as Duplicate, a dispute, Sync from the finance page. `check:payments` 28. The Paystack rollback was run against a stand-in as far as the shared crediting code, not against Paystack itself.
+
+**Not done:** `next build` not run locally; the Hostinger build is the build check. Not live until the founder supplies the live key and webhook secret in `deploy-secrets/hostinger-production.env` and it is deployed; then one small real payment.

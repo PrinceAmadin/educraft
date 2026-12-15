@@ -72,7 +72,7 @@ export default async function FinancePage() {
             Payment methods this month
           </h2>
           <Link href="/admin/finance/reconciliation" className="inline-flex items-center gap-1 text-[13px] font-medium text-primary hover:underline">
-            Paystack reconciliation
+            Online payment reconciliation
             <LuArrowRight className="size-3" aria-hidden />
           </Link>
         </div>

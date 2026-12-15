@@ -879,7 +879,7 @@ export function IntakeForm({
                 : isSubmitting
                 ? variablePrice || plan?.trusted
                   ? "Submitting…"
-                  : "Redirecting to Paystack…"
+                  : "Opening the payment page…"
                 : variablePrice || plan?.trusted
                   ? "Submit project"
                   : `Pay ${formatNaira(price.downpaymentAmount)} to submit`}
@@ -2480,7 +2480,7 @@ function ReviewStep({
             ? `${INSTALMENT_TEXT.trustedReviewNote} Track progress any time with your project ID.`
             : variablePrice
             ? "We confirm your details on WhatsApp and send payment instructions. Work begins once your downpayment is verified. Track progress any time with your project ID."
-            : "You'll be taken to Paystack to pay the downpayment. Your project is only created once payment succeeds — you won't need to submit again. Track progress any time with your project ID."}
+            : "You'll be taken to a secure page to pay the downpayment. Your project is only created once payment succeeds — you won't need to submit again. Track progress any time with your project ID."}
         </p>
       </div>
 

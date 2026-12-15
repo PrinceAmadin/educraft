@@ -1,9 +1,18 @@
 import crypto from "crypto";
 import { onVercel } from "@/lib/host";
+import {
+  GatewayError,
+  type GatewayTransaction,
+  type GatewayTransactionListItem,
+  type InitializeTransactionInput,
+  type InitializeTransactionResult,
+} from "@/lib/payment-types";
 
 /**
  * Thin wrapper over Paystack's REST API — no SDK dependency, just fetch.
  * Amounts in and out of this module are naira; Paystack itself speaks kobo.
+ * Reached through payment-gateway.ts: since 15 Dec 2026 new checkouts go to Money
+ * Moves, and this stays for the payments Paystack already took.
  */
 
 const PAYSTACK_BASE_URL = "https://api.paystack.co";
@@ -36,21 +45,7 @@ export function callbackBaseUrl(): string {
   return "http://localhost:3000";
 }
 
-export interface InitializeTransactionInput {
-  email: string;
-  amountNaira: number;
-  reference: string;
-  callbackUrl: string;
-  metadata?: Record<string, unknown>;
-}
-
-export interface InitializeTransactionResult {
-  authorizationUrl: string;
-  accessCode: string;
-  reference: string;
-}
-
-export class PaystackError extends Error {}
+export class PaystackError extends GatewayError {}
 
 async function paystackFetchFull(path: string, init?: RequestInit): Promise<any> {
   const res = await fetch(`${PAYSTACK_BASE_URL}${path}`, {
@@ -91,34 +86,13 @@ export async function initializeTransaction(
 
   return {
     authorizationUrl: data.authorization_url,
-    accessCode: data.access_code,
     reference: data.reference,
   };
 }
 
-export interface PaystackTransactionData {
-  status: "success" | "failed" | "abandoned";
-  reference: string;
-  amount: number; // kobo
-  currency: string;
-  channel: string | null;
-  paid_at: string | null;
-  metadata: Record<string, unknown> | null;
-  customer: { email: string };
-}
-
 /** Server-to-server confirmation — always call this before trusting a webhook payload. */
-export async function verifyTransaction(reference: string): Promise<PaystackTransactionData> {
+export async function verifyTransaction(reference: string): Promise<GatewayTransaction> {
   return paystackFetch(`/transaction/verify/${encodeURIComponent(reference)}`);
-}
-
-export interface PaystackTransactionListItem {
-  reference: string;
-  amount: number; // kobo
-  status: string;
-  channel: string | null;
-  paid_at: string | null;
-  metadata: Record<string, unknown> | null;
 }
 
 /** Lists transactions for reconciliation — defaults to successful charges in the window given. */
@@ -128,7 +102,7 @@ export async function listTransactions(params: {
   perPage?: number;
   page?: number;
   status?: string;
-}): Promise<{ data: PaystackTransactionListItem[]; total: number }> {
+}): Promise<{ data: GatewayTransactionListItem[]; total: number }> {
   const qs = new URLSearchParams();
   if (params.from) qs.set("from", params.from);
   if (params.to) qs.set("to", params.to);
