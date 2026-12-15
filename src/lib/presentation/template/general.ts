@@ -55,7 +55,7 @@ const LAYOUTS: TemplateLayout[] = [
 
   // ── One idea, set large ─────────────────────────────────────────────
   { id: "say-circle", slide: 5, family: "big-circle", side: "right", title: { id: 11, box: [0.8, 0.55, 6.3, 1.0], align: "l" }, photos: [2], para: { head: 6, text: 3, box: [0.8, 1.95, 5.2, 4.8], size: { max: 26, min: 20 } }, roles: ["statement"] },
-  { id: "say-shards", slide: 8, family: "shards", side: "left", title: { id: 8, box: [7.6, 0.9, 5.0, 1.3], align: "l" }, photos: [4], para: { text: 2, box: [7.6, 2.4, 5.0, 4.4], size: { max: 26, min: 20 } }, roles: ["statement"] },
+  { id: "say-shards", slide: 8, family: "shards", side: "left", title: { id: 8, box: [7.6, 0.9, 5.0, 1.3], align: "l" }, photos: [4], para: { text: 2, box: [7.6, 2.4, 5.0, 4.1], size: { max: 26, min: 20 } }, source: [8.35, 6.72, 4.1, 0.62], roles: ["statement"] },
   { id: "say-leaf", slide: 14, family: "leaf", side: "left", title: { id: 17, box: [0.75, 0.4, 11.6, 0.9], align: "l" }, photos: [43], para: { head: 12, text: 10, box: [5.3, 1.6, 7.2, 5.2], size: { max: 26, min: 20 } }, drop: [11], roles: ["statement"] },
   { id: "say-tiles", slide: 39, family: "tiles", side: "left", title: { id: 9, box: [7.2, 0.8, 5.4, 1.4], align: "l" }, photos: [10], para: { text: 3, box: [7.2, 2.4, 5.4, 4.3], size: { max: 26, min: 20 } }, roles: ["statement"] },
   { id: "say-disc", slide: 66, family: "disc", side: "right", title: { id: 2, box: [0.8, 0.5, 6.0, 1.1], align: "l" }, photos: [26], para: { head: 6, text: 5, box: [0.8, 1.9, 5.5, 4.9], size: { max: 26, min: 20 } }, roles: ["statement"] },

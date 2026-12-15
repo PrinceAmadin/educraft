@@ -44,6 +44,10 @@ const nextConfig = {
       // The figures are lettered in Tinos (assets/fonts), read from disk when a diagram is drawn.
       "/api/admin/projects/[id]/chapters/[n]/figures": ["./assets/fonts/**/*"],
       "/api/internal/chapter-figures/run": ["./assets/fonts/**/*"],
+      // Defence slides are filled into a prepared template; the drawn architecture is lettered in Tinos.
+      "/api/admin/projects/[id]/presentation/**/*": ["./assets/deck-templates/**/*", "./assets/fonts/**/*"],
+      "/api/worker/projects/[id]/presentation/**/*": ["./assets/deck-templates/**/*", "./assets/fonts/**/*"],
+      "/api/internal/presentation/step": ["./assets/deck-templates/**/*"],
       // The publication arm: starting a paper reads the template in prompts/publication.
       "/api/admin/projects/[id]/papers": ["./prompts/publication/**/*"],
       "/api/admin/projects/[id]/quality/run": ["./prompts/**/*"],

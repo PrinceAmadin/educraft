@@ -507,7 +507,10 @@ export async function submitVersion(input: {
     await deleteStoredFile(checked.pathname).catch(() => undefined);
     throw new DeliverableError(CHAPTER_REVIEW_TEXT.refuse.notWord, 400, "NOT_WORD");
   }
-  const note = input.note?.trim() || null;
+  const ownNote = input.note?.trim() || null;
+  // Defence slides come from HQ and are corrected by the specialist; the COO is told when nobody has touched them.
+  const untouched = deliverable.kind === "OTHER" && /\.pptx$/i.test(checked.fileName) && (await import("@/lib/presentation/deck-run").then((m) => m.isUntouchedDeck(project.id, checked.pathname)).catch(() => false));
+  const note = untouched ? [ownNote, "Not edited: this is the deck exactly as HQ built it."].filter(Boolean).join("\n") : ownNote;
   // A Formatting order: the file is only taken once every required rule passes and the client's words are unchanged.
   const formatting = deliverable.kind === "FINAL" ? await formattingGate(project.id) : null;
   if (formatting) {

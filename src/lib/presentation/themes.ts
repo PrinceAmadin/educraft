@@ -258,6 +258,11 @@ function clampAccent(hex: string, backgrounds: Array<[string, number]>, directio
   return out;
 }
 
+/** A colour deepened until white words can be read on it, and it can be read on white. */
+export function readsOnWhite(hex: string): string {
+  return clampAccent(hex, [["FFFFFF", ACCENT_MIN_CONTRAST]], -1);
+}
+
 /**
  * Both twins of a deck theme from one colour. The neutrals (background, cards,
  * lines) carry a faint tint of its hue; the accent is the colour itself, lifted

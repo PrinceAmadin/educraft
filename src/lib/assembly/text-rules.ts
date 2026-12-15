@@ -93,6 +93,9 @@ function mergeSegments(segs: Seg[]): Seg[] {
   return out;
 }
 
+/** Stands in for the asterisk of a name while italics are read (a private-use character, never in a report). */
+const NAME_STAR = "\uE02A";
+
 /**
  * The model marks italics with single asterisks and nothing else (bold is not
  * allowed in the body, so "**" markers are dropped). A pair of asterisks around
@@ -100,7 +103,8 @@ function mergeSegments(segs: Seg[]): Seg[] {
  * cell, where it is a significance star ("0.032*").
  */
 export function inlineSegments(text: string, opts: { inTable?: boolean } = {}): Seg[] {
-  let s = text.replace(/\*\*(?=\S)([^*\n]*?\S)\*\*/g, "$1");
+  // An asterisk inside a capitalised name is part of it: the STAR*D trial (EC-00032 printed "STARD").
+  let s = text.replace(/(?<=\b[A-Z]{2,})\*(?=[A-Z]\b)/g, NAME_STAR).replace(/\*\*(?=\S)([^*\n]*?\S)\*\*/g, "$1");
   if (!opts.inTable) s = s.replace(/\*\*/g, "");
   const segs: Seg[] = [];
   const pair = /\*(?=[^\s*])([^*\n]*?[^\s*])\*/g;
@@ -114,7 +118,7 @@ export function inlineSegments(text: string, opts: { inTable?: boolean } = {}): 
     last = at + m[0].length;
   }
   if (last < s.length) segs.push({ text: s.slice(last) });
-  const cleaned = opts.inTable ? segs : segs.map((g) => ({ ...g, text: g.text.replace(/\*/g, "") }));
+  const cleaned = segs.map((g) => ({ ...g, text: (opts.inTable ? g.text : g.text.replace(/\*/g, "")).replaceAll(NAME_STAR, "*") }));
   return superscriptNotes(subscriptSymbols(italiciseEtAl(cleaned)));
 }
 

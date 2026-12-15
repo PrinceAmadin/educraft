@@ -3,6 +3,7 @@ import { del } from "@vercel/blob";
 import { db } from "@/lib/db";
 import { lockProjectRow } from "@/lib/generation/generation-state";
 import { deleteStoredFile } from "@/lib/files/storage";
+import { photoPaths } from "@/lib/presentation/stock-photos";
 import { recountAmbassador } from "@/lib/services/ambassador-platform/conversions";
 import { loadExecIndex } from "@/lib/services/executives";
 import { execForRecord } from "@/lib/executive-identity";
@@ -828,6 +829,7 @@ async function storedFilesOf(projectDbId: string): Promise<StoredFiles> {
     db.payment.findMany({ where: { projectId: projectDbId, receiptBlobPath: { not: null } }, select: { receiptBlobPath: true } }),
   ]);
   const reports = await db.exchangeFiling.findMany({ where: { projectId: projectDbId, filePath: { not: null } }, select: { filePath: true } });
+  const decks = await db.presentationRun.findMany({ where: { projectId: projectDbId }, select: { photos: true } });
   const host = ourPublicBlobHost();
   const isOurPublicBlob = (url: string) => {
     try {
@@ -843,6 +845,7 @@ async function storedFilesOf(projectDbId: string): Promise<StoredFiles> {
       ...sources.map((s) => s.pdfPath),
       ...payments.map((x) => x.receiptBlobPath),
       ...reports.map((r) => r.filePath),
+      ...decks.flatMap((d) => photoPaths(d.photos)),
     ].filter((x): x is string => Boolean(x)),
     public: files.filter((f) => !f.blobPathname && isOurPublicBlob(f.fileUrl)).map((f) => f.fileUrl),
   };

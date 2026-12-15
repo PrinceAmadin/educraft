@@ -29,9 +29,12 @@ import {
   diagramImageLine,
   diagramKey,
   DotRejected,
+  isSequenceDiagram,
+  SEQUENCE_TEXT,
   chapterDrawsDiagrams,
   figurePlaceholders,
 } from "@/lib/diagrams/diagram-rules";
+import { SEQUENCE_SCHEMA } from "@/lib/diagrams/sequence";
 import { chapterTextHash } from "@/lib/quality/chapter-hash";
 
 /** True when HQ draws no diagram in this chapter of this project (a build project's Chapter Four). */
@@ -66,24 +69,26 @@ async function drawOne(input: {
   context: string;
   stepTag: string;
 }): Promise<{ fileId: string; width: number; height: number }> {
-  const { drawDot } = await import("@/lib/diagrams/render");
+  const { drawDot, drawSequence } = await import("@/lib/diagrams/render");
+  const sequence = isSequenceDiagram(input.description);
+  const ask = sequence ? SEQUENCE_TEXT : DIAGRAM_TEXT;
   let retryError: string | undefined;
   for (let attempt = 1; attempt <= DIAGRAM_ATTEMPTS; attempt++) {
     const reply = await callClaudeForJson<{ dot?: unknown }>({
-      system: DIAGRAM_TEXT.system,
+      system: ask.system,
       cacheSystem: true,
       user: DIAGRAM_TEXT.user({ title: input.title, chapter: input.chapter, description: input.description, context: input.context, retryError }),
-      toolName: DIAGRAM_TEXT.toolName,
-      toolDescription: DIAGRAM_TEXT.toolDescription,
-      inputSchema: DIAGRAM_SCHEMA as unknown as Record<string, unknown>,
+      toolName: ask.toolName,
+      toolDescription: ask.toolDescription,
+      inputSchema: (sequence ? SEQUENCE_SCHEMA : DIAGRAM_SCHEMA) as unknown as Record<string, unknown>,
       maxTokens: DIAGRAM_MAX_TOKENS,
       effort: "low",
       timeoutMs: DIAGRAM_TIMEOUT_MS,
       usage: { projectId: input.projectDbId, subsystem: DIAGRAM_SUBSYSTEM, step: `figure_${input.stepTag}${attempt > 1 ? `_r${attempt - 1}` : ""}`, chapterNumber: input.chapter },
     });
     try {
-      if (typeof reply.dot !== "string") throw new DotRejected("No DOT came back.");
-      const drawn = await drawDot(reply.dot);
+      if (!sequence && typeof reply.dot !== "string") throw new DotRejected("No DOT came back.");
+      const drawn = sequence ? await drawSequence(reply) : await drawDot(reply.dot as string);
       const pathname = buildPrivatePath({ projectDbId: input.projectDbId, purpose: "source", targetId: "diagrams", random: crypto.randomBytes(12).toString("hex"), ext: "png" });
       const { url } = await putPrivateFile(pathname, drawn.png, "image/png");
       const file = await db.projectFile.create({

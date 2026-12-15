@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { LuChevronDown, LuCircleAlert, LuCircleCheck, LuDownload, LuLoaderCircle, LuPresentation, LuRefreshCw, LuSparkles, LuTriangleAlert } from "react-icons/lu";
+import { LuChevronDown, LuCircleAlert, LuCircleCheck, LuDownload, LuExternalLink, LuImage, LuLoaderCircle, LuPresentation, LuRefreshCw, LuSparkles, LuTriangleAlert, LuUpload } from "react-icons/lu";
 import { DownloadLink } from "@/components/shared/DownloadLink";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { SendDraft } from "@/components/projects/handoff/SendDraft";
@@ -18,9 +18,9 @@ import { ProgressBar } from "@/components/generation/ProgressBar";
 export const PRESENTATION_CARD_TEXT = {
   heading: "Defence slides",
   intro:
-    "HQ builds the slides from the report itself: pick the chapters the defence covers and a theme, and one Claude run plans the slides and the speaker notes. Every number is checked against the report and every figure is one of its own pictures. Download it, correct it in PowerPoint, and upload the corrected deck under Documents.",
+    "HQ lists every method in the report, writes the slides and sets them in the EduCraft template. Every number is checked against the report, and a deck that leaves a method out is refused. The specialist then edits it in PowerPoint and uploads it under Documents.",
   specialistIntro:
-    "The slides are part of your report. Pick the chapters the defence covers and a theme, and HQ plans the slides and the speaker notes from your chapters. Download the deck, correct it in PowerPoint against the report, and upload your version under Documents.",
+    "The slides are part of your report. Pick the chapters the defence covers and HQ prepares them from your chapters. Then make them yours: download the deck, check every slide against the report, edit it in PowerPoint, and upload your version under Documents.",
   specialistNone: "This report has no defence slides yet. When the client adds them they appear here, and they are yours to build.",
   notIncluded: "This order does not include slides yet. Add a presentation to it (a paid slides order, or free from the CEO) and the deck can be built here.",
   waitingPayment: "Defence slides were added to this report and are waiting for the client's payment. They come to the report's specialist the moment it is paid.",
@@ -30,31 +30,48 @@ export const PRESENTATION_CARD_TEXT = {
   to: "To",
   chapter: (n: number) => `Chapter ${n}`,
   wholeDocument: "The whole report",
-  theme: "Theme",
+  theme: "Colour",
   recommended: "HQ's pick",
   clientColour: "Client's colour",
   ownColour: "Another colour",
+  pickColour: "Pick a colour",
   clientColourHint: "The deck is built in this colour, lightened or deepened just enough to read on the slide.",
   dark: "Dark",
   white: "White",
   build: (label: string) => `Build deck on ${label}`,
   confirmBuild: (label: string) => ({
     title: `Build the deck on ${label}?`,
-    description: "This spends Claude credits, about ₦100 to ₦300 depending on how long the chapters are. It takes a minute or two and runs on the server, so you can leave the page.",
+    description: "This spends Claude credits, about ₦1,000 to ₦1,500 depending on how long the chapters are. It takes about five minutes and runs on the server, so you can leave the page.",
     confirmLabel: "Build it",
   }),
   confirmRebuild: (n: number) => ({
     title: `Plan deck ${n} again?`,
-    description: "The slides planned now are replaced and the credits are spent again. To change only the colours, use the theme below instead: that costs nothing.",
+    description: "The slides planned now are replaced and the credits are spent again. To change only the colour or a photograph, use the sections above instead: that costs nothing.",
     confirmLabel: "Plan it again",
   }),
-  planning: "Reading the chapters and planning the slides",
+  stages: {
+    methods: "Listing every method in the report",
+    plan: "Writing the slides",
+    photos: "Finding photographs for the slides that need one",
+  },
+  photos: "Photographs",
+  photosHint: "These are general photographs, not the report's own. Swap any that does not suit, or upload one the student took.",
+  photosFrom: "Photographs from Pexels and Openverse.",
+  change: "Change",
+  closeChange: "Close",
+  useThis: "Use this photograph",
+  uploadPhoto: "Upload a photograph",
+  diagram: (section: string) => `The report has no architecture diagram, so HQ drew one for the slides. Add it to ${section ? `section ${section} of the report` : "the report"} too, so the two agree.`,
+  diagramDownload: "Download the diagram",
+  screens: (n: number) => `Show the finished application (${n} screen${n === 1 ? "" : "s"})`,
+  screensHint: "Left off by default: this defence covers the work so far, and supervisors expect no application in it.",
+  edit: "Before you upload: read every slide against the report, put the points in the student's own way of speaking, and change what you would say differently. HQ tells the COO when a deck comes back unedited.",
   stopped: "The run went quiet. It carries on by itself when this tab is open.",
   failed: "The plan stopped.",
   download: "Download .pptx",
   checkAgain: "Check again",
-  applyTheme: "Use this theme",
-  themeNote: "Changing the theme rebuilds the deck in the new colours with no Claude call.",
+  applyTheme: "Use this colour",
+  themeNote: "Changing the colour costs nothing.",
   rebuild: "Plan again",
   slides: (n: number) => `${n} slides`,
   outline: "The slides",
@@ -144,7 +161,7 @@ function CustomColourPicker({ value, tone, onChange, recommended }: { value: The
             className="h-7 w-9 cursor-pointer rounded border-0 bg-transparent p-0"
             aria-label={PRESENTATION_CARD_TEXT.ownColour}
           />
-          {PRESENTATION_CARD_TEXT.ownColour}
+          {PRESENTATION_CARD_TEXT.pickColour}
         </label>
       </div>
       {selected ? <p className="text-xs text-muted-foreground">{PRESENTATION_CARD_TEXT.clientColourHint}</p> : null}
@@ -152,7 +169,7 @@ function CustomColourPicker({ value, tone, onChange, recommended }: { value: The
   );
 }
 
-function ThemePicker({ value, tone, onChange, recommended }: { value: ThemeKey; tone: ThemeTone; onChange: (k: ThemeKey, t: ThemeTone) => void; recommended: ThemeKey }) {
+function ThemePicker({ value, tone, onChange, recommended, toneChoice = false }: { toneChoice?: boolean; value: ThemeKey; tone: ThemeTone; onChange: (k: ThemeKey, t: ThemeTone) => void; recommended: ThemeKey }) {
   const dark = THEMES.filter((t) => t.tone === "dark");
   return (
     <div className="space-y-3">
@@ -181,7 +198,7 @@ function ThemePicker({ value, tone, onChange, recommended }: { value: ThemeKey; 
         })}
       </div>
       <CustomColourPicker value={value} tone={tone} recommended={recommended} onChange={onChange} />
-      <div className="inline-flex rounded-xl bg-zone p-1" role="radiogroup" aria-label="Background">
+      {toneChoice ? <div className="inline-flex rounded-xl bg-zone p-1" role="radiogroup" aria-label="Background">
         {(["dark", "white"] as const).map((t) => (
           <button
             key={t}
@@ -194,7 +211,121 @@ function ThemePicker({ value, tone, onChange, recommended }: { value: ThemeKey; 
             {t === "dark" ? PRESENTATION_CARD_TEXT.dark : PRESENTATION_CARD_TEXT.white}
           </button>
         ))}
+      </div> : null}
+    </div>
+  );
+}
+
+/** The deck's photographs: what is on it now, and for each the others found or an upload. */
+function PhotoSwaps({ deck, endpoint, onChange }: { deck: DeckView; endpoint: string; onChange: () => void }) {
+  const base = `${endpoint}/${deck.deckNumber}/photos`;
+  const [open, setOpen] = React.useState<string | null>(null);
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const src = (subject: string, option: number) => `${base}?subject=${encodeURIComponent(subject)}&option=${option}`;
+
+  async function send(key: string, init: RequestInit) {
+    setBusy(key);
+    setError(null);
+    try {
+      const res = await fetch(base, { method: "POST", ...init });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(json.error ?? `Something went wrong (HTTP ${res.status}).`);
+        return;
+      }
+      setOpen(null);
+      onChange();
+    } catch {
+      setError("That did not go through. Check your connection and try again.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <p className="text-sm font-medium text-foreground">{PRESENTATION_CARD_TEXT.photos}</p>
+        <p className="text-xs text-muted-foreground">{PRESENTATION_CARD_TEXT.photosHint}</p>
       </div>
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {deck.photos.map((p) => {
+          const key = `${p.subject}:${p.slot}`;
+          const shown = p.options.find((o) => o.option === p.chosen);
+          const isOpen = open === key;
+          return (
+            <li key={key} className={isOpen ? "col-span-full" : "min-w-0"}>
+              <div className={isOpen ? "grid gap-3 sm:grid-cols-[12rem_1fr]" : ""}>
+                <div className="min-w-0">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- a private, signed-in picture */}
+                  <img src={src(p.subject, p.chosen)} alt={p.where} loading="lazy" className="aspect-[3/2] w-full rounded-xl bg-zone object-cover" />
+                  <p className="mt-1.5 line-clamp-2 text-sm text-foreground">{p.where}</p>
+                  {shown?.page ? (
+                    <a href={shown.page} target="_blank" rel="noopener noreferrer" className="inline-flex max-w-full items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+                      <span className="truncate">{shown.credit}</span>
+                      <LuExternalLink className="h-3 w-3 shrink-0" aria-hidden />
+                    </a>
+                  ) : (
+                    <p className="truncate text-xs text-muted-foreground">{shown?.credit}</p>
+                  )}
+                  <Button variant="ghost" size="sm" className="-ml-3 flex min-h-[44px]" aria-expanded={isOpen} disabled={Boolean(busy)} onClick={() => setOpen(isOpen ? null : key)}>
+                    <LuImage className="h-4 w-4" aria-hidden />
+                    {isOpen ? PRESENTATION_CARD_TEXT.closeChange : PRESENTATION_CARD_TEXT.change}
+                  </Button>
+                </div>
+                {isOpen ? (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {p.options
+                        .filter((o) => o.option !== p.chosen)
+                        .map((o) => (
+                          <button
+                            key={o.option}
+                            type="button"
+                            disabled={Boolean(busy)}
+                            aria-label={`${PRESENTATION_CARD_TEXT.useThis}: ${o.credit}`}
+                            onClick={() => void send(`${key}:${o.option}`, { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subject: p.subject, slot: p.slot, option: o.option }) })}
+                            className="relative overflow-hidden rounded-xl ring-primary transition hover:ring-2 focus-visible:ring-2 disabled:opacity-60"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element -- a private, signed-in picture */}
+                            <img src={src(p.subject, o.option)} alt="" loading="lazy" className="aspect-[3/2] w-full bg-zone object-cover" />
+                            {busy === `${key}:${o.option}` ? (
+                              <span className="absolute inset-0 flex items-center justify-center bg-background/60">
+                                <LuLoaderCircle className="h-5 w-5 animate-spin text-primary" aria-hidden />
+                              </span>
+                            ) : null}
+                          </button>
+                        ))}
+                    </div>
+                    <label className={`inline-flex min-h-[48px] cursor-pointer items-center gap-2 rounded-xl bg-zone px-4 text-sm font-medium text-foreground ${busy ? "pointer-events-none opacity-60" : ""}`}>
+                      {busy === `${key}:upload` ? <LuLoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <LuUpload className="h-4 w-4" aria-hidden />}
+                      {PRESENTATION_CARD_TEXT.uploadPhoto}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png"
+                        className="sr-only"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = "";
+                          if (!file) return;
+                          const form = new FormData();
+                          form.set("file", file);
+                          form.set("subject", p.subject);
+                          form.set("slot", String(p.slot));
+                          void send(`${key}:upload`, { body: form });
+                        }}
+                      />
+                    </label>
+                  </div>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {error ? <p className="text-sm text-danger">{error}</p> : null}
+      <p className="text-xs text-muted-foreground">{PRESENTATION_CARD_TEXT.photosFrom}</p>
     </div>
   );
 }
@@ -277,6 +408,7 @@ function DeckBlock({ deck, endpoint, projectCode, handIn, standalone, state, spe
   const [themeKey, setThemeKey] = React.useState(deck.themeKey as ThemeKey);
   const [tone, setTone] = React.useState(deck.themeTone as ThemeTone);
   const [range, setRange] = React.useState({ from: deck.from, to: deck.to });
+  const [appScreens, setAppScreens] = React.useState(deck.screens?.allowed ?? false);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const running = ACTIVE.has(deck.status);
@@ -363,10 +495,24 @@ function DeckBlock({ deck, endpoint, projectCode, handIn, standalone, state, spe
 
       {deck.checks ? <CheckList checks={deck.checks} /> : null}
 
+      {deck.status === "COMPLETED" && specialist ? <p className="rounded-xl bg-primary/5 p-4 text-sm text-foreground">{PRESENTATION_CARD_TEXT.edit}</p> : null}
+
+      {deck.diagramFor !== null ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gold/10 p-4">
+          <p className="min-w-0 flex-1 basis-64 text-sm text-foreground">{PRESENTATION_CARD_TEXT.diagram(deck.diagramFor)}</p>
+          <DownloadLink href={`${endpoint}/${deck.deckNumber}/diagram`} className={buttonVariants({ size: "sm", variant: "outline" })}>
+            <LuDownload className="h-4 w-4" aria-hidden />
+            {PRESENTATION_CARD_TEXT.diagramDownload}
+          </DownloadLink>
+        </div>
+      ) : null}
+
+      {deck.photos.length ? <PhotoSwaps deck={deck} endpoint={endpoint} onChange={onChange} /> : null}
+
       {deck.status === "COMPLETED" ? (
         <div className="space-y-3">
           <p className="text-sm font-medium text-foreground">{PRESENTATION_CARD_TEXT.theme}</p>
-          <ThemePicker value={themeKey} tone={tone} recommended={state.recommended.key} onChange={(k, t) => { setThemeKey(k); setTone(t); }} />
+          <ThemePicker value={themeKey} tone={tone} toneChoice={!deck.onTemplate} recommended={state.recommended.key} onChange={(k, t) => { setThemeKey(k); setTone(t); }} />
           <p className="text-xs text-muted-foreground">{PRESENTATION_CARD_TEXT.themeNote}</p>
           {themeKey !== deck.themeKey || tone !== deck.themeTone ? (
             <Button variant="outline" disabled={Boolean(busy)} className="min-h-[48px]" onClick={() => post({ action: "theme", deckNumber: deck.deckNumber, themeKey, themeTone: tone }, "theme")}>
@@ -382,12 +528,21 @@ function DeckBlock({ deck, endpoint, projectCode, handIn, standalone, state, spe
           <summary className="cursor-pointer font-medium text-foreground">{PRESENTATION_CARD_TEXT.rebuild}</summary>
           <div className="mt-3 space-y-3">
             {!whole ? <RangePicker written={state.report.written} from={range.from} to={range.to} onChange={(f, t) => setRange({ from: f, to: t })} /> : null}
+            {deck.screens && !specialist ? (
+              <label className="flex min-h-[48px] cursor-pointer items-start gap-3 py-1">
+                <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-primary" checked={appScreens} onChange={(e) => setAppScreens(e.target.checked)} />
+                <span>
+                  <span className="block font-medium text-foreground">{PRESENTATION_CARD_TEXT.screens(deck.screens.count)}</span>
+                  <span className="block text-muted-foreground">{PRESENTATION_CARD_TEXT.screensHint}</span>
+                </span>
+              </label>
+            ) : null}
             <Button
               variant="outline"
               className="min-h-[48px]"
               disabled={Boolean(busy)}
               onClick={async () => {
-                if (await confirm(PRESENTATION_CARD_TEXT.confirmRebuild(deck.deckNumber))) await post({ action: "rebuild", deckNumber: deck.deckNumber, from: range.from, to: range.to, themeKey, themeTone: tone }, "rebuild");
+                if (await confirm(PRESENTATION_CARD_TEXT.confirmRebuild(deck.deckNumber))) await post({ action: "rebuild", deckNumber: deck.deckNumber, from: range.from, to: range.to, themeKey, themeTone: tone, ...(specialist ? {} : { allowAppScreens: appScreens }) }, "rebuild");
               }}
             >
               {busy === "rebuild" ? <LuLoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <LuSparkles className="h-4 w-4" aria-hidden />}
@@ -410,7 +565,7 @@ function NewDeck({ state, endpoint, onChange }: { state: PresentationState; endp
   const firstRun = runsOf(written)[0] ?? [];
   const [range, setRange] = React.useState({ from: firstRun[0] ?? 1, to: firstRun[firstRun.length - 1] ?? 1 });
   const [themeKey, setThemeKey] = React.useState<ThemeKey>(state.recommended.key);
-  const [tone, setTone] = React.useState<ThemeTone>(state.recommended.tone);
+  const [tone, setTone] = React.useState<ThemeTone>("white");
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const whole = !state.report.chapterReport;
@@ -565,7 +720,7 @@ function DeckProgress({ deck, estimateSeconds }: { deck: DeckView; estimateSecon
     <div className="space-y-2" role="status">
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
         <LuLoaderCircle className="h-4 w-4 animate-spin text-primary" aria-hidden />
-        {deck.stopped ? PRESENTATION_CARD_TEXT.stopped : PRESENTATION_CARD_TEXT.planning}
+        {deck.stopped ? PRESENTATION_CARD_TEXT.stopped : PRESENTATION_CARD_TEXT.stages[deck.stage]}
       </p>
       <div className="flex max-w-xl items-center gap-3">
         <ProgressBar value={pct} label={PRESENTATION_CARD_TEXT.progressLabel} tone={deck.refusals ? "gold" : "primary"} className="flex-1" />

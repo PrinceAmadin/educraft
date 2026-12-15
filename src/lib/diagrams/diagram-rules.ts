@@ -12,8 +12,8 @@
  *
  * Figures that show EVIDENCE — screenshots, photographs, charts and plots of results,
  * maps, micrographs, circuit schematics — cannot be drawn from words without inventing
- * what they show, so they stay placeholders for the specialist. Sequence diagrams are
- * left to the specialist too: Graphviz cannot lay out lifelines properly.
+ * what they show, so they stay placeholders for the specialist. UML sequence diagrams
+ * are drawn too, by sequence.ts: Graphviz cannot lay out lifelines (15 Dec 2026).
  *
  * Pure: no DB, no Claude. Every sentence sent to Claude is in DIAGRAM_TEXT.
  */
@@ -28,7 +28,17 @@ export const DIAGRAM_FILE_CATEGORY = "diagram";
 
 /** Evidence: never drawn from words (checked first, so "a chart of the results flowchart" is still evidence). */
 const EVIDENCE =
-  /\b(screenshots?|screen ?shots?|photo(graph)?s?|pictures? of|images? of|plots?|bar (chart|graph)|pie chart|line (chart|graph)|histograms?|scatter|box ?plots?|curves?|roc\b|auc\b|shap (summary|beeswarm|bar|waterfall|force)|beeswarm|confusion matri(x|ces)|heat ?maps?|maps? of|satellite|micrograph|x-?ray|specimens?|circuit (diagram|schematic)|schematics?|wiring|pcb|oscilloscope|waveforms?|spectr(um|a)|output of the|results? (chart|graph|figure)|graph of|trend|distribution of|sequence diagram|gantt)\b/i;
+  /\b(screenshots?|screen ?shots?|photo(graph)?s?|pictures? of|images? of|plots?|bar (chart|graph)|pie chart|line (chart|graph)|histograms?|scatter|box ?plots?|curves?|roc\b|auc\b|shap (summary|beeswarm|bar|waterfall|force)|beeswarm|confusion matri(x|ces)|heat ?maps?|maps? of|satellite|micrograph|x-?ray|specimens?|circuit (diagram|schematic)|schematics?|wiring|pcb|oscilloscope|waveforms?|spectr(um|a)|output of the|results? (chart|graph|figure)|graph of|trend|distribution of|gantt)\b/i;
+
+/**
+ * A figure that names its own diagram type is that diagram, whatever it is about: "Activity
+ * diagram for classifying photographs of leaves" is drawn, not left as a photograph.
+ */
+export const NAMED_DIAGRAM =
+  /\b(use[- ]case|class|sequence|activity|state(?:[- ](?:machine|transition))?|component|deployment|package|object|context|data[- ]?flow|entity[- ]relationship|e-?r|(?:system )?architecture|block) diagram\b|\bflow ?chart\b/i;
+const OPENS_AS_PICTURE = /^\W*(?:an? |the )?(?:screen ?shots?|photo(?:graph)?s?|pictures?|images?)\b/i;
+
+export const isSequenceDiagram = (description: string) => /\bsequence diagrams?\b/i.test(description);
 
 /** Structure: drawn by HQ. */
 const STRUCTURE =
@@ -38,6 +48,7 @@ export type FigureKind = "diagram" | "evidence";
 
 /** Whether HQ draws this figure (diagram) or leaves it for the specialist (evidence). */
 export function classifyFigure(description: string): FigureKind {
+  if (NAMED_DIAGRAM.test(description) && !OPENS_AS_PICTURE.test(description)) return "diagram";
   if (EVIDENCE.test(description)) return "evidence";
   return STRUCTURE.test(description) ? "diagram" : "evidence";
 }
@@ -80,11 +91,23 @@ export function cleanDot(raw: string): string {
   dot = dot.replace(/\bfontname\s*=\s*("([^"\\]|\\.)*"|[^\s,\];]+)/gi, `fontname="${DIAGRAM_FONT}"`);
   // Graphviz's right-angled lines cannot place edge labels (they land on top of the lines): polyline can.
   dot = dot.replace(/\bsplines\s*=\s*"?ortho"?/gi, "splines=polyline");
-  dot = dedupeEdges(dot);
+  dot = roomForActors(dedupeEdges(dot));
   const open = dot.indexOf("{");
   const spring = /\blayout\s*=\s*"?(neato|fdp|sfdp)"?/i.test(dot) ? ` overlap=false; sep="+14"; esep="+6";` : "";
   const defaults = ` graph [fontname="${DIAGRAM_FONT}", fontsize=14, bgcolor="white", pad=0.2, nodesep=0.45, ranksep=0.55];${spring} node [fontname="${DIAGRAM_FONT}", fontsize=13]; edge [fontname="${DIAGRAM_FONT}", fontsize=11];`;
   return dot.slice(0, open + 1) + defaults + dot.slice(open + 1);
+}
+
+/**
+ * A use case actor (class="actor") gets the box its stick figure is drawn in (render.ts):
+ * 44 points for the figure, the name under it. Any shape the model gave it is dropped.
+ */
+export function roomForActors(dot: string): string {
+  return dot.replace(/\[([^\[\]]*\bclass\s*=\s*"?actor"?[^\[\]]*)\]/g, (_all, attrs: string) => {
+    const kept = attrs.replace(/\b(shape|style|width|height|margin|labelloc|fixedsize|peripheries|fillcolor)\s*=\s*("[^"]*"|[^\s,;]+)\s*[,;]?/g, "").replace(/[\s,;]+$/, "").trim();
+    const lines = ((/\blabel\s*=\s*"([^"]*)"/.exec(attrs)?.[1] ?? "").match(/\\n/g)?.length ?? 0) + 1;
+    return `[${kept}, shape=box, width=0.8, height=${(0.72 + lines * 0.22).toFixed(2)}, margin="0.02,0.02", labelloc=b]`;
+  });
 }
 
 const EDGE_LINE = /^(\s*)("[^"]+"|[\w.]+)\s*(--|->)\s*("[^"]+"|[\w.]+)\s*(\[[^\n]*\])?\s*;?\s*$/;
@@ -155,9 +178,10 @@ export const DIAGRAM_TEXT = {
     "- Flowchart: start and end as ellipses (shape=ellipse), processes as rectangles (shape=box), decisions as diamonds (shape=diamond) with Yes/No edge labels, input/output as parallelograms (shape=parallelogram), top to bottom (rankdir=TB).",
     "- Data flow diagram (Yourdon/DeMarco): external entities as rectangles (shape=box), processes as circles or rounded boxes numbered 1.0, 2.0 … (a Level 0 context diagram has ONE process numbered 0), data stores as open-ended boxes written D1 Name (shape=record or shape=box with style=filled fillcolor=\"#f2f2f2\"), every arrow labelled with the data it carries.",
     "- Entity-relationship diagram: in Chen notation entities as rectangles, attributes as ellipses (primary key underlined with an HTML label <<u>key</u>>), relationships as diamonds, cardinality (1, N, M) on the edges, undirected (graph, not digraph); in crow's foot style use shape=record entities listing attributes with PK/FK markers.",
-    "- Use case diagram: actors outside the system boundary (a subgraph cluster labelled with the system name), use cases as ellipses inside it, «include»/«extend» on dashed edges.",
-    "- Class diagram: shape=record classes {Name|attributes|methods}, inheritance with arrowhead=empty, association labels and multiplicities.",
+    "- Use case diagram: rankdir=LR; every actor a node with class=\"actor\" and its name as the label (it is drawn as a stick figure), outside the system boundary; the use cases as ellipses (shape=ellipse) inside one subgraph cluster labelled with the system name, one under another; plain lines (dir=none) from actor to use case; «include» and «extend» as labels on dashed arrows (style=dashed). Put a second actor on the right by drawing its lines from use case to actor.",
+    "- Class diagram: shape=record classes \"{Name|- attribute: type\\l- attribute: type\\l|+ method(): type\\l}\" (each line ends \\l so it sits on the left), inheritance with arrowhead=empty, composition with arrowtail=diamond dir=back, use with a dashed arrow labelled «use», and multiplicities (1, 0..1, *) as taillabel/headlabel with no label on that edge.",
     "- Activity or state diagram: a filled start circle (shape=circle style=filled fillcolor=black width=0.25 label=\"\"), rounded action boxes (shape=box style=rounded), decision diamonds, an end bull's-eye (shape=doublecircle).",
+    "- Deployment diagram: each device or server a cluster labelled «device» or «server» with its name, the software it runs as boxes inside (shape=component), the connection between them labelled with its protocol.",
     "- Architecture, block, pipeline or framework diagrams: boxes for components grouped into labelled clusters (layers, tiers, stages), arrows for the flow between them, left to right where the flow is a pipeline.",
     "House style: black lines and text on white, light grey fills (#f2f2f2 or #e6e6e6) only to group; no colour, no shadows, no icons or pictures, no title inside the drawing (the caption is under it). Keep labels short (wrap long ones with \\n). Use splines=polyline for neat lines (never ortho: it cannot place labels). Join any two shapes once only, with the label on that one edge (never the same edge twice, never label plus headlabel/taillabel repeating it). Size it to fit a portrait A4 page: lay long chains out top to bottom (rankdir=TB), with at most about 5 shapes side by side; use rankdir=LR only for a short pipeline of 5 steps or fewer. For an entity-relationship diagram in Chen notation use layout=neato.",
     "Write DOT only in the tool's field: no Markdown fences, no comments about the diagram.",
@@ -169,8 +193,20 @@ export const DIAGRAM_TEXT = {
       "",
       "The chapter text around the figure (draw from this):",
       input.context,
-      ...(input.retryError ? ["", `Your previous DOT for this figure could not be laid out: ${input.retryError} Write it again, valid this time.`] : []),
+      ...(input.retryError ? ["", `Your previous answer for this figure could not be drawn: ${input.retryError} Write it again, valid this time.`] : []),
     ].join("\n"),
+} as const;
+
+/** A sequence diagram is recorded as its participants and messages, not as DOT (sequence.ts draws it). */
+export const SEQUENCE_TEXT = {
+  toolName: "record_sequence_diagram",
+  toolDescription: "Record the UML sequence diagram: who takes part, then every message in order.",
+  system: [
+    "You describe the UML sequence diagrams of Nigerian university research reports as data: the participants, then the messages between them in order from top to bottom. The diagram is drawn from exactly what you record.",
+    "Draw only what the chapter text states: the user, pages, services, modules, classes and stores it names, in its own words, doing what it says they do. Never add a component, message or condition the text does not support.",
+    "The user comes first, as an actor. Then the parts of the system in the order they are first used, left to right: 3 to 6 in all. A message is a call or a request, worded as the method or action (predict(input), save record); a reply is what comes back (prediction and explanation), and goes from the one that was called to the one that called it. A participant may send a message to itself for work it does alone.",
+    "Show the choice that matters (valid or not, found or not found) as an alt frame with an else, a repeated step as a loop, and nothing more: 6 to 16 messages. Keep every text to ten words at most.",
+  ].join("\n"),
 } as const;
 
 export const DIAGRAM_SCHEMA = {

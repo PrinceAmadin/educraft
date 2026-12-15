@@ -35,13 +35,17 @@ export interface Content {
 }
 
 export interface Chosen {
+  /** The photographs it shows, one for each of the layout's photo shapes. */
+  photos: string[];
   content: Content;
   layout: TemplateLayout;
 }
 
 export interface PickContext {
-  /** Photographs on hand for a slide (the report's own, then topic photographs). */
-  photosFor(c: Content): number;
+  /** Photographs still unused that suit a slide: the report's own, then ones found for its words. No photograph is shown twice. */
+  photosFor(c: Content): readonly string[];
+  /** Puts them on the slide, so no later slide has them. */
+  take(keys: readonly string[]): void;
   sizes: ReadonlyMap<string, { width: number; height: number }>;
 }
 
@@ -89,7 +93,8 @@ export function contentOf(s: SlideSpec, sizes: PickContext["sizes"]): Content | 
       const size = sizes.get(s.imageKey);
       const items = s.points.map((t) => item(undefined, t));
       if (isPhotograph(s.imageKey, size) && items.length >= 2) return { ...base, role: "points", items, ownPhoto: { key: s.imageKey, caption: clean(s.caption) } };
-      const wide = size && size.width / Math.max(1, size.height) > 2.1;
+      const ratio = size ? size.width / Math.max(1, size.height) : 1;
+      const wide = ratio > 2.1;
       return { ...base, role: wide || !items.length ? "wide" : "figure", items, figures: [{ key: s.imageKey, caption: clean(s.caption) }], caption: clean(s.caption) };
     }
     case "figures":
@@ -124,7 +129,7 @@ export function pointsBox(l: TemplateLayout, c: Content): { box: Rect; leadH: nu
   const src = sourceBox(l, c.source);
   const bottom = Math.min(y + h, src && !l.source ? src[1] - 0.12 : y + h);
   const leadH = c.lead ? heightOf(c.lead, w, LEAD_SIZE, true) + 0.22 : 0;
-  return { box: [x, y + leadH, w, bottom - y - leadH - (c.equation ? EQ_H + 0.2 : 0)], leadH };
+  return { box: [x, y + leadH, w, bottom - y - leadH - (c.equation ? EQ_H + 0.35 : 0)], leadH };
 }
 
 export function paraBox(l: TemplateLayout, c: Content): Rect {
@@ -170,7 +175,8 @@ export function eqNeeds(equation: string): number {
 
 function usable(l: TemplateLayout, c: Content, ctx: PickContext): boolean {
   if (!l.roles.includes(c.role)) return false;
-  if (l.photos.length > ctx.photosFor(c)) return false;
+  // The cover, outline and closing slides keep their look without a photograph: its shape is then filled with colour.
+  if (l.photos.length > ctx.photosFor(c).length && !["cover", "contents", "closing"].includes(c.role)) return false;
   if (c.role !== "points") return true;
   const n = c.items.length;
   if (l.items && (n < l.items.min || n > l.items.max)) return false;
@@ -185,6 +191,23 @@ function usable(l: TemplateLayout, c: Content, ctx: PickContext): boolean {
 
 const continued = (t: string) => (/\(continued\)$/i.test(t) ? t : `${t} (continued)`);
 
+/** A tall flowchart gets the whole height of the slide, its title and points beside it. */
+export const TALL: TemplateLayout = {
+  id: "figure-tall",
+  slide: 50,
+  family: "figure-tall",
+  side: "left",
+  title: { id: 2, box: [5.9, 0.4, 6.3, 0.95], align: "l" },
+  photos: [],
+  frame: { pic: 0, box: [0.5, 0.3, 4.9, 6.9] },
+  region: { flow: "rows", box: [5.9, 1.7, 6.7, 4.4], proto: {} },
+  roles: ["figure"],
+};
+const isTall = (c: Content, ctx: PickContext) => {
+  const size = c.figures?.length === 1 ? ctx.sizes.get(c.figures[0].key) : undefined;
+  return Boolean(size && size.height / Math.max(1, size.width) > 1.5);
+};
+
 /** For a slide nothing pictures: the same title line, the points across the page. */
 export const PLAIN: TemplateLayout = {
   id: "plain-rows",
@@ -198,6 +221,11 @@ export const PLAIN: TemplateLayout = {
   para: { text: 0, box: [0.75, 1.9, 10.6, 4.6], size: { max: 30, min: 22 } },
 };
 
+/** The same for four short points or more, or an equation under them: two across. */
+const PLAIN_GRID: TemplateLayout = { ...PLAIN, id: "plain-grid", region: { flow: "grid", box: [0.75, 1.75, 11.85, 5.1], proto: {} } };
+const PLAIN_COLS: TemplateLayout = { ...PLAIN, id: "plain-cols", region: { flow: "cols", box: [0.75, 1.75, 11.85, 5.1], proto: {} } };
+const plainFor = (c: Content): TemplateLayout => c.role === "points" && c.items.length === 3 && c.items.every((i) => i.head && i.text.length === 1) && !c.lead ? PLAIN_COLS : (c.role === "points" && c.items.length >= 3 && c.items.some((i) => i.head) && !c.lead ? PLAIN_GRID : PLAIN);
+
 export function chooseLayouts(tpl: DeckTemplate, specs: readonly SlideSpec[], ctx: PickContext): Chosen[] {
   const out: Chosen[] = [];
   const used = new Map<string, number>();
@@ -208,10 +236,13 @@ export function chooseLayouts(tpl: DeckTemplate, specs: readonly SlideSpec[], ct
     const back = [...recent].reverse();
     const firstPlain = back.findIndex((l) => !l.numbered);
     const run = firstPlain < 0 ? recent.length : firstPlain;
+    // A slide carried on from the one before keeps its numbers, or its lack of them.
+    const before = c.startAt > 1 && out[out.length - 1]?.content.spec === c.spec ? out[out.length - 1].layout : null;
     let best: TemplateLayout | null = null;
     let bestScore = Infinity;
     for (const [i, l] of tpl.layouts.entries()) {
       if (!usable(l, c, ctx)) continue;
+      if (before && Boolean(before.numbered) !== Boolean(l.numbered)) continue;
       const size = fits(l, c, min);
       if (size === null) continue;
       const ago = back.findIndex((r) => r.family === l.family);
@@ -230,16 +261,23 @@ export function chooseLayouts(tpl: DeckTemplate, specs: readonly SlideSpec[], ct
   };
 
   const place = (c: Content, depth = 0): void => {
-    let l = pick(c);
-    const bare = ctx.photosFor(c) === 0;
-    if (!l && bare && (c.role === "statement" || c.role === "contents" || (c.role === "points" && c.items.length <= 5 && fits(PLAIN, c) !== null))) l = PLAIN;
+    let l = c.role === "figure" && isTall(c, ctx) ? TALL : pick(c);
+    const bare = ctx.photosFor(c).length === 0;
+    const plain = plainFor(c);
+    if (!l && bare && (c.role === "statement" || c.role === "contents")) l = PLAIN;
     // An aim that leaves no room for the objectives is given its own slide.
-    if (!l && c.lead && c.role === "points" && depth === 0) {
-      const aim = c.spec.kind === "objectives";
-      place({ ...c, role: "statement", title: aim ? "Aim of the study" : c.title, statement: [c.lead], items: [], lead: undefined, equation: undefined }, 1);
-      place({ ...c, lead: undefined, title: aim ? "Objectives of the study" : continued(c.title) }, 1);
+    if (!l && c.lead && c.spec.kind === "objectives" && c.role === "points" && depth === 0) {
+      place({ ...c, role: "statement", title: "Aim of the study", statement: [c.lead], items: [], lead: undefined, equation: undefined }, 1);
+      place({ ...c, lead: undefined, title: "Objectives of the study" }, 1);
       return;
     }
+    // Any other lead line is simply the first of the points.
+    if (!l && c.lead && c.role === "points" && c.spec.kind !== "objectives") {
+      place({ ...c, lead: undefined, items: [item(undefined, c.lead), ...c.items] }, depth + 1);
+      return;
+    }
+    // One full slide says more than two half-empty ones.
+    if (!l && c.role === "points" && c.items.length <= 6 && fits(plain, c) !== null) l = plain;
     if (!l && c.role === "points" && c.items.length > 1 && depth < 5) {
       const half = Math.ceil(c.items.length / 2);
       const part = (items: Item[], extra: Partial<Content>): Content =>
@@ -250,10 +288,12 @@ export function chooseLayouts(tpl: DeckTemplate, specs: readonly SlideSpec[], ct
       place(part(c.items.slice(half), { title: continued(c.title), lead: undefined, startAt: c.startAt + half }), depth + 1);
       return;
     }
-    if (!l) l = pick(c, 15) ?? (c.role === "points" || c.role === "statement" ? PLAIN : null);
+    if (!l) l = pick(c, 15) ?? (c.role === "points" || c.role === "statement" ? plain : null);
     if (!l) throw new Error(`No slide of the template can show "${c.title}" (${c.role}).`);
     used.set(l.family, (used.get(l.family) ?? 0) + 1);
-    out.push({ content: c, layout: l });
+    const photos = ctx.photosFor(c).slice(0, l.photos.length);
+    ctx.take(photos);
+    out.push({ content: c, layout: l, photos: [...photos] });
   };
 
   for (const s of specs) {
