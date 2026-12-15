@@ -365,7 +365,17 @@ async function main() {
     expect("the house rule covers computing but not NALT law", [houseChapterFiveRule("COMPUTER_SCIENCE"), houseChapterFiveRule("LAW_DOCTRINAL"), houseChapterFiveRule("LAW_NON_DOCTRINAL")].join(), "true,false,false");
   }
   has("Chapter 1 is told where limitations go",(await loadChapterPrompt(input({ chapter: 1, department: "Marketing", mode: 2 }))).text, LOADER_TEXT.chapterOneLimitations);
-  has("a build project's Chapter 3 shows the current build", (await loadChapterPrompt(input({ chapter: 3, department: "Computer Science", mode: 3 }))).text, LOADER_TEXT.buildChapterThree);
+  {
+    // Founder, 15 Dec 2026: a software project's Chapter Three is requirements and explained UML design, not screens.
+    const cs3 = (await loadChapterPrompt(input({ chapter: 3, department: "Computer Science", mode: 3 }))).text;
+    has("a software project's Chapter 3 is requirements and explained design", cs3, LOADER_TEXT.softwareChapterThree);
+    lacks("…without the hardware build's note", cs3, LOADER_TEXT.buildChapterThree);
+    for (const h of ["SYSTEM ANALYSIS AND DESIGN", "3.4.1 Functional Requirements", "3.4.2 Non-Functional Requirements", "3.6 Use Case Diagram", "3.8 Class Diagram", "3.9 Sequence Diagram"]) has(`…and its section list has "${h}"`, cs3, h);
+    lacks("…and no implementation section", cs3, "3.5 System Implementation");
+    const eng3 = (await loadChapterPrompt(input({ chapter: 3, department: "Electrical Engineering", mode: 3 }))).text;
+    has("a hardware build's Chapter 3 still shows the current build", eng3, LOADER_TEXT.buildChapterThree);
+    lacks("…and is not given the software note", eng3, LOADER_TEXT.softwareChapterThree);
+  }
   const cs4 = (await loadChapterPrompt(input({ chapter: 4, department: "Computer Science", mode: 3 }))).text;
   has("a build project's Chapter 4 is evidence only", cs4, LOADER_TEXT.buildChapterFour);
   {

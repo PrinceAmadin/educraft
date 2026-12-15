@@ -165,7 +165,7 @@ async function main() {
   check("a specification pause explains the build, without the results checklist", spec.includes(DATA_FORM_TEXT.purpose.SPECIFICATION) && !spec.includes(DATA_FORM_TEXT.checklistIntro));
   check("the system prompt lists only the mode's formats", DATA_FORM_TEXT.system(MODE_FORMATS[3]).includes("pdf, png, jpg, docx"));
   // Founder, 15 Dec 2026 (EC-00032): a build project is asked for the current screenshots, its code and its real test output.
-  check("a build specification pause asks for current screenshots and the source code", spec.includes(DATA_FORM_TEXT.buildSpecification) && !spec.includes(DATA_FORM_TEXT.buildResults));
+  check("a build specification pause asks for the source code, the database and two screenshots at most", spec.includes(DATA_FORM_TEXT.buildSpecification) && !spec.includes(DATA_FORM_TEXT.buildResults));
   const buildResults = dataFormUserPrompt({ ...ctx, mode: 3 });
   check("a build results pause asks for evidence, not test-case tables", buildResults.includes(DATA_FORM_TEXT.buildResults) && buildResults.indexOf(DATA_FORM_TEXT.buildResults) > buildResults.indexOf(DATA_FORM_TEXT.purpose.RESULTS));
   check("a build project may send its source files and test output as text", ["py", "ts", "txt"].every((e) => MODE_FORMATS[3].includes(e)) && !MODE_FORMATS[2].includes("py"));

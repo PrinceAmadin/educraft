@@ -122,7 +122,8 @@
     "check:formatting": "tsx scripts/check-formatting.ts && tsx scripts/check-formatting-engine.ts && tsx scripts/check-formatting-editing.ts",
     "express:seed": "dotenv -e .env.local -- tsx scripts/seed-express-schedules.ts",
     "pricing:seed-rules": "dotenv -e .env.local -- tsx scripts/seed-pricing-rules.ts",
-    "check:evidence": "tsx scripts/check-evidence.ts"
+    "check:evidence": "tsx scripts/check-evidence.ts",
+    "check:diagrams": "tsx scripts/check-diagrams.ts"
   },
   "prisma": {
     "seed": "dotenv -e .env.local -- tsx prisma/seed.ts"

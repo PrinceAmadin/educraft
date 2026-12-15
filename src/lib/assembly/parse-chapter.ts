@@ -382,6 +382,14 @@ export function parseChapter(raw: string, chapter: number | null = null): Parsed
       continue;
     }
 
+    // Any other sentence that opens with the number ("Figure 3.2 is the deployment diagram …"), when the real
+    // caption, with its colon, is elsewhere in the chapter.
+    if (opensWithNumber(trimmed, lines)) {
+      flush();
+      blocks.push({ kind: "paragraph", text: trimmed });
+      continue;
+    }
+
     const tableCaption = TABLE_CAPTION.exec(trimmed);
     const tableFollows = (() => {
       const next = nextLine(lines, i);
@@ -450,6 +458,14 @@ export function parseChapter(raw: string, chapter: number | null = null): Parsed
   if (pendingFigureCaption) blocks.push({ kind: "paragraph", text: pendingFigureCaption });
 
   return { title, blocks: blocks.filter((b) => !(b.kind === "endnotes" && b.lines.length === 0)), warnings };
+}
+
+/** A sentence about Figure/Table N that has no separator after N, while another line captions N with one. */
+function opensWithNumber(line: string, lines: string[]): boolean {
+  const m = /^(Figure|Table)\s+(\d+\.\d+)\s+[a-z].*[.:]$/.exec(line);
+  if (!m) return false;
+  const caption = new RegExp(`^\\**\\s*${m[1]}\\s+${m[2].replace(".", "\\.")}\\s*[:.]\\s*\\S`);
+  return lines.some((l) => caption.test(l.trim()));
 }
 
 /** An ALL-CAPS line counts as the chapter title only straight after a "CHAPTER N" line. */
