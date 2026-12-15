@@ -107,7 +107,7 @@ export default async function QaReviewPage({ params }: { params: { id: string } 
 
       <div className="grid gap-8 lg:grid-cols-[300px_1fr]">
         <aside className="space-y-6 lg:sticky lg:top-20 lg:self-start">
-          <UnderReview items={underReview} routeBase={routeBase} />
+          {underReview.length || project.status === "SUBMITTED" || project.status === "IN_QA_REVIEW" ? <UnderReview items={underReview} routeBase={routeBase} /> : null}
 
           <section>
             <h2 className="text-sm font-semibold text-foreground">What HQ checked</h2>

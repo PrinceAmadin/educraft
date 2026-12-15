@@ -6,7 +6,7 @@ import { LuChevronDown, LuCircleAlert, LuCircleCheck, LuDownload, LuFileText, Lu
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SendDraft } from "@/components/projects/handoff/SendDraft";
-import type { HandInState } from "@/lib/operations/hand-in";
+import { stopsSending, type HandInState } from "@/lib/operations/hand-in";
 import { useConfirm } from "@/components/ui/confirm";
 import { formatDateTime } from "@/lib/utils";
 import type { PaperView } from "@/lib/publication/paper-run";
@@ -182,6 +182,19 @@ function PaperBlock({ view, endpoint, projectCode, handIn, onChange, specialist,
         </dl>
       ) : null}
 
+      {view.status === "COMPLETED" && view.checks ? (
+        <SendDraft
+          side={specialist ? "worker" : "admin"}
+          projectCode={projectCode}
+          draft={{ kind: "paper", number: n }}
+          handIn={handIn}
+          failed={view.checks.items.filter(stopsSending).length}
+          toQa
+          against="the client's report"
+          onSent={onChange}
+        />
+      ) : null}
+
       {view.checks && view.summary ? (
         <div className="rounded-xl bg-zone p-4">
           <p className="text-sm font-medium text-foreground">{PAPERS_CARD_TEXT.checks(view.summary)}</p>
@@ -201,19 +214,6 @@ function PaperBlock({ view, endpoint, projectCode, handIn, onChange, specialist,
             </details>
           ) : null}
         </div>
-      ) : null}
-
-      {view.status === "COMPLETED" && view.checks ? (
-        <SendDraft
-          side={specialist ? "worker" : "admin"}
-          projectCode={projectCode}
-          draft={{ kind: "paper", number: n }}
-          handIn={handIn}
-          failed={view.summary?.failed ?? 0}
-          toQa
-          against="the client's report"
-          onSent={onChange}
-        />
       ) : null}
 
       {!running && specialist && view.status !== "NOT_STARTED" ? <p className="text-sm text-muted-foreground">{PAPERS_CARD_TEXT.askCoo}</p> : null}

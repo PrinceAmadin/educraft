@@ -9,6 +9,11 @@ export interface HandInState {
   reason: string | null;
 }
 
+/** A check that stops HQ's draft going on as it is: one that failed, or a blank somebody still has to fill. */
+export function stopsSending(item: { id: string; status: string }): boolean {
+  return item.status === "FAIL" || (item.id === "BLANKS" && item.status !== "PASS");
+}
+
 export const SEND_DRAFT_TEXT = {
   /** What to do with a finished draft, and where it goes. */
   heading: "What to do with this draft",
@@ -16,7 +21,7 @@ export const SEND_DRAFT_TEXT = {
   tick: (against: string) => `I have read it against ${against}, and nothing needs changing.`,
   send: (toQa: boolean) => (toQa ? "Send to QA" : "Send for review"),
   upload: "Upload my corrected version",
-  failed: "Some checks did not pass, so this draft cannot go as it is. Download it, correct the points marked below, and upload your version.",
+  failed: "This draft is not ready to go as it is. Download it, put right what the checks below point out, and upload your version.",
   sent: (toQa: boolean, missing: readonly string[]) =>
     toQa ? "Sent to QA. You will be told when it is approved or sent back." : missing.length ? `Sent. The work goes to QA once ${namesInWords(missing)} ${missing.length === 1 ? "is" : "are"} in too.` : "Sent for review. You will be told the result.",
   waiting: "This has been sent and is waiting for review. Nothing to do here until the result comes.",

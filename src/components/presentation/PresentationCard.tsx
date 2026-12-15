@@ -5,7 +5,7 @@ import { LuChevronDown, LuCircleAlert, LuCircleCheck, LuDownload, LuLoaderCircle
 import { DownloadLink } from "@/components/shared/DownloadLink";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { SendDraft } from "@/components/projects/handoff/SendDraft";
-import type { HandInState } from "@/lib/operations/hand-in";
+import { stopsSending, type HandInState } from "@/lib/operations/hand-in";
 import { useConfirm } from "@/components/ui/confirm";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime } from "@/lib/utils";
@@ -348,20 +348,20 @@ function DeckBlock({ deck, endpoint, projectCode, handIn, standalone, state, spe
         </details>
       ) : null}
 
-      {deck.checks ? <CheckList checks={deck.checks} /> : null}
-
       {deck.status === "COMPLETED" && deck.checks ? (
         <SendDraft
           side={specialist ? "worker" : "admin"}
           projectCode={projectCode}
           draft={{ kind: "deck", number: deck.deckNumber }}
           handIn={handIn}
-          failed={deck.checks.items.filter((c) => c.status === "FAIL").length}
+          failed={deck.checks.items.filter(stopsSending).length}
           toQa={standalone}
           against="the report"
           onSent={onChange}
         />
       ) : null}
+
+      {deck.checks ? <CheckList checks={deck.checks} /> : null}
 
       {deck.status === "COMPLETED" ? (
         <div className="space-y-3">

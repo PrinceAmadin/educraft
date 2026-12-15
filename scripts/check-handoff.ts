@@ -7,7 +7,7 @@
 
 import type { ProjectStatus } from "@prisma/client";
 import { finishedMissing, namesInWords, transitionRule, type TransitionCandidate } from "../src/lib/pipeline";
-import { HAND_IN_TEXT, SEND_DRAFT_TEXT } from "../src/lib/operations/hand-in";
+import { HAND_IN_TEXT, SEND_DRAFT_TEXT, stopsSending } from "../src/lib/operations/hand-in";
 import { qaReleaseWait } from "../src/lib/operations/qa-release";
 import { DELIVERY_CHECK_IDS, DELIVERY_CHECKLIST, allDeliveryChecksPassed, deliveryChecklistState, deliveryItemsFor } from "../src/lib/operations/qa-delivery-checklist";
 import { adminProjectPath, opensProjectsAsAdmin, workerProjectPath } from "../src/lib/project-links";
@@ -47,6 +47,8 @@ for (const status of ["ASSIGNED", "IN_PROGRESS", "REVISION_NEEDED", "SUBMITTED",
 check("moved to QA: says so", /QA queue/.test(HAND_IN_TEXT.adminUploaded({ title: "Paper 1", movedToQa: true, missing: [], status: "IN_PROGRESS" })));
 check("parts missing: names them", /Paper 2 is uploaded/.test(HAND_IN_TEXT.adminUploaded({ title: "Paper 1", movedToQa: false, missing: ["Paper 2"], status: "IN_PROGRESS" })));
 check("the specialist is told what the work still waits for", /Paper 2 is in too/.test(SEND_DRAFT_TEXT.sent(false, ["Paper 2"])) && /QA/.test(SEND_DRAFT_TEXT.sent(true, [])));
+
+check("a failed check or an unfilled blank stops a draft going as it is; any other warning does not", stopsSending({ id: "PQ9", status: "FAIL" }) && stopsSending({ id: "BLANKS", status: "WARN" }) && !stopsSending({ id: "BLANKS", status: "PASS" }) && !stopsSending({ id: "FIGS", status: "WARN" }));
 
 // ── Before and after QA ──
 for (const s of ["IN_PROGRESS", "REVISION_NEEDED", "SUBMITTED", "IN_QA_REVIEW"]) check(`${s}: not released before QA, and says why`, Boolean(qaReleaseWait(s)?.text));

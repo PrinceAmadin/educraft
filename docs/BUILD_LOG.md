@@ -826,3 +826,18 @@ Started 12 Dec in a parallel session (stopped 13 Dec), finished here. `EDFMT-UG`
 **Checks:** `check:deck` 862 (template slots, no sample words, no notes, links, spread of looks, reading size, with and without photographs), `check:assembly` 260, `check:chapterdocx` 256. EC-00032 rebuilt (30 slides) and both fixtures opened in real PowerPoint 16: no overflow; every EC-00032 slide looked at.
 
 **Open:** EC-00032's slide text was written by hand from the report to prove the design; the planner's new standard for Chapters 1 to 3 (method list first, every method on a slide, no application screens) and the photograph search come next, after the founder approves the look.
+
+## HQ that explains itself, phase 1: no dead ends between the specialist, QA and the client (15 Dec 2026)
+
+**Why:** EC-00067 (a pro bono paper) could not reach the client. An admin's upload never moved the project to QA, "Mark submitted" counted only the specialist's files, and the release box said to wait for a QA review that nothing could start. EC-00065 and EC-00066 had been forced past the same gap. Plan: four phases (this one; one "What happens now" card; real progress bars for papers and ENT reports; a team thread on each project).
+
+**Founder's decisions:** a specialist may send HQ's draft to QA unchanged when every check passes, after ticking that they read it; QA approval of fully paid or pro bono work delivers it; every project gets a team thread the client never sees.
+
+- **One hand-in** (`handInFinishedWork` in `services/deliverables.ts`): when every finished part is in, the project goes to QA, whoever uploaded it. An admin upload before QA is saved and sent to QA, and says so, instead of being refused. Returning finished work from the Documents tab while it is in QA now reopens the project (it used to leave it in QA with no way to upload again).
+- **"Send to QA"** (`pipeline.ts`, `finishedMissing`) counts a waiting or released version of each part and names what is missing. "Send back to QA" has the same guard.
+- **Send HQ's draft as it is** (`services/hq-draft.ts`, `POST …/draft`, `SendDraft.tsx`) on the Papers, ENT report and Presentation tabs. The server rebuilds and rechecks it. A failed check or a blank left to fill stops it (`stopsSending`); then only the upload is offered. `services/hand-in-state.ts` says where each draft stands.
+- **Approval delivers** when nothing is owed (`afterBalanceCleared` from `transitionProject`); if it cannot, operations are told why. Unpaid work waits for the balance as before.
+- **QA page:** "Read this" shows the exact version under review whoever sent it, "What HQ checked" shows the paper's, ENT report's or deck's own checks, and the delivery checks fit the service (`deliveryItemsFor`; a paper has 7, a report keeps all 16), enforced on the server.
+- **Links:** "your paper is written" opens the page of whoever started it, not always the admin's.
+
+**Verified:** `npm run check:handoff` (156, new), the other suites, type-check, production build; 33 end-to-end steps with the real services on a private local database (EC-00067's exact state included) ending with no forced status; the worker's and admin's screens at 390 px and 1280 px. **Not tested:** ENT reports and decks end to end through the new button (same code path, unit checks only), dark mode of the new panel. No script touched EC-00067: the founder presses "Send to QA" on it.

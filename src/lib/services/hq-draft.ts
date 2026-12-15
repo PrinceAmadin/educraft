@@ -10,7 +10,7 @@
 import { db } from "@/lib/db";
 import { DOCX_TYPE } from "@/lib/assembly/respond";
 import { AssemblyError } from "@/lib/assembly/errors";
-import { HAND_IN_TEXT } from "@/lib/operations/hand-in";
+import { HAND_IN_TEXT, stopsSending } from "@/lib/operations/hand-in";
 import { PaperRunError, buildPaperDocx, paperFileName, paperRunFor, refreshPaperChecks } from "@/lib/publication/paper-run";
 import type { PaperPlan } from "@/lib/publication/paper-rules";
 import { EntRunError, buildEntDocx, entBriefOf, entFileName, entRunFor, refreshEntChecks } from "@/lib/ent/ent-run";
@@ -32,7 +32,7 @@ interface Built {
   ext: "docx" | "pptx";
 }
 
-const failedOf = (checks: { items: { status: string; title: string }[] } | null): string[] | null => (checks ? checks.items.filter((c) => c.status === "FAIL").map((c) => c.title) : null);
+const failedOf = (checks: { items: { id: string; status: string; title: string }[] } | null): string[] | null => (checks ? checks.items.filter(stopsSending).map((c) => c.title) : null);
 
 async function build(projectDbId: string, projectCode: string, draft: HqDraft): Promise<Built> {
   if (draft.kind === "paper") {

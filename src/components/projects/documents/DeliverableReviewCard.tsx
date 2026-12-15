@@ -201,22 +201,24 @@ export function DeliverableReviewCard({
           <Button
             type="button"
             variant="ghost"
-            size="icon-sm"
+            size="sm"
             aria-label={`Upload EduCraft's copy of ${d.title}`}
             aria-pressed={panel === "upload"}
             onClick={() => setPanel(panel === "upload" ? "none" : "upload")}
           >
             <LuUpload aria-hidden />
+            Upload
           </Button>
           <Button
             type="button"
             variant="ghost"
-            size="icon-sm"
+            size="sm"
             aria-label={`Settings for ${d.title}`}
             aria-pressed={panel === "settings"}
             onClick={() => setPanel(panel === "settings" ? "none" : "settings")}
           >
             <LuSettings2 aria-hidden />
+            Settings
           </Button>
         </div>
       </header>

@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { SendDraft } from "@/components/projects/handoff/SendDraft";
-import type { HandInState } from "@/lib/operations/hand-in";
+import { stopsSending, type HandInState } from "@/lib/operations/hand-in";
 import { useConfirm } from "@/components/ui/confirm";
 import { formatDateTime } from "@/lib/utils";
 import type { EntView } from "@/lib/ent/ent-run";
@@ -447,6 +447,19 @@ export function EntReportCard({ endpoint, projectCode, specialist = false }: { e
             </div>
           ) : null}
 
+          {data.status === "COMPLETED" && data.checks ? (
+            <SendDraft
+              side={specialist ? "worker" : "admin"}
+              projectCode={projectCode}
+              draft={{ kind: "ent" }}
+              handIn={data.handIn}
+              failed={data.checks.items.filter(stopsSending).length}
+              toQa
+              against="the client's brief"
+              onSent={() => void load()}
+            />
+          ) : null}
+
           {data.checks && data.summary ? (
             <div className="rounded-xl bg-zone p-4">
               <p className="text-sm font-medium text-foreground">{ENT_CARD_TEXT.checks(data.summary)}</p>
@@ -466,19 +479,6 @@ export function EntReportCard({ endpoint, projectCode, specialist = false }: { e
                 </details>
               ) : null}
             </div>
-          ) : null}
-
-          {data.status === "COMPLETED" && data.checks ? (
-            <SendDraft
-              side={specialist ? "worker" : "admin"}
-              projectCode={projectCode}
-              draft={{ kind: "ent" }}
-              handIn={data.handIn}
-              failed={data.summary?.failed ?? 0}
-              toQa
-              against="the client's brief"
-              onSent={() => void load()}
-            />
           ) : null}
 
           {specialist && data.status === "NOT_STARTED" ? <p className="text-sm text-muted-foreground">{ENT_CARD_TEXT.notWritten}</p> : null}
