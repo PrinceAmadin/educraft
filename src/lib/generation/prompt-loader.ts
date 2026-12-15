@@ -255,6 +255,29 @@ export const LOADER_TEXT = {
     "Results and Discussion: in this department Chapter Four presents the results AND discusses them in the same chapter (chapter title: RESULTS AND DISCUSSION). Interpret each result against the literature straight after presenting it, citing only the verified references. This replaces the results-only rule in the department section and the mode instructions, and the Chapter 4 cardinal rules PRESENT FIRST, DISCUSS LATER and NO NEW LITERATURE.",
   combinedResultsCh5:
     "Results and Discussion were combined in Chapter Four for this department. Chapter Five is the Summary, Conclusion and Recommendations (chapter title: SUMMARY, CONCLUSION AND RECOMMENDATIONS). This replaces every discussion section in the department section (5.2 Discussion of Findings) and in the mode instructions (5.1 Discussion of Results and 5.2 Mechanism / Explanation): do not write a separate discussion of findings.",
+  /**
+   * Founder, 15 Dec 2026 (EC-00032 supervisor review): Chapter Five has at most four numbered
+   * sections in every report. The prompt files still list 5.5 Limitations, 5.6 Further Study and
+   * 5.7 Contribution; this note replaces them. NALT law reports get their own four-section note.
+   */
+  chapterFiveFourSections:
+    "Chapter Five has at most four numbered sections, 5.1 to 5.4, and nothing numbered after 5.4. Do not write a Limitations of the Study or Limitations of the System section, a Suggestions for Further Study, Further Research or Future Work section, or a Contribution to Knowledge section, whatever the department section or the mode instructions list: their 5.5, 5.6 and 5.7 are replaced by this note. Keep the summary of findings (or the discussion, where Chapter Four did not discuss its results), the conclusion and the recommendations; an introduction, if written, counts as one of the four, and anything else the department section lists is folded into these. Recommendations name who should act and on what, from the findings; they are not a list of further studies. A limitation a reader must know is stated in Chapter One, not here.",
+  /** Chapter One carries the limitations Chapter Five no longer has (founder, 15 Dec 2026). */
+  chapterOneLimitations:
+    "This report has no limitations section in Chapter Five. Where the study has a limitation a reader must know (for example a small sample, simulated or secondary data, or a system tested only by its developer), state it briefly in Chapter One, in the scope section, titled Scope and Limitations of the Study. State it as a fact about the study, once, without apology.",
+  /**
+   * A build project (Mode 3) Chapter Three describes the system that is handed in. The EC-00032
+   * report showed screenshots of an earlier version whose numbers no longer matched the system.
+   */
+  buildChapterThree:
+    "This is a build project. Every screenshot of the system in this chapter shows the current build, the version the client hands in, not an earlier version or a mock-up. Each screenshot placeholder names the page and the exact state it must show (for example: Predict page after predicting study record M26), and every number the text gives for a screen is the number that screen shows. Results of testing and evaluation are not given here: they belong to Chapter Four.",
+  /**
+   * A build project (Mode 3) Chapter Four is the evidence that the system works (founder, 15 Dec
+   * 2026): "the results are supposed to come just the way they are, a snapshot ... of how the
+   * application promised to deliver its result". HQ draws no diagram here (chapterDrawsDiagrams).
+   */
+  buildChapterFour:
+    "This is a build project, and Chapter Four is the evidence that the delivered system works: its results are what the system itself produced, shown as they are. Every figure in this chapter is evidence: a screenshot of the running system showing a result, a report or file the system exported, or the real console output of a test run, a build or a training run. Ask for no structural diagram here (no flowchart, architecture, data flow, use case, sequence or testing-process diagram): those belong to Chapter Three, and HQ draws none in this chapter. Write no test-case table of invented inputs and expected outputs and do not list tests one by one in prose: summarise the test suite in one table (test file, what it checks, number of tests, number passed) taken from the client's real run, and show the run itself as a figure. For each function the system promised, show the screen that delivers it with the result on it, then say in two or three sentences what it shows. Every number in the text comes from the client's material (test output, screenshots, exported reports, measured timings); where it has not been supplied, write a placeholder for it, never a value. Say each result once, beside the figure that shows it, with no padding between figures.",
   /** A Chapter Five with no discussion in it is a summary chapter: the range the other standard summary chapters use. */
   conclusionChapterPages: "8–14 pages",
   /** Non-doctrinal Law (founder, 26 Sept): the discussion is in Chapter Four only. */
@@ -328,7 +351,7 @@ export const LOADER_TEXT = {
     `This Chapter Two is titled ${title} and has exactly these three numbered sections, in this order: ${sections.map((s, i) => `2.${String(i + 1)} ${s}`).join("; ")}. There is no introduction section and no separate summary or research-gap section: the gap the study addresses is drawn at the end of 2.3 LITERATURE REVIEW. 2.2 THEORETICAL AND HISTORICAL FOUNDATION covers BOTH the historical development of this area of law and the jurisprudential theories and principles it rests on, each as its own [H3] sub-section. This replaces the department section's own numbered list.`,
   /** NALT's Chapter Five: five numbered sections, the conclusion LAST. */
   naltChapterFive: (sections: readonly string[]) =>
-    `This Chapter Five is titled CONCLUSION and has exactly these five numbered sections, in this order and under these titles: ${sections.map((s, i) => `5.${String(i + 1)} ${s}`).join("; ")}. The conclusion is the LAST section, not the second, and there is no introduction section. 5.1 SUMMARY OF FINDINGS states what each preceding chapter established. 5.2 RECOMMENDATIONS are specific legal reforms, each flowing from a finding and addressed to whoever can make it (the National Assembly, a State House of Assembly, a Ministry, or the courts), each as its own [H3] sub-section. 5.3 CONTRIBUTIONS TO KNOWLEDGE states what this study adds that was not available before. 5.4 AREAS FOR FURTHER STUDIES names the questions left open. 5.5 CONCLUSION is the closing assessment, in two or three paragraphs. This replaces both the unnumbered Template B conclusion structure and the department section's own numbered list.`,
+    `This Chapter Five is titled CONCLUSION and has exactly these four numbered sections, in this order and under these titles: ${sections.map((s, i) => `5.${String(i + 1)} ${s}`).join("; ")}. The conclusion is the LAST section, not the second, and there is no introduction section. 5.1 SUMMARY OF FINDINGS states what each preceding chapter established. 5.2 RECOMMENDATIONS are specific legal reforms, each flowing from a finding and addressed to whoever can make it (the National Assembly, a State House of Assembly, a Ministry, or the courts), each as its own [H3] sub-section. 5.3 CONTRIBUTIONS TO KNOWLEDGE states what this study adds that was not available before. 5.4 CONCLUSION is the closing assessment, in two or three paragraphs. There is no section on areas for further studies and no limitations section in this chapter. This replaces both the unnumbered Template B conclusion structure and the department section's own numbered list.`,
   /**
    * Mode 6 (qualitative) hosts on Mode 2's prompt block, which is a survey: these notes replace the
    * two chapters where a qualitative study is not a survey at all. Everything else about Mode 2 --
@@ -1113,7 +1136,14 @@ export async function loadChapterPrompt(input: ChapterPromptInput): Promise<Asse
     if (chapter === 1) notes.push(LOADER_TEXT.naltChapterOne(lawSections[1]));
     if (chapter === 2) notes.push(LOADER_TEXT.naltChapterTwo(NALT_CHAPTER_TITLES[2][section], lawSections[2]));
     if (chapter === 5) notes.push(LOADER_TEXT.naltChapterFive(lawSections[5]));
+  } else {
+    // Every other report: four sections at most in Chapter Five, limitations in Chapter One.
+    if (chapter === 5) notes.push(LOADER_TEXT.chapterFiveFourSections);
+    if (chapter === 1) notes.push(LOADER_TEXT.chapterOneLimitations);
   }
+  // A build project: Chapter Three shows the current build; Chapter Four is evidence, not diagrams.
+  if (input.mode === 3 && chapter === 3) notes.push(LOADER_TEXT.buildChapterThree);
+  if (input.mode === 3 && chapter === 4) notes.push(LOADER_TEXT.buildChapterFour);
   // A study of published data: the variables are chosen here, so this chapter is told what can be obtained.
   if (chapter === 3 && usesDataset(input.mode, input.secondaryEvidence)) notes.push(obtainableDataNote(input.department));
   // Mode 6 reads its host Mode 2's block, which is written for a questionnaire survey. These notes

@@ -43,7 +43,11 @@ export const APPENDIX_KINDS = [
 ] as const;
 export type AppendixKind = (typeof APPENDIX_KINDS)[number];
 
-/** The kinds Claude may write (founder, 10 Dec 2026). SOURCE_CODE is written only when the client sent no code. */
+/**
+ * The kinds Claude may write (founder, 10 Dec 2026). Since 15 Dec 2026 a build project gets none of
+ * SOURCE_CODE, USER_MANUAL or TEST_CASES (see writtenKindsFor); the kinds stay listed so appendices
+ * already stored still read.
+ */
 export const WRITTEN_KINDS = ["CONSENT_LETTER", "INTERVIEW_GUIDE", "VARIABLE_DEFINITIONS", "SAMPLE_CALCULATIONS", "TEST_CASES", "SOURCE_CODE", "USER_MANUAL"] as const;
 export type WrittenKind = (typeof WRITTEN_KINDS)[number];
 
@@ -151,12 +155,11 @@ export function writtenKindsFor(input: { section: SectionKey | null; mode: numbe
   if (mode === 6) out.push("CONSENT_LETTER", "INTERVIEW_GUIDE");
   if (mode === 2 && /\binterview(s|ed|ing)?\b/i.test(ch3) && /\binterview guide|semi-structured interview|key informant/i.test(ch3)) out.push("INTERVIEW_GUIDE");
   if (mode === 2 && /\b(Yamane|Taro Yamane|Cochran|sample size (was )?(determined|calculated|computed))/i.test(ch3)) out.push("SAMPLE_CALCULATIONS");
-  if (mode === 3) {
-    if (!input.clientSentCode && (section === "COMPUTER_SCIENCE" || section === "ENGINEERING")) out.push("SOURCE_CODE");
-    out.push("USER_MANUAL");
-    if (/\btest(ing)? case|unit test|integration test|system test|test(ed)? (the )?(system|module)/i.test(ch4)) out.push("TEST_CASES");
-    if (section === "ENGINEERING") out.push("SAMPLE_CALCULATIONS");
-  }
+  // A build project's appendices are what the client built: their code, their screenshots, their
+  // test output, carried from the data pauses. Nothing is written for them (founder, 15 Dec 2026,
+  // EC-00032): a written user manual or test-case list is text a supervisor reads as padding, and
+  // written source code is code the client never ran. Code that was not sent is asked for instead.
+  if (mode === 3 && section === "ENGINEERING") out.push("SAMPLE_CALCULATIONS");
   if (mode === 4) out.push("SAMPLE_CALCULATIONS");
   if (mode === 5) out.push("VARIABLE_DEFINITIONS");
   return [...new Set(out)];
@@ -188,6 +191,25 @@ export function carriedShape(fileName: string): CarriedShape {
   if (ext === "png" || ext === "jpg" || ext === "jpeg") return "PICTURE";
   if ((CODE_EXTENSIONS as readonly string[]).includes(ext)) return "CODE";
   return "SKIP";
+}
+
+/**
+ * A build project (Mode 3) carries the screenshots of its latest data pause only: screenshots sent
+ * later show the system as handed in, and older ones show a version that no longer exists (EC-00032
+ * printed both, founder 15 Dec 2026). Its Word documents are not carried: in a build project they
+ * are lists of tools and test notes that repeat the chapters. Every other mode carries everything.
+ */
+export function buildProjectFiles<F extends { fileName: string; pause: { afterChapter: number } | null }>(files: F[], mode: number | null): { files: F[]; dropped: string[] } {
+  if (mode !== 3) return { files, dropped: [] };
+  const pictures = files.filter((f) => carriedShape(f.fileName) === "PICTURE");
+  const latest = Math.max(-1, ...pictures.map((f) => f.pause?.afterChapter ?? -1));
+  const keep = files.filter((f) => {
+    const shape = carriedShape(f.fileName);
+    if (shape === "TEXT") return false;
+    if (shape === "PICTURE") return (f.pause?.afterChapter ?? -1) === latest;
+    return true;
+  });
+  return { files: keep, dropped: files.filter((f) => !keep.includes(f)).map((f) => f.fileName) };
 }
 
 /** "survey_responses-final.xlsx" -> "Survey responses final". */

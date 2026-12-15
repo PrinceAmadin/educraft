@@ -399,20 +399,6 @@ function chapter5(): string {
       "Wallet providers should publish agent ratings in each market.",
       "Traders should keep wallet records alongside their sales books.",
     ),
-    "",
-    "[H2] 5.5 Limitations of the Study",
-    P(
-      "The study covered three markets, so its results may not hold for smaller markets.",
-      "Sales were self-reported and may carry recall error.",
-      "The cross-sectional design cannot show change over time.",
-    ),
-    "",
-    "[H2] 5.6 Suggestions for Further Study",
-    P(
-      "Further studies should follow the same traders over a year.",
-      "Studies in Abuja and Kano markets would test whether the findings travel.",
-      "Recorded sales data would remove the recall error in self-reports.",
-    ),
   ].join("\n");
 }
 

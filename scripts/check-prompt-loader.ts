@@ -352,6 +352,21 @@ async function main() {
   has("Chemistry Chapter 5 replaces the discussion sections", chem5.text, LOADER_TEXT.combinedResultsCh5);
   has("Chemistry Chapter 5 uses a summary-chapter length", chem5.text, /8–14 pages\s+— enforced/);
   has("Chemistry without a sample description gets the generic wording", chem5.text, LOADER_TEXT.nonHumanSamples(LOADER_TEXT.nonHumanDefault));
+  // Founder, 15 Dec 2026 (EC-00032): four sections at most in Chapter Five, limitations in Chapter One,
+  // and a build project's Chapter Three shows the current build while its Chapter Four is evidence only.
+  has("every non-law Chapter 5 gets the four-section note", chem5.text, LOADER_TEXT.chapterFiveFourSections);
+  has("…a computing Chapter 5 as well", (await loadChapterPrompt(input({ chapter: 5, department: "Computer Science", mode: 3 }))).text, LOADER_TEXT.chapterFiveFourSections);
+  has("Chapter 1 is told where limitations go", (await loadChapterPrompt(input({ chapter: 1, department: "Marketing", mode: 2 }))).text, LOADER_TEXT.chapterOneLimitations);
+  has("a build project's Chapter 3 shows the current build", (await loadChapterPrompt(input({ chapter: 3, department: "Computer Science", mode: 3 }))).text, LOADER_TEXT.buildChapterThree);
+  const cs4 = (await loadChapterPrompt(input({ chapter: 4, department: "Computer Science", mode: 3 }))).text;
+  has("a build project's Chapter 4 is evidence only", cs4, LOADER_TEXT.buildChapterFour);
+  {
+    const { chapterDrawsDiagrams, figurePlaceholders } = await import("../src/lib/diagrams/diagram-rules");
+    const ph = "[FIGURE PLACEHOLDER: Flowchart of the testing process from unit tests to acceptance]";
+    expect("HQ draws no diagram in a build project's Chapter 4", [chapterDrawsDiagrams(3, 4), chapterDrawsDiagrams(3, 3), chapterDrawsDiagrams(2, 4)].join(), "false,true,true");
+    expect("…so a flowchart placeholder there stays evidence for the specialist", `${figurePlaceholders(ph, { evidenceOnly: true })[0]?.kind}/${figurePlaceholders(ph)[0]?.kind}`, "evidence/diagram");
+  }
+  lacks("a survey Chapter 4 does not get the build note",(await loadChapterPrompt(input({ chapter: 4, department: "Marketing", mode: 2 }))).text, "This is a build project");
   const chemSurvey = await loadChapterPrompt(input({ chapter: 3, department: "Chemistry", mode: 2 }));
   expect("Chemistry on a Mode 2 survey goes to BUSINESS", chemSurvey.section, "BUSINESS");
   lacks("…with no non-human note", chemSurvey.text, "samples are not human participants");

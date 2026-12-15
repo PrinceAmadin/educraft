@@ -29,9 +29,16 @@ import {
   diagramImageLine,
   diagramKey,
   DotRejected,
+  chapterDrawsDiagrams,
   figurePlaceholders,
 } from "@/lib/diagrams/diagram-rules";
 import { chapterTextHash } from "@/lib/quality/chapter-hash";
+
+/** True when HQ draws no diagram in this chapter of this project (a build project's Chapter Four). */
+async function evidenceOnly(projectDbId: string, chapter: number): Promise<boolean> {
+  const p = await db.project.findUnique({ where: { id: projectDbId }, select: { researchMode: { select: { modeNumber: true } } } });
+  return !chapterDrawsDiagrams(p?.researchMode?.modeNumber ?? null, chapter);
+}
 
 export const DIAGRAM_SUBSYSTEM = "chapter_generation";
 /** A figure is one short call: about ₦25-40 each. */
@@ -116,7 +123,7 @@ export async function drawFiguresInText(input: {
   /** Prefix for the usage-log step names (e.g. "p2" for part 2). */
   stepTag?: string;
 }): Promise<DrawOutcome> {
-  const all = figurePlaceholders(input.text);
+  const all = figurePlaceholders(input.text, { evidenceOnly: await evidenceOnly(input.projectDbId, input.chapter) });
   const toDraw = [...new Map(all.filter((f) => f.kind === "diagram").map((f) => [f.placeholder, f])).values()];
   const outcome: DrawOutcome = { text: input.text, drawn: 0, failed: [], leftForSpecialist: all.filter((f) => f.kind === "evidence").length };
   if (!toDraw.length) return outcome;
@@ -212,7 +219,7 @@ export async function drawCompletedChapterFigures(projectDbId: string, chapter: 
     select: { status: true, fullOutput: true, project: { select: { projectTitle: true } } },
   });
   if (!cp || cp.status !== "COMPLETED" || !cp.fullOutput) throw new ChapterFiguresError(`Chapter ${chapter} is not written yet.`);
-  if (!figurePlaceholders(cp.fullOutput).some((f) => f.kind === "diagram")) {
+  if (!figurePlaceholders(cp.fullOutput, { evidenceOnly: await evidenceOnly(projectDbId, chapter) }).some((f) => f.kind === "diagram")) {
     throw new ChapterFiguresError(`Chapter ${chapter} has no diagram left for HQ to draw. Screenshots and charts of results stay with the specialist.`);
   }
   const outcome = await drawFiguresInText({ projectDbId, title: cp.project.projectTitle ?? "the report", chapter, text: cp.fullOutput, stepTag: "redraw" });
@@ -246,7 +253,7 @@ export async function drawFiguresBeforeCheck(projectDbId: string, chapter: numbe
       select: { id: true, status: true, fullOutput: true, project: { select: { projectTitle: true } } },
     });
     if (!cp || cp.status !== "COMPLETED" || !cp.fullOutput) return false;
-    if (!figurePlaceholders(cp.fullOutput).some((f) => f.kind === "diagram")) return false;
+    if (!figurePlaceholders(cp.fullOutput, { evidenceOnly: await evidenceOnly(projectDbId, chapter) }).some((f) => f.kind === "diagram")) return false;
     const hash = chapterTextHash(cp.fullOutput);
     const tried = await db.setting.findUnique({ where: { key: triedKey(cp.id) }, select: { value: true } });
     if (tried?.value === hash) return false;

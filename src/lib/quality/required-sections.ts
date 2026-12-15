@@ -144,8 +144,15 @@ const PERFORMANCE_EVAL = R("Performance Evaluation", /performance/i);
 const SUMMARY = R("Summary of Findings", /summary/i);
 const CONCLUSION = R("Conclusion", /conclusion/i);
 const RECOMMENDATIONS = R("Recommendations", /recommendation/i);
-const LIMITATIONS = R("Limitations of the Study", /limitation/i);
-const FURTHER = R("Suggestions for Further Study", /further (?:study|studies|research|work|investigation)|future (?:work|research|studies)/i);
+/**
+ * Chapter Five closes the report in at most four numbered sections, for every department (founder,
+ * 15 Dec 2026, after the EC-00032 supervisor review). Limitations of the study and suggestions for
+ * further study or future work are not Chapter Five sections any more: a limitation that matters is
+ * stated in Chapter One (Scope and Limitations of the Study), and further study is not written at all.
+ */
+export const CHAPTER_FIVE_MAX_SECTIONS = 4;
+/** A Chapter Five heading that is no longer allowed: limitations, further study, future work. */
+export const CHAPTER_FIVE_FORBIDDEN = /limitation|further (?:study|studies|research|work|investigation)|future (?:work|research|studies|direction)|areas for further/i;
 const IMPLICATIONS = R("Educational Implications", /implication/i);
 /** NALT's Chapter Five: "Contributions to Knowledge", a numbered section of its own. */
 const CONTRIBUTION = R("Contributions to Knowledge", /contribution/i);
@@ -294,19 +301,20 @@ export function requiredSectionsAsListed(section: SectionKey, chapter: number, c
     case 5:
       switch (section) {
         case "MEDICAL_SCIENCE":
-          return combined ? [SUMMARY, CONCLUSION, RECOMMENDATIONS] : [DISCUSSION, CONCLUSION, RECOMMENDATIONS, LIMITATIONS, FURTHER];
+          return combined ? [SUMMARY, CONCLUSION, RECOMMENDATIONS] : [DISCUSSION, CONCLUSION, RECOMMENDATIONS];
         case "EDUCATION":
-          return [SUMMARY, CONCLUSION, IMPLICATIONS, RECOMMENDATIONS, LIMITATIONS, FURTHER];
+          return [SUMMARY, CONCLUSION, IMPLICATIONS, RECOMMENDATIONS];
         case "HUMANITIES":
           return [CONCLUSION, RECOMMENDATIONS];
         // NALT's final chapter, the same under both approaches ("the final chapters either under
-        // doctrinal or non-doctrinal approaches are prepared in similar manner"): five numbered
-        // sections with the conclusion LAST. Contributions to Knowledge was missing entirely.
+        // doctrinal or non-doctrinal approaches are prepared in similar manner"), with the conclusion
+        // LAST. NALT also lists Areas for Further Studies; the four-section rule above drops it
+        // (founder, 15 Dec 2026), leaving four numbered sections.
         case "LAW_DOCTRINAL":
         case "LAW_NON_DOCTRINAL":
-          return [SUMMARY, RECOMMENDATIONS, CONTRIBUTION, FURTHER, CONCLUSION];
+          return [SUMMARY, RECOMMENDATIONS, CONTRIBUTION, CONCLUSION];
         default:
-          return [SUMMARY, CONCLUSION, RECOMMENDATIONS, LIMITATIONS, FURTHER];
+          return [SUMMARY, CONCLUSION, RECOMMENDATIONS];
       }
   }
   return null;

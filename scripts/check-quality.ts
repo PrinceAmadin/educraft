@@ -425,6 +425,10 @@ const replaceOnce = (s: string, a: string | RegExp, b: string) => {
   }
   await st("ST6: no Hypotheses Testing section fails", "ST6", withChapter(4, (t) => t.replace("[H2] 4.6 Hypotheses Testing", "[H2] 4.6 Further Results")));
   await st("ST7: no Recommendations section fails", "ST7", withChapter(5, (t) => t.replace("[H2] 5.4 Recommendations", "[H2] 5.4 Advice to Traders")));
+  // Founder, 15 Dec 2026: Chapter Five has four sections at most, and no limitations or further study.
+  await st("ST7: a Chapter Five 5.5 Limitations section fails", "ST7", withChapter(5, (t) => `${t}\n\n[H2] 5.5 Limitations of the Study\n\nThe study covered three markets only.`));
+  await st("ST7: a Further Study section inside 5.4 fails", "ST7", withChapter(5, (t) => `${t}\n\n[H3] 5.4.1 Suggestions for Further Study\n\nLater studies should follow traders for a year.`));
+  check("ST7: the four-section Chapter Five fixture passes", statusOf(finish((await prepare(fixtureChapters())).prepared, fixtureChapters()).checks, "ST7") === "PASS");
   await st("ST8: an objective not stated word for word fails", "ST8", fixtureChapters(), { ctx: { objectives: [...FIXTURE_OBJECTIVES.slice(0, 2), "To measure the cost of cash handling among market traders in Lagos State."] } });
   // The aim (founder, 30 Sept 2026): every report states one; Chapter One must carry it word for word under an aim heading.
   {
@@ -465,7 +469,7 @@ ${AIM}
     const r = finish(lean, c2);
     check("ST12: 20 verified references cited fails (35 needed)", statusOf(r.checks, "ST12") === "FAIL");
   }
-  await st("ST13: Chapter Five citing a new source fails", "ST13", withChapter(5, (t) => t.replace("Studies in Abuja and Kano markets would test whether the findings travel.", `Studies in Abuja and Kano markets would test whether the findings travel ${"(Coker & Akande, 2023)"}.`)).map((c) => (c.number === 2 ? { ...c, text: c.text.replace(/\(Coker & [A-Za-z]+, \d{4}\)/, "") } : c)));
+  await st("ST13: Chapter Five citing a new source fails", "ST13", withChapter(5, (t) => t.replace("Wallet providers should publish agent ratings in each market.", `Wallet providers should publish agent ratings in each market ${"(Coker & Akande, 2023)"}.`)).map((c) => (c.number === 2 ? { ...c, text: c.text.replace(/\(Coker & [A-Za-z]+, \d{4}\)/, "") } : c)));
   await st("ST14: a table never referred to fails", "ST14", withChapter(4, (t) => t.replace("Table 4.1 shows that 58% of the respondents were women.", "Most respondents were women.")));
   await st("ST15: an equation with no symbol definitions fails", "ST15", withChapter(3, (t) => t.replace(/where n is the sample size[^\n]*/, "The sample was then drawn from each market register.")));
   await st("ST16: a review placeholder left in fails", "ST16", withChapter(4, (t) => t.replace("Trust in agents had a mean of 3.18.", "Trust in agents had a mean of [DATA NOT PROVIDED — COO TO REVIEW].")));
