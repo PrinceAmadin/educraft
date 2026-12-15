@@ -2,12 +2,14 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { LuDownload, LuFileText, LuImage, LuLoaderCircle, LuMapPinOff, LuMic, LuNotebookPen, LuPlay, LuRefreshCw, LuTriangleAlert } from "react-icons/lu";
+import { LuCheckCheck, LuDownload, LuFileText, LuImage, LuLoaderCircle, LuMic, LuNotebookPen, LuPlay, LuRefreshCw, LuTriangleAlert } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import { clock, type CorrectionInputKind } from "@/lib/corrections/rules";
 import type { CorrectionInputView } from "@/lib/services/corrections/intake";
-import type { StaffItemView, StaffReadingView, StaffSubmissionView } from "@/lib/services/corrections/staff-view";
-import { cn, formatDate } from "@/lib/utils";
+import type { StaffReadingView, StaffSubmissionView } from "@/lib/services/corrections/staff-view";
+import { REVIEW_TEXT } from "@/lib/corrections/proposals";
+import { formatDate } from "@/lib/utils";
+import { CorrectionItemReview } from "./CorrectionItemReview";
 
 /**
  * Staff view of the supervisor corrections a client sent (Correction Arm,
@@ -15,18 +17,23 @@ import { cn, formatDate } from "@/lib/utils";
  * notes, newest first. The worker owns corrections; the COO and CEO see the
  * same list on the project page. Since Phase 2 each submission also shows what
  * HQ read from each input and the separate corrections found in it; the founder
- * and the COO can have it read again (`readAgainUrl`). Proposed fixes: Phase 3.
+ * and the COO can have it read again (`readAgainUrl`). Since Phase 3 each
+ * correction carries HQ's proposed fix (before/after) and the decision on it
+ * (`decideUrl`: the worker's own route, or the founder's / COO's).
  */
 export function CorrectionsReceived({
   submissions,
   filesBase,
   readAgainUrl,
+  decideUrl,
   heading = "Supervisor corrections from the client",
 }: {
   submissions: StaffSubmissionView[];
   filesBase: string;
   /** POST { submissionId } to read a submission again (founder and COO only). */
   readAgainUrl?: string;
+  /** POST a decision on a correction (the worker on their page; the founder and the COO on theirs). */
+  decideUrl?: string;
   heading?: string;
 }) {
   const router = useRouter();
@@ -57,7 +64,7 @@ export function CorrectionsReceived({
               <Row key={i.id} item={i} filesBase={filesBase} read={s.reading.inputs[i.id]} />
             ))}
           </ul>
-          <ReadingResult submissionId={s.id} reading={s.reading} readAgainUrl={readAgainUrl} />
+          <ReadingResult submissionId={s.id} reading={s.reading} readAgainUrl={readAgainUrl} decideUrl={decideUrl} />
         </div>
       ))}
     </section>
@@ -145,17 +152,16 @@ function VoicePlayer({ href }: { href: string }) {
 
 // ─── Phase 2: what HQ read, and the separate corrections ─────────────────────
 
-function ReadingResult({ submissionId, reading, readAgainUrl }: { submissionId: string; reading: StaffReadingView; readAgainUrl?: string }) {
+function ReadingResult({ submissionId, reading, readAgainUrl, decideUrl }: { submissionId: string; reading: StaffReadingView; readAgainUrl?: string; decideUrl?: string }) {
   const router = useRouter();
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
-  async function readAgain() {
-    if (!readAgainUrl) return;
+  async function post(url: string, body: Record<string, unknown>) {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(readAgainUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ submissionId }) });
+      const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Could not start it. Try again.");
       router.refresh();
     } catch (e) {
@@ -167,7 +173,7 @@ function ReadingResult({ submissionId, reading, readAgainUrl }: { submissionId: 
 
   const againButton =
     readAgainUrl && !reading.active ? (
-      <Button type="button" variant="ghost" onClick={readAgain} disabled={busy} className="text-primary">
+      <Button type="button" variant="ghost" onClick={() => post(readAgainUrl, { submissionId })} disabled={busy} className="text-primary">
         {busy ? <LuLoaderCircle className="size-4 animate-spin" aria-hidden /> : <LuRefreshCw className="size-4" aria-hidden />}
         Read again
       </Button>
@@ -178,7 +184,7 @@ function ReadingResult({ submissionId, reading, readAgainUrl }: { submissionId: 
     status = (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
         <LuLoaderCircle className="size-4 shrink-0 animate-spin text-primary" aria-hidden />
-        Reading what the client sent. The corrections will be listed here.
+        {reading.status === "PROPOSING" ? REVIEW_TEXT.proposing : "Reading what the client sent. The corrections will be listed here."}
       </p>
     );
   } else if (reading.status === "FAILED") {
@@ -190,72 +196,45 @@ function ReadingResult({ submissionId, reading, readAgainUrl }: { submissionId: 
     );
   } else if (reading.status === "DONE") {
     const n = reading.items.length;
-    status = <p className="text-sm font-medium text-foreground">{n === 0 ? "No separate corrections were found." : `${n} correction${n === 1 ? "" : "s"} found`}</p>;
+    const left = reading.items.filter((i) => i.status === "OPEN" || i.status === "PROPOSED" || i.status === "NEEDS_WRITING" || (i.status === "ASKED" && i.question?.answer)).length;
+    status = (
+      <div>
+        <p className="text-sm font-medium text-foreground">{n === 0 ? "No separate corrections were found." : `${n} correction${n === 1 ? "" : "s"} found`}</p>
+        {n > 0 ? <p className="text-xs text-muted-foreground">{left === 0 ? "Every correction has a decision." : `${left} waiting for a decision`}</p> : null}
+      </div>
+    );
   } else {
     status = <p className="text-sm text-muted-foreground">Not read yet.</p>;
   }
+
+  // Clear wording fixes: proposed, read with high confidence, nothing for the COO to see first.
+  const clearWording = reading.items.filter((i) => i.status === "PROPOSED" && i.kind === "WORDING" && i.confidence === "high" && !i.flagForCoo && !i.proposal?.stale).length;
+  const wordingButton =
+    decideUrl && !reading.active && clearWording > 1 ? (
+      <Button type="button" variant="outline" onClick={() => post(decideUrl, { action: "approve_wording", submissionId })} disabled={busy}>
+        {busy ? <LuLoaderCircle className="size-4 animate-spin" aria-hidden /> : <LuCheckCheck className="size-4" aria-hidden />}
+        {REVIEW_TEXT.approveWording(clearWording)}
+      </Button>
+    ) : null;
 
   return (
     <div className="mt-3 space-y-3 rounded-xl bg-zone p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         {status}
-        {againButton}
+        <div className="flex flex-wrap gap-2">
+          {wordingButton}
+          {againButton}
+        </div>
       </div>
       {reading.note ? <p className="text-sm text-gold">{reading.note}</p> : null}
       {error ? <p className="text-sm text-danger">{error}</p> : null}
       {reading.items.length ? (
         <ol className="divide-y divide-border/60">
           {reading.items.map((it, k) => (
-            <ItemRow key={it.id} item={it} number={k + 1} />
+            <CorrectionItemReview key={it.id} item={it} number={k + 1} decideUrl={reading.active && reading.status !== "PROPOSING" ? undefined : decideUrl} chapters={reading.chapters} />
           ))}
         </ol>
       ) : null}
     </div>
-  );
-}
-
-function ItemRow({ item, number }: { item: StaffItemView; number: number }) {
-  const needsPlace = item.route === "PATCH" && !item.anchorFound;
-  return (
-    <li className="space-y-1.5 py-3 first:pt-1 last:pb-1">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-        <span className="font-mono text-muted-foreground">{number}.</span>
-        <span className="font-medium text-foreground">{item.chapter ? `Chapter ${item.chapter}` : "Whole work"}</span>
-        <Chip>{item.kindLabel}</Chip>
-        {item.route !== "PATCH" ? <Chip tone="primary">{item.routeLabel}</Chip> : null}
-        {item.flagForCoo ? <Chip tone="danger">COO looks first</Chip> : null}
-        {item.confidence === "low" ? <Chip tone="gold">Low confidence</Chip> : null}
-      </div>
-      <p className="text-sm text-foreground">{item.interpretation}</p>
-      <p className="whitespace-pre-line break-words text-sm italic text-muted-foreground">Supervisor: &ldquo;{item.supervisorSaid}&rdquo;</p>
-      {item.anchor && item.anchorFound ? (
-        <p className="break-words text-xs text-muted-foreground">
-          In our text: <span className="text-foreground">&ldquo;{item.anchor}&rdquo;</span>
-        </p>
-      ) : null}
-      {needsPlace && item.locationNote ? (
-        <p className="flex items-start gap-1.5 text-xs text-gold">
-          <LuMapPinOff className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <span>Location needed. {item.locationNote}</span>
-        </p>
-      ) : null}
-      <p className="text-xs text-muted-foreground">From: {item.sources.map((s) => s.words).join("; ")}</p>
-    </li>
-  );
-}
-
-function Chip({ children, tone = "muted" }: { children: React.ReactNode; tone?: "muted" | "primary" | "gold" | "danger" }) {
-  return (
-    <span
-      className={cn(
-        "rounded-full px-2 py-0.5 font-medium",
-        tone === "muted" && "bg-card text-muted-foreground",
-        tone === "primary" && "bg-primary/10 text-primary",
-        tone === "gold" && "bg-gold/15 text-gold",
-        tone === "danger" && "bg-danger/10 text-danger"
-      )}
-    >
-      {children}
-    </span>
   );
 }

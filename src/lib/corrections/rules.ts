@@ -150,4 +150,9 @@ export const CORRECTION_TEXT = {
   },
   afterDelivery: (round: number) => `This will be correction round ${round} of ${MAX_CORRECTION_ROUNDS}.`,
   history: "Sent before",
+  questionsTitle: "Questions from your team",
+  questionsIntro: "Your team needs a little more detail on these corrections. Ask your supervisor if you're not sure.",
+  answerLabel: "Your answer",
+  answerSend: "Send answer",
+  answered: "Your answer",
 } as const;

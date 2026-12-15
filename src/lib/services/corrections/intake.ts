@@ -65,6 +65,8 @@ export interface ClientCorrectionsView {
   chapters: ChapterOption[];
   draft: CorrectionSubmissionView | null;
   sent: CorrectionSubmissionView[];
+  /** Phase 3: questions our team put to the client about a correction (unanswered first). */
+  questions: ClientQuestionView[];
 }
 
 const inputSelect = {
@@ -155,9 +157,10 @@ export async function draftIdForUpload(projectDbId: string, targetId: string): P
 }
 
 export async function getClientCorrections(projectDbId: string): Promise<ClientCorrectionsView> {
-  const [{ window, received }, rows] = await Promise.all([
+  const [{ window, received }, rows, questions] = await Promise.all([
     loadWindow(projectDbId),
     db.correctionSubmission.findMany({ where: { projectId: projectDbId }, select: submissionSelect, orderBy: { createdAt: "desc" }, take: 20 }),
+    clientQuestions(projectDbId),
   ]);
   const views = rows.map(toView);
   return {
@@ -165,8 +168,41 @@ export async function getClientCorrections(projectDbId: string): Promise<ClientC
     chapters: chapterOptions(received),
     draft: views.find((v) => v.status === "DRAFT") ?? null,
     sent: views.filter((v) => v.status === "SENT"),
+    questions,
   };
 }
+
+export interface ClientQuestionView {
+  id: string;
+  chapter: number | null;
+  supervisorSaid: string;
+  question: string;
+  askedAt: string | null;
+  answer: string | null;
+  answeredAt: string | null;
+}
+
+/** The questions put to the client (open ones first), for their Corrections tab. */
+export async function clientQuestions(projectDbId: string): Promise<ClientQuestionView[]> {
+  const rows = await db.correctionItem.findMany({
+    where: { submission: { projectId: projectDbId }, clientQuestion: { not: null } },
+    select: { id: true, chapterNumber: true, supervisorSaid: true, clientQuestion: true, askedAt: true, clientAnswer: true, answeredAt: true },
+    orderBy: { askedAt: "desc" },
+    take: 40,
+  });
+  return rows
+    .map((r) => ({
+      id: r.id,
+      chapter: r.chapterNumber,
+      supervisorSaid: r.supervisorSaid,
+      question: r.clientQuestion as string,
+      askedAt: r.askedAt?.toISOString() ?? null,
+      answer: r.clientAnswer,
+      answeredAt: r.answeredAt?.toISOString() ?? null,
+    }))
+    .sort((a, b) => Number(Boolean(a.answer)) - Number(Boolean(b.answer)));
+}
+
 
 /** The project's one open draft, made on first use (only while corrections are open). */
 export async function ensureDraft(projectDbId: string, userId: string): Promise<string> {

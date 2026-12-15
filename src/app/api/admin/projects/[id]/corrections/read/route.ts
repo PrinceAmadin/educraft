@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { opsGuard, parseBody } from "@/lib/services/operations/route-helpers";
 import { startReading } from "@/lib/services/corrections/reading";
+import { DECIDED } from "@/lib/corrections/proposals";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -22,6 +23,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   if (!project) return NextResponse.json({ error: "Project not found" }, { status: 404 });
   const sub = await db.correctionSubmission.findFirst({ where: { id: body.data.submissionId, projectId: project.id, status: { not: "DRAFT" } }, select: { id: true } });
   if (!sub) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  // Reading again replaces the items: never once someone has decided on them (Phase 3).
+  const decided = await db.correctionItem.count({ where: { submissionId: sub.id, status: { in: [...DECIDED] } } });
+  if (decided > 0) return NextResponse.json({ error: `${decided} of these corrections already have a decision. Undo them first if you really want them read again.` }, { status: 409 });
   const started = await startReading(sub.id, { restart: true });
   if (!started) return NextResponse.json({ error: "These corrections are being read right now. Try again in a few minutes." }, { status: 409 });
   return NextResponse.json({ started: true }, { status: 202 });

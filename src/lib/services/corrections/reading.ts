@@ -30,6 +30,7 @@ import { chapterReviewItems } from "@/lib/services/chapter-texts";
 import { ensureReadback } from "@/lib/services/chapter-readback";
 import { notifyRole, notifyUsers } from "@/lib/services/notifications";
 import { MarkupError, compareWithOurs, readSupervisorMarkup, MAX_MARKS_PER_FILE, type OurChapter } from "@/lib/corrections/markup";
+import { giveUpProposing, proposeStep } from "./proposing";
 import {
   CORRECTION_PROMPTS,
   asReading,
@@ -57,7 +58,7 @@ const CALL_TIMEOUT_MS = 200_000;
 export const CORRECTIONS_DEFAULT_CAP_NAIRA = 1_500;
 const CAP_SETTING = "corrections.readCostCapNaira";
 
-export const READ_ACTIVE: readonly string[] = ["PENDING", "READING", "ITEMISING"];
+export const READ_ACTIVE: readonly string[] = ["PENDING", "READING", "ITEMISING", "PROPOSING"];
 
 export const READING_TEXT = {
   capReached: (cap: number, spent: number) => `Stopped at the cost cap: ₦${Math.round(spent).toLocaleString("en-NG")} spent of ₦${cap.toLocaleString("en-NG")}. Read it again to try once more.`,
@@ -147,6 +148,8 @@ const SUB_SELECT = {
   readLockedUntil: true,
   readFailedSteps: true,
   readStartedAt: true,
+  readFinishedAt: true,
+  readNote: true,
   readCostCapNaira: true,
   inputs: {
     orderBy: { createdAt: "asc" },
@@ -166,20 +169,29 @@ type SubInput = Sub["inputs"][number];
 
 interface Context {
   project: { code: string; title: string; department: string | null; level: string | null; workerUserId: string | null };
-  ours: OurChapter[];
+  ours: HeldChapter[];
   system: string;
 }
 
-/** Our version: every chapter's released (approved) version, as read back from its Word file. */
-export async function ourChapters(projectDbId: string): Promise<OurChapter[]> {
+/** A chapter of our version, with the approved version it was read from (a proposal is tied to it). */
+export interface HeldChapter extends OurChapter {
+  versionId: string;
+}
+
+/**
+ * Our version: every chapter's released (approved) version, as read back from its Word file
+ * (`only`: just these chapters).
+ */
+export async function ourChapters(projectDbId: string, only?: readonly number[]): Promise<HeldChapter[]> {
   const items = await chapterReviewItems(projectDbId);
-  const out: OurChapter[] = [];
+  const out: HeldChapter[] = [];
   for (const item of items) {
     if (item.archived || item.chapter == null || out.some((c) => c.number === item.chapter)) continue;
+    if (only && !only.includes(item.chapter)) continue;
     const v = approvedVersion(item.versions);
     if (!v) continue;
     const { text } = await ensureReadback(v.id).catch(() => ({ text: null }));
-    if (text?.trim()) out.push({ number: item.chapter, text });
+    if (text?.trim()) out.push({ number: item.chapter, text, versionId: v.id });
   }
   return out.sort((a, b) => a.number - b.number);
 }
@@ -389,16 +401,30 @@ async function itemiseStep(sub: Sub, ctx: Context, lease: Lease): Promise<void> 
       })),
     }),
   ]);
-  await owned(lease, { readStatus: "DONE", readFinishedAt: new Date(), readNote: notes.join(" ") || null, readError: null });
-  const message = READING_TEXT.ready(ctx.project.code, items.length);
+  // Phase 3: a fix is proposed for each item next (the same job), then the team is told.
+  await owned(lease, { readStatus: "PROPOSING", readNote: notes.join(" ") || null, readError: null, readFailedSteps: 0 });
+}
+
+/** Every item has its proposal (or its reason for none): the reading is done; the team hears once. */
+async function finishStep(sub: Sub, lease: Lease, extra: Prisma.CorrectionSubmissionUpdateManyMutationInput = {}): Promise<void> {
+  const first = sub.readFinishedAt == null;
+  await owned(lease, { readStatus: "DONE", readFinishedAt: sub.readFinishedAt ?? new Date(), readFailedSteps: 0, ...extra });
+  if (!first) return;
+  const [n, project] = await Promise.all([
+    db.correctionItem.count({ where: { submissionId: sub.id } }),
+    db.project.findUnique({ where: { id: sub.projectId }, select: { projectId: true, worker: { select: { userId: true } } } }),
+  ]);
+  if (!project) return;
+  const message = READING_TEXT.ready(project.projectId, n);
   await Promise.all([
-    notifyUsers([ctx.project.workerUserId], { title: READING_TEXT.readyTitle, message, type: "info", link: `/worker/projects/${ctx.project.code}` }),
-    notifyRole("COO", { title: READING_TEXT.readyTitle, message, type: "info", link: `/admin/projects/${ctx.project.code}` }),
+    notifyUsers([project.worker?.userId], { title: READING_TEXT.readyTitle, message, type: "info", link: `/worker/projects/${project.projectId}` }),
+    notifyRole("COO", { title: READING_TEXT.readyTitle, message, type: "info", link: `/admin/projects/${project.projectId}` }),
   ]).catch((e) => console.error("[corrections] ready alerts", e));
 }
 
 /** A rough time for the next step, so a slice hands over instead of starting what will not fit. */
 function stepEstimateMs(sub: Sub): number {
+  if (sub.readStatus === "PROPOSING") return 90_000;
   const next = sub.inputs.find((i) => i.extracted == null);
   if (!next) return 120_000;
   if (next.kind === "DOCUMENT" || next.kind === "TEXT" || next.kind === "VOICE") return 15_000;
@@ -434,22 +460,42 @@ export async function runReadingSlice(id: string, ctx0: { invokedAt: number; hop
       if (sub.readCostCapNaira && sub.readStartedAt) {
         const spent = await spentNaira(sub.projectId, sub.readStartedAt);
         if (spent >= sub.readCostCapNaira) {
-          await owned(lease, { readStatus: "FAILED", readError: READING_TEXT.capReached(sub.readCostCapNaira, spent) }).catch(() => undefined);
+          if (sub.readStatus === "PROPOSING") {
+            // The items stand; only the proposals stop. The worker writes the rest.
+            await giveUpProposing(sub.id, "capped", () => owned(lease, { readStatus: "PROPOSING" })).catch(() => undefined);
+            await finishStep(sub, lease, { readNote: [sub.readNote, READING_TEXT.capReached(sub.readCostCapNaira, spent)].filter(Boolean).join(" ") }).catch(() => undefined);
+          } else {
+            await owned(lease, { readStatus: "FAILED", readError: READING_TEXT.capReached(sub.readCostCapNaira, spent) }).catch(() => undefined);
+          }
           break;
         }
       }
       try {
         ctx ??= await loadContext(sub.projectId);
+        if (sub.readStatus === "PROPOSING") {
+          const proposed = await proposeStep({ submissionId: sub.id, projectId: sub.projectId, system: ctx.system, ours: ctx.ours, guard: () => owned(lease, { readStatus: "PROPOSING" }) });
+          if (!proposed) {
+            await finishStep(sub, lease);
+            break;
+          }
+          continue;
+        }
         const read = await readStep(sub, ctx, lease);
         if (!read) {
           await itemiseStep(sub, ctx, lease);
-          break;
+          continue;
         }
       } catch (e) {
         if (e instanceof LeaseLost) break;
         const message = e instanceof Error ? e.message : String(e);
         console.error("[corrections] step failed", id, e);
         const failures = sub.readFailedSteps + 1;
+        if (sub.readStatus === "PROPOSING" && failures >= MAX_FAILURES) {
+          // The items stand: what has no proposal yet is left for the worker to write.
+          await giveUpProposing(sub.id, "failed", () => owned(lease, { readStatus: "PROPOSING" })).catch(() => undefined);
+          await finishStep(sub, lease, { readError: message.slice(0, 1000) }).catch(() => undefined);
+          break;
+        }
         await owned(lease, {
           readFailedSteps: failures,
           readError: message.slice(0, 1000),
@@ -462,4 +508,20 @@ export async function runReadingSlice(id: string, ctx0: { invokedAt: number; hop
     await db.correctionSubmission.updateMany({ where: { id, readLockedUntil: until }, data: { readLockedUntil: null } }).catch(() => undefined);
   }
   if (more && ctx0.hop < maxHops(5)) await scheduleSlice(id, ctx0.hop + 1).catch((e) => console.error("[corrections] could not hand over", e));
+}
+
+/**
+ * Phase 3: "Propose again" on items the worker reopened. Runs the proposal step of the same job on a
+ * submission that has finished reading; a submission still being read or itemised is refused (its
+ * items are about to be replaced). An item set back to OPEN is picked up by a proposal step already running.
+ */
+export async function startProposing(submissionId: string): Promise<boolean> {
+  const sub = await db.correctionSubmission.findUnique({ where: { id: submissionId }, select: { readStatus: true } });
+  if (!sub) return false;
+  if (sub.readStatus === "PROPOSING") return true;
+  if (sub.readStatus !== "DONE") return false;
+  const moved = await db.correctionSubmission.updateMany({ where: { id: submissionId, readStatus: "DONE" }, data: { readStatus: "PROPOSING", readFailedSteps: 0, readError: null } });
+  if (moved.count !== 1) return false;
+  waitUntil(runReadingSlice(submissionId, { invokedAt: Date.now(), hop: 1 }).catch((e) => console.error("[corrections] proposal slice failed", e)));
+  return true;
 }

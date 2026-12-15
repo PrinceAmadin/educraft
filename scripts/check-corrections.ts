@@ -4,6 +4,8 @@
  * no Claude, no speech-to-text. Phase 2 (14 Dec 2026) adds the Word markup
  * reader (comments, tracked changes, edits without tracking), the comparison
  * with our version, and the item rules (sources, anchors, merging, routing).
+ * Phase 3 (15 Dec 2026) adds the proposals (each item's edits checked alone
+ * against our chapter), the before/after span, and the decision rules.
  *
  *   npm run check:corrections
  */
@@ -24,6 +26,21 @@ import { acceptAttribute, canUpload, contentTypeFor, magicMatches, maxBytesFor }
 import { parsePrivatePath } from "../src/lib/files/paths";
 import { MAX_CORRECTION_ROUNDS } from "../src/lib/operations/corrections";
 import JSZip from "jszip";
+import {
+  DECIDED,
+  MAX_EDITS_PER_ITEM,
+  PROPOSAL_TEXT,
+  asProposal,
+  checkOps,
+  editSpan,
+  isDecided,
+  judgeProposals,
+  parseProposals,
+  plainLine,
+  proposable,
+  type ItemForProposal,
+} from "../src/lib/corrections/proposals";
+import { correctionDecisionSchema, clientCorrectionSchema } from "../src/lib/validations/corrections";
 import { MarkupError, compareWithOurs, readSupervisorMarkup, type OurChapter } from "../src/lib/corrections/markup";
 import {
   CORRECTION_PROMPTS,
@@ -300,7 +317,12 @@ async function phase2() {
   check("an unknown kind, size or confidence falls back safely; an unknown chapter is dropped", odd?.kind === "WORDING" && odd.size === "small" && odd.confidence === "medium" && odd.chapter === null, odd);
   check("items come in chapter order, whole-work last", checked.items.map((i) => i.chapter ?? 99).every((n, k, a) => k === 0 || a[k - 1] <= n), checked.items.map((i) => i.chapter));
   check("a reply with no items gives none", validateItems({}, { codes: described.codes, ours }).items.length === 0);
-  check("merging leaves items with no found passage apart", mergeDuplicates([para2!, { ...para2! }]).length === 2);
+  check("merging leaves items with no found passage apart", mergeDuplicates([para2!, { ...para2!, sources: ["N1"] }]).length === 2);
+  const tA = { ...topic!, anchor: "objective one", sources: ["W1.c1", "N1"] };
+  const tB = { ...topic!, anchor: "the specific objectives are", sources: ["N1", "W1.c1"], supervisorSaid: "four objectives, not three" };
+  const tm = mergeDuplicates([tA, tB]);
+  check("the same request on two anchors from the same sources is one item (EC-00068)", tm.length === 1 && tm[0].supervisorSaid.includes("four objectives"), tm);
+  check("same sources but another kind stay apart", mergeDuplicates([tA, { ...tB, kind: "WORDING" }]).length === 2);
 
   // Routing and the COO flag
   check("every kind has a route", ITEM_KINDS.every((k) => routeFor(k)));
@@ -326,8 +348,108 @@ async function phase2() {
   check("the item tool's kinds match the code's", JSON.stringify(CORRECTION_PROMPTS.itemsTool.schema.properties.items.items.properties.kind.enum) === JSON.stringify(ITEM_KINDS));
 }
 
+function phase3() {
+  const ch2 = ours[0].text;
+  const s1 = "This study adopts the theory of planned behaviour as its main lens for explaining how students choose banks.";
+  const s2 = "The literature shows a very strong link between service quality and loyalty among young customers in Lagos.";
+
+  // Each item's edits are checked alone against the chapter
+  const good = checkOps(ch2, { edits: [{ find: s1, replace: s1.replace("theory of planned behaviour", "technology acceptance model") }], sections: [] }, 2, "WORDING");
+  check("an exact, unique edit is accepted", good.ok, good.reasons);
+  const missing = checkOps(ch2, { edits: [{ find: "This study adopts the theory of reasoned action", replace: "x y z" }], sections: [] }, 2, "WORDING");
+  check("an edit whose passage is not in our chapter is refused", !missing.ok && /not in the chapter/.test(missing.reasons.join()), missing.reasons);
+  const twice = checkOps(ch2 + "\n\n" + s1, { edits: [{ find: s1, replace: "Changed." + s1 }], sections: [] }, 2, "WORDING");
+  check("an edit whose passage occurs twice is refused", !twice.ok && /appears 2 times/.test(twice.reasons.join()), twice.reasons);
+  const half = checkOps(ch2, { edits: [{ find: s1, replace: s1 + " Extra." }, { find: "not in the chapter at all here", replace: "y" }], sections: [] }, 2, "WORDING");
+  check("a half-applicable set is refused whole (never half a correction)", !half.ok);
+  const rewrite = checkOps(ch2, { edits: [{ find: "students choose banks.", replace: "x".repeat(3000) }], sections: [] }, 2, "CONTENT_ADD");
+  check("a rewrite disguised as an edit is refused", !rewrite.ok && /edit, not a rewrite|far too long/.test(rewrite.reasons.join()), rewrite.reasons);
+  const tooMany = checkOps(ch2, { edits: Array.from({ length: MAX_EDITS_PER_ITEM + 1 }, (_, i) => ({ find: `a${i}`, replace: `b${i}` })), sections: [] }, 2, "WORDING");
+  check("more than the edit limit for one correction is refused", !tooMany.ok && /more than 8 edits/.test(tooMany.reasons.join()));
+  const section = { under: "Conceptual Review", heading: "Theoretical Framework", paragraphs: ["The study rests on the technology acceptance model, which links perceived usefulness and ease of use to the intention to adopt."] };
+  const secOk = checkOps(ch2, { edits: [], sections: [section] }, 2, "CONTENT_ADD");
+  check("a new section is accepted for a correction that asks for more", secOk.ok, secOk.reasons);
+  const numbered = checkOps(ch2, { edits: [], sections: [{ ...section, heading: "2.3 Theoretical Framework" }] }, 2, "STRUCTURE");
+  check("a number Claude wrote on a new heading is taken off, not refused (EC-00068)", numbered.ok && numbered.ops.sections[0].heading === "Theoretical Framework", numbered.reasons);
+  const secNo = checkOps(ch2, { edits: [], sections: [section] }, 2, "WORDING");
+  check("a new section is refused for a wording correction", !secNo.ok && /only added for a correction that asks for more/.test(secNo.reasons.join()));
+  const nothing = checkOps(ch2, { edits: [{ find: s1, replace: s1 }], sections: [] }, 2, "WORDING");
+  check("an edit that changes nothing is not a fix", !nothing.ok);
+
+  // Claude's answer, judged item by item
+  const items: ItemForProposal[] = [
+    { number: 1, kind: "WORDING", interpretation: "Use TAM instead of TPB.", supervisorSaid: "use TAM", anchor: s1, hint: null, question: null, answer: null },
+    { number: 2, kind: "WORDING", interpretation: "Soften the claim.", supervisorSaid: "too strong", anchor: s2, hint: null, question: null, answer: null },
+    { number: 3, kind: "REFERENCE", interpretation: "Add recent sources.", supervisorSaid: "add 2024 sources", anchor: null, hint: null, question: null, answer: null },
+    { number: 4, kind: "WORDING", interpretation: "Tidy the gap statement.", supervisorSaid: "fix this", anchor: null, hint: null, question: null, answer: null },
+  ];
+  const reply = {
+    proposals: [
+      { item: 1, edits: [{ find: s1, replace: s1.replace("theory of planned behaviour", "technology acceptance model") }], sections: [], rationale: "Swapped the theory as asked.", cannot: null },
+      { item: 2, edits: [{ find: "The literature shows a very strong link", replace: "The literature suggests a link" }], sections: [], rationale: "Softened.", cannot: null },
+      { item: 3, edits: [], sections: [], rationale: "", cannot: "It needs new sources that are not on the verified list." },
+      { item: "4", edits: [{ find: "The gap this study fills is the abscence", replace: "z" }], sections: [], rationale: "", cannot: null },
+    ],
+  };
+  const outcomes = judgeProposals(reply, ch2, 2, items);
+  check("a proposal that applies is ok", outcomes[0].status === "ok" && outcomes[1].status === "ok", outcomes);
+  check("'cannot' with no edits leaves it to the worker, with the reason", outcomes[2].status === "cannot" && /new sources/.test((outcomes[2] as { reason: string }).reason));
+  check("a misquoted passage is refused with the reason (for the second call)", outcomes[3].status === "refused" && /not in the chapter/.test((outcomes[3] as { reasons: string[] }).reasons.join()));
+  check("an item Claude skipped is 'cannot'", judgeProposals({ proposals: [] }, ch2, 2, items.slice(0, 1))[0].status === "cannot");
+  check("a reply wrapped in a JSON string is read", parseProposals(JSON.stringify(reply)).length === 4);
+  check("an answer for a number we did not ask about is ignored", judgeProposals({ proposals: [{ item: 9, edits: [], sections: [], rationale: "", cannot: null }] }, ch2, 2, items.slice(0, 1))[0].status === "cannot");
+
+  // The prompt
+  const prompt = PROPOSAL_TEXT.user({ chapter: 2, items, references: null, retry: null });
+  check("proposals must agree with each other (a replaced theory is never used in a new section)", /must agree with each other/.test(prompt));
+  check("the rationale never mentions earlier attempts", /never mention earlier attempts/.test(prompt));
+  const withSettled = PROPOSAL_TEXT.user({ chapter: 2, items: items.slice(3), references: null, retry: new Map([[4, ["x"]]]), settled: ["Replace the theory of planned behaviour with the technology acceptance model."] });
+  check("a retry is told what the chapter's other corrections already settled (EC-00068)", /ALREADY SETTLED FOR THIS CHAPTER/.test(withSettled) && /technology acceptance model/.test(withSettled));
+  check("no settled list when there is none", !/ALREADY SETTLED/.test(prompt));
+  check("the prompt asks for edits copied character for character", /CHARACTER FOR CHARACTER/.test(prompt));
+  check("without a verified list, no citation may be added", /Do not add any citation/.test(prompt));
+  check("new data, results or sources are 'cannot', never invented", /new data, new results, new sources/.test(prompt) && /Never invent/.test(prompt));
+  check("the supervisor's exact wording is used when given", /tracked change/.test(prompt));
+  const retry = PROPOSAL_TEXT.user({ chapter: 2, items: items.slice(3), references: ["Davis (1989). Perceived usefulness"], retry: new Map([[4, ["not in the chapter"]]]) });
+  check("the second call carries the reasons and the verified list", /Why the last edits were refused: not in the chapter/.test(retry) && /VERIFIED REFERENCES/.test(retry));
+  const answered = PROPOSAL_TEXT.user({ chapter: 2, items: [{ ...items[3], question: "Which part?", answer: "The first sentence.", hint: "Keep it short." }], references: null, retry: null });
+  check("the client's answer and the worker's steer reach the prompt", /They answered: "The first sentence\."/.test(answered) && /Our writer's instruction: Keep it short\./.test(answered));
+  check("the proposal tool requires a reason field for 'cannot'", PROPOSAL_TEXT.tool.schema.properties.proposals.items.required.includes("cannot"));
+
+  // What is proposed, and what counts as decided
+  check("an open text item in a chapter is proposed", proposable({ status: "OPEN", route: "PATCH", chapterNumber: 2, clientAnswer: null }));
+  check("a topic change is never proposed as a text fix", !proposable({ status: "OPEN", route: "TOPIC_ARM", chapterNumber: 1, clientAnswer: null }));
+  check("an item with no chapter is not proposed", !proposable({ status: "OPEN", route: "PATCH", chapterNumber: null, clientAnswer: null }));
+  check("a question the client answered can be proposed", proposable({ status: "OPEN", route: "ASK_CLIENT", chapterNumber: 2, clientAnswer: "the first one" }));
+  check("an approved item is not proposed again", !proposable({ status: "APPROVED", route: "PATCH", chapterNumber: 2, clientAnswer: null }));
+  check("decided statuses block 'Read again'", isDecided("APPROVED") && isDecided("ASKED") && isDecided("ROUTED") && !isDecided("PROPOSED") && !isDecided("NEEDS_WRITING") && DECIDED.includes("APPLIED"));
+
+  // The stored proposal
+  const stored = asProposal({ edits: [{ find: s1, replace: "x" }], sections: [], rationale: "r", baseVersionId: "v1" });
+  check("a stored proposal reads back", stored?.edits.length === 1 && stored.baseVersionId === "v1");
+  check("a proposal with no base version is not trusted", asProposal({ edits: [], sections: [], rationale: "" }) === null);
+
+  // The before/after span
+  const span = editSpan(ch2, "very strong link");
+  check("the span is the whole paragraph the edit is in", span?.before === s2 && span.prefix === "The literature shows a " && span.suffix.startsWith(" between service quality"));
+  check("prefix + replacement + suffix is the paragraph after", span ? span.prefix + "clear link" + span.suffix === s2.replace("very strong link", "clear link") : false);
+  check("no span for a passage that is not there exactly once", editSpan(ch2, "not here at all") === null && editSpan(ch2 + "\n" + s2, "very strong link") === null);
+  check("heading markers are hidden in the panel", plainLine("[H2] 2.1 Conceptual Review") === "2.1 Conceptual Review");
+
+  // The decision requests
+  const id = "cmxitem0001abc";
+  check("an approval is a valid request", correctionDecisionSchema.safeParse({ action: "approve", itemId: id }).success);
+  check("a rejection needs a reason", !correctionDecisionSchema.safeParse({ action: "reject", itemId: id, note: "" }).success && correctionDecisionSchema.safeParse({ action: "reject", itemId: id, note: "The supervisor withdrew it" }).success);
+  check("a question needs words", !correctionDecisionSchema.safeParse({ action: "ask", itemId: id, question: "?" }).success);
+  check("an edit is limited to the edit count", !correctionDecisionSchema.safeParse({ action: "edit", itemId: id, edits: Array.from({ length: 9 }, () => ({ find: "a", replace: "b" })) }).success);
+  check("an edit may place an unplaced item in a chapter", correctionDecisionSchema.safeParse({ action: "edit", itemId: id, chapter: 2, edits: [{ find: s1, replace: "x" }] }).success);
+  check("an unknown action is refused", !correctionDecisionSchema.safeParse({ action: "apply", itemId: id }).success);
+  check("the client can answer a question", clientCorrectionSchema.safeParse({ action: "answer", itemId: id, answer: "The first paragraph." }).success && !clientCorrectionSchema.safeParse({ action: "answer", itemId: id, answer: "" }).success);
+}
+
 phase2()
-  .catch((e) => failures.push(`phase 2 threw: ${e instanceof Error ? e.stack : e}`))
+  .then(() => phase3())
+  .catch((e) => failures.push(`phase 2/3 threw: ${e instanceof Error ? e.stack : e}`))
   .finally(() => {
     if (failures.length) {
       console.log(`${failures.length} check(s) failed:\n  ${failures.join("\n  ")}`);

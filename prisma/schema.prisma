@@ -3303,9 +3303,29 @@ model CorrectionItem {
   confidence     String
   /// Source codes: W1.c3 (Word file 1, comment 3), I2.m1, N1, ...
   sources        Json
-  /// OPEN until Phase 3 (proposals and the worker's decisions).
+  /// OPEN, PROPOSED, NEEDS_WRITING, APPROVED, EDITED, REJECTED, ASKED, ROUTED (Phase 3); APPLIED (Phase 4).
   status         String               @default("OPEN")
   createdAt      DateTime             @default(now())
+
+  /// Phase 3: HQ's proposed fix on our approved text { edits, sections, rationale, baseVersionId }.
+  proposal       Json?
+  /// Why there is no proposal (the worker writes the change).
+  proposalNote   String?              @db.Text
+  proposedAt     DateTime?
+  /// The worker's steer for "Propose again".
+  workerHint     String?              @db.Text
+  /// What Phase 4 applies: the proposal as approved, or the worker's own edit.
+  finalEdits     Json?
+  decidedById    String?
+  decidedByName  String?
+  decidedAt      DateTime?
+  /// The reason for a rejection, or the note sent with an item routed to another arm.
+  decisionNote   String?              @db.Text
+  /// A question for the client (shown on their Corrections tab) and their answer.
+  clientQuestion String?              @db.Text
+  askedAt        DateTime?
+  clientAnswer   String?              @db.Text
+  answeredAt     DateTime?
 
   @@index([submissionId, position])
 }

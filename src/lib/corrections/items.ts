@@ -352,13 +352,18 @@ export function validateItems(raw: unknown, ctx: { codes: ReadonlySet<string>; o
 export function mergeDuplicates(items: readonly CheckedItem[]): CheckedItem[] {
   const out: CheckedItem[] = [];
   const byKey = new Map<string, CheckedItem>();
+  // The same request also shows as the same kind, chapter and exactly the same sources (seen live on
+  // EC-00068, 15 Dec 2026: "add a fourth objective" from a comment and a note, anchored on two lines).
+  const sourceKey = (i: CheckedItem) => `${i.kind}|${i.chapter}|${[...i.sources].sort().join(",")}`;
+  const bySources = new Map<string, CheckedItem>();
   for (const item of items) {
     const key = item.anchorFound && item.anchor ? `${item.kind}|${item.chapter}|${anchorForm(item.anchor)}` : null;
-    const prior = key ? byKey.get(key) : undefined;
+    const prior = (key ? byKey.get(key) : undefined) ?? (item.sources.length ? bySources.get(sourceKey(item)) : undefined);
     if (!prior) {
       const copy = { ...item, sources: [...item.sources] };
       out.push(copy);
       if (key) byKey.set(key, copy);
+      if (copy.sources.length) bySources.set(sourceKey(copy), copy);
       continue;
     }
     for (const s of item.sources) if (!prior.sources.includes(s)) prior.sources.push(s);

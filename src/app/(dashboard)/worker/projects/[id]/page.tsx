@@ -370,7 +370,7 @@ export default async function WorkerAssignmentPage({
                 {
                   id: "corrections",
                   label: `Corrections (${corrections.length})`,
-                  content: <CorrectionsReceived submissions={corrections} filesBase={`${routeBase}/files`} />,
+                  content: <CorrectionsReceived submissions={corrections} filesBase={`${routeBase}/files`} decideUrl={`${routeBase}/corrections/decide`} />,
                 },
               ]
             : []),

@@ -734,3 +734,32 @@ How each kind of input is read:
 **Effect on stored pages:** the writer's input changed, so untouched pages are written again at the next quality check (about ₦100 each). Hand-edited pages are kept.
 
 **Tested:** check:prelim 125, check:assembly 278, check:quality 172. Certification with 1 and 2 co-supervisors rendered in Word. Live runs on EC-00032's order, nothing saved: its own thin note gave 116 plain words; a detailed test note gave 272 words using every detail. Order form walked at 390 px, not submitted.
+
+## Correction Arm, Phase 3: a proposed fix for each correction, and the worker's decision (15 Dec 2026)
+
+**Founder, 15 Dec:** "proceed to phase 3", then OK'd the live migration, the live test and the deploy.
+
+**Proposals** (`src/lib/corrections/proposals.ts`, pure; `services/corrections/proposing.ts`): after itemising, the reading job goes on to a new stage, `PROPOSING` (same lease, slice and `arm-resume` as Phase 2; the same cost cap). One Sonnet call per chapter over its open items, using the reading's cached system turn (our version), so the cache is shared. For each item Claude gives find/replace edits copied character for character from our approved chapter, a short new section only for CONTENT_ADD/STRUCTURE, a one-line rationale, or `cannot` with the reason.
+- Each item's edits are checked ALONE against the chapter by `checkOps` (the upload-fix `applyFixOps` rules: anchor exactly once, an edit not a rewrite, no table/figure/equation separated from its caption, max 8 edits). A half-applicable set is refused whole.
+- Refused items go back once with the reasons AND the list of what the chapter's other corrections already settled; then they are `NEEDS_WRITING` with the reason.
+- Never invented: new sources (only the project's verified references may be cited), new data, results, hospital names, years. Those come back as `cannot` and the worker writes them.
+- Topic changes, data requests and questions are never proposed as text fixes.
+- Each proposal records the approved chapter version it was written against; a newer version makes it stale (refused on approve, "Propose again").
+
+**Decisions** (`services/corrections/decisions.ts`; `POST /api/worker/projects/[id]/corrections/decide` for the assigned worker, `POST /api/admin/projects/[id]/corrections/decide` for the founder and the COO): approve, edit then approve (or write the change, placing an unplaced item in a chapter), reject with a reason, ask the client, send to another arm (COO alerted), propose again with a steer, undo; plus "Approve the N clear wording fixes" (WORDING, high confidence, not flagged for the COO). Every edit is re-checked by `checkOps`; every move is a compare-and-set on the item's status. `finalEdits` holds what Phase 4 will apply. Nothing changes in the chapter yet.
+
+**Client questions:** a question appears on the client's Corrections tab ("Questions from your team", no mention of automation); the client answers there (`action: "answer"`); the worker and the COO are told, and "Propose again" uses the answer. Leaving ASKED before an answer withdraws the question.
+
+**Panel** (`CorrectionItemReview.tsx`): per correction, the proposed fix as "Now" / "After the fix" of the whole paragraph with words removed and added marked (jsdiff `diffWords`, new dependency `diff@9`), side by side on a wide screen, stacked on a phone; status chip; the decision's who/when/why. **Read again** is refused once any correction has a decision.
+
+**Storage:** migration `20261215120000_correction_arm_review` (13 nullable columns on `CorrectionItem`), applied to the shared database with the founder's OK.
+
+**Tested:**
+- `npm run check:corrections`: 189 checks (48 new).
+- Live on throwaway EC-00068 (local file driver, QA_NOTIFY_ONLY): reading + proposals 141 s; the supervisor's struck-out text and tracked wording were proposed exactly; "add five studies", "name the hospitals and years" and "check the reference list" came back as needing a writer rather than invented. Three faults found and fixed live:
+  1. "Add a fourth objective" was listed twice (comment and note on two anchors): items of the same kind, chapter and exactly the same sources now merge.
+  2. A new "Theoretical Framework" section was written on the theory another correction had just replaced: proposals must agree, and the retry is given the chapter's settled corrections. After the fix the section used the new theory.
+  3. A section Claude numbered itself ("2.3 Theoretical Framework") was refused twice: the number is now taken off.
+- Every decision run through the real service: 13 of 13 (approve, refuse a second approve, undo, edit, a bad edit refused, reject, ask, the client sees and answers once, propose again waits for the answer then proposes with it, route, a stale proposal refused).
+- Total test spend ₦296. Test data removed afterwards.
+- **Not done:** the panel was not checked in a browser, and `next build` did not finish locally: the laptop had about 0.7 GB of 8 GB free and both the build and the dev server were killed. The Hostinger build is the build check.

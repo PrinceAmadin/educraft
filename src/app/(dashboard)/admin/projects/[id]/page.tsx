@@ -426,6 +426,7 @@ export default async function ProjectDetailPage({
         submissions={corrections}
         filesBase={`/api/admin/projects/${encodeURIComponent(project.projectId)}/files`}
         readAgainUrl={`/api/admin/projects/${encodeURIComponent(project.projectId)}/corrections/read`}
+        decideUrl={`/api/admin/projects/${encodeURIComponent(project.projectId)}/corrections/decide`}
       />
 
       <OpsOverview

@@ -12,6 +12,7 @@ import {
   sendSubmission,
 } from "@/lib/services/corrections/intake";
 import { clientCorrectionSchema } from "@/lib/validations/corrections";
+import { answerQuestion } from "@/lib/services/corrections/decisions";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -33,7 +34,8 @@ export async function GET(_req: NextRequest, { params }: { params: { code: strin
 
 /**
  * POST { action }: start a draft, add a voice note / file (already uploaded with a
- * ticket for the draft) or a typed note, remove one, or send. Answers with the
+ * ticket for the draft) or a typed note, remove one, send, or answer a question
+ * our team asked about one of the corrections. Answers with the
  * whole view so the page never drifts from the server.
  */
 export async function POST(req: NextRequest, { params }: { params: { code: string } }) {
@@ -55,6 +57,7 @@ export async function POST(req: NextRequest, { params }: { params: { code: strin
       await addFileInput(project.id, userId, { submissionId: b.submissionId, file: b.file, chapterHint: b.chapterHint, durationSec: b.durationSec, recorded: b.recorded });
     } else if (b.action === "add_note") await addTextInput(project.id, { submissionId: b.submissionId, text: b.text, chapterHint: b.chapterHint });
     else if (b.action === "remove") await removeInput(project.id, b.inputId);
+    else if (b.action === "answer") await answerQuestion(project.id, b.itemId, b.answer);
     else await sendSubmission(project.id, userId, { submissionId: b.submissionId, note: b.note, chapterHint: b.chapterHint });
     return NextResponse.json({ corrections: await getClientCorrections(project.id), draftId }, { headers: NO_STORE });
   } catch (error) {

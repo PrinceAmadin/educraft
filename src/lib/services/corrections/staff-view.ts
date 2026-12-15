@@ -5,8 +5,10 @@
  */
 import { db } from "@/lib/db";
 import { ITEM_TEXT, asReading, inputCodes, sourceInWords, type Confidence, type ItemKind, type ItemRoute, type Reading } from "@/lib/corrections/items";
+import { REVIEW_TEXT, asProposal, asStatus, editSpan, type EditSpan, type ItemStatus, type Proposal } from "@/lib/corrections/proposals";
+import type { AddedSection } from "@/lib/quality/upload-fix";
 import { listSentCorrections, type CorrectionSubmissionView } from "./intake";
-import { READ_ACTIVE } from "./reading";
+import { READ_ACTIVE, ourChapters, type HeldChapter } from "./reading";
 
 export interface StaffItemView {
   id: string;
@@ -23,11 +25,30 @@ export interface StaffItemView {
   flagForCoo: boolean;
   confidence: Confidence;
   sources: { code: string; words: string }[];
+  /** Phase 3 */
+  status: ItemStatus;
+  statusLabel: string;
+  proposal: OpsView | null;
+  proposalNote: string | null;
+  /** What was approved (the proposal, or the worker's own edit). */
+  final: OpsView | null;
+  workerHint: string | null;
+  decision: { by: string | null; at: string | null; note: string | null } | null;
+  question: { text: string; askedAt: string | null; answer: string | null; answeredAt: string | null } | null;
+}
+
+/** A set of edits as the panel shows them: each with the paragraph it changes. */
+export interface OpsView {
+  rationale: string;
+  edits: { find: string; replace: string; span: EditSpan | null }[];
+  sections: AddedSection[];
+  /** Our chapter changed since: the edits may no longer apply. */
+  stale: boolean;
 }
 
 export interface StaffReadingView {
   /** null: never read (sent before Phase 2). */
-  status: "PENDING" | "READING" | "ITEMISING" | "DONE" | "FAILED" | null;
+  status: "PENDING" | "READING" | "ITEMISING" | "PROPOSING" | "DONE" | "FAILED" | null;
   active: boolean;
   note: string | null;
   error: string | null;
@@ -35,6 +56,8 @@ export interface StaffReadingView {
   /** Per input id: its code (W1) and what was read from it, in a few words. */
   inputs: Record<string, { code: string; summary: string | null }>;
   items: StaffItemView[];
+  /** Chapters we hold approved text of (where a correction can be placed). */
+  chapters: number[];
 }
 
 export type StaffSubmissionView = CorrectionSubmissionView & { reading: StaffReadingView };
@@ -64,7 +87,13 @@ export function readingSummary(r: Reading | null): string | null {
   }
 }
 
-const STATUSES = new Set(["PENDING", "READING", "ITEMISING", "DONE", "FAILED"]);
+const STATUSES = new Set(["PENDING", "READING", "ITEMISING", "PROPOSING", "DONE", "FAILED"]);
+
+function opsView(p: Proposal | null, held: HeldChapter | undefined): OpsView | null {
+  if (!p) return null;
+  const edits = p.edits.map((e) => ({ find: e.find, replace: e.replace, span: held ? editSpan(held.text, e.find) : null }));
+  return { rationale: p.rationale, edits, sections: p.sections, stale: !held || held.versionId !== p.baseVersionId || edits.some((e) => !e.span) };
+}
 
 export async function listStaffCorrections(projectDbId: string): Promise<StaffSubmissionView[]> {
   const subs = await listSentCorrections(projectDbId);
@@ -82,6 +111,10 @@ export async function listStaffCorrections(projectDbId: string): Promise<StaffSu
     },
   });
   const byId = new Map(rows.map((r) => [r.id, r]));
+  // Our chapter texts, for the before/after of each proposed edit (only when there is one to show).
+  const held = rows.some((r) => r.items.some((it) => it.proposal || it.finalEdits || it.status === "NEEDS_WRITING")) ? await ourChapters(projectDbId).catch(() => []) : [];
+  const heldBy = new Map(held.map((c) => [c.number, c]));
+  const chapters = held.map((c) => c.number);
   return subs.map((s) => {
     const row = byId.get(s.id);
     const codes = inputCodes((row?.inputs ?? []).map((i) => ({ id: i.id, kind: i.kind as never })));
@@ -97,6 +130,7 @@ export async function listStaffCorrections(projectDbId: string): Promise<StaffSu
         error: row?.readError ?? null,
         finishedAt: row?.readFinishedAt?.toISOString() ?? null,
         inputs,
+        chapters,
         items: (row?.items ?? []).map((it) => {
           const kind = it.kind as ItemKind;
           const route = it.route as ItemRoute;
@@ -116,6 +150,14 @@ export async function listStaffCorrections(projectDbId: string): Promise<StaffSu
             flagForCoo: it.flagForCoo,
             confidence: (["high", "medium", "low"].includes(it.confidence) ? it.confidence : "medium") as Confidence,
             sources: sources.map((code) => ({ code, words: sourceInWords(code) })),
+            status: asStatus(it.status),
+            statusLabel: REVIEW_TEXT.status[asStatus(it.status)],
+            proposal: opsView(asProposal(it.proposal), it.chapterNumber != null ? heldBy.get(it.chapterNumber) : undefined),
+            proposalNote: it.proposalNote,
+            final: opsView(asProposal(it.finalEdits), it.chapterNumber != null ? heldBy.get(it.chapterNumber) : undefined),
+            workerHint: it.workerHint,
+            decision: it.decidedAt ? { by: it.decidedByName, at: it.decidedAt.toISOString(), note: it.decisionNote } : null,
+            question: it.clientQuestion ? { text: it.clientQuestion, askedAt: it.askedAt?.toISOString() ?? null, answer: it.clientAnswer, answeredAt: it.answeredAt?.toISOString() ?? null } : null,
           };
         }),
       },
