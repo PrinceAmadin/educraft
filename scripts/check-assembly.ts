@@ -84,6 +84,8 @@ const eq = (label: string, got: unknown, want: unknown) => check(label, JSON.str
 const segs = (t: string, o?: { inTable?: boolean }) => inlineSegments(t, o).map((s) => (s.italics ? `<i>${s.text}</i>` : s.text)).join("");
 eq("et al. italic (unmarked)", segs("Okafor et al. (2020) found"), "Okafor <i>et al.</i> (2020) found");
 eq("et al. italic (asterisks)", segs("Musa *et al.* (2021)"), "Musa <i>et al.</i> (2021)");
+eq("a name keeps its asterisk (STAR*D)", segs("The (STAR*D) trial (Rush *et al.*, 2006) and *STAR*D* again"), "The (STAR*D) trial (Rush <i>et al.</i>, 2006) and <i>STAR*D</i> again");
+eq("a stray asterisk still goes", segs("It was significant* here"), "It was significant here");
 eq("et al. without stop", segs("Bello et al, 2019"), "Bello <i>et al.</i>, 2019");
 eq("et. al. slip", segs("(Eze et. al., 2018)"), "(Eze <i>et al.</i>, 2018)");
 eq("not inside a word", segs("the petal alone"), "the petal alone");
