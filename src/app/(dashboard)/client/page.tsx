@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { cn, formatDate, formatNaira } from "@/lib/utils";
 import { preferredNameFor } from "@/lib/services/call-name";
 import { callName } from "@/lib/call-name";
+import { PAPERS_ORDER_TEXT } from "@/lib/publication/papers-order-rules";
 import { CallNamePrompt } from "@/components/account/CallNamePrompt";
 
 export const metadata: Metadata = { title: "My projects" };
@@ -136,6 +137,7 @@ function ProjectCard({ project: p }: { project: ClientProjectCard }) {
           <p className="mt-0.5 font-mono text-xs text-muted-foreground">
             {p.code} · {formatDate(p.createdAt)}
           </p>
+          {p.fromReport ? <p className="mt-0.5 text-xs text-muted-foreground">{PAPERS_ORDER_TEXT.fromReport(p.fromReport)}</p> : null}
         </div>
         <LuChevronRight className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden />
       </div>

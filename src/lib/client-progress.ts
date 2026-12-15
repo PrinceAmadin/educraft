@@ -1,5 +1,6 @@
 import type { ProjectStatus } from "@prisma/client";
 import { clockPause, liveDeadline } from "@/lib/pause-clock";
+import { PAPERS_ORDER_TEXT } from "@/lib/publication/papers-order-rules";
 
 /**
  * What a client sees of their project's progress, in client words.
@@ -78,6 +79,8 @@ export interface ProgressInput {
   dataPause?: DataPauseState;
   /** A formatting order works on the client's own document, so nothing here may say it is being written. */
   workLabel?: { step: string; headline: string } | null;
+  /** Paid once, when it is ready (papers added to a report): no downpayment step, one payment before delivery. */
+  payOnce?: boolean;
 }
 
 const LABELS: Record<ClientStepKey, string> = {
@@ -148,6 +151,10 @@ function headlineFor(input: ProgressInput): { headline: string; tone: ProgressTo
   const balancePaid = input.balanceStatus === "Verified";
   if (input.dataPause === "waiting") return { headline: DATA_PAUSE_TEXT.headlineWaiting, tone: "attention" };
   if (input.dataPause === "checking") return { headline: DATA_PAUSE_TEXT.headlineChecking, tone: "normal" };
+  if (input.payOnce && input.downpaymentStatus !== "Verified") {
+    if (input.status === "DOWNPAYMENT_VERIFIED") return { headline: PAPERS_ORDER_TEXT.client.reviewing, tone: "normal" };
+    if (input.status === "APPROVED") return { headline: PAPERS_ORDER_TEXT.client.ready, tone: "attention" };
+  }
   switch (input.status) {
     case "NEW":
       return { headline: "Pay your downpayment so we can start.", tone: "attention" };
@@ -196,6 +203,7 @@ function headlineFor(input: ProgressInput): { headline: string; tone: ProgressTo
 export function clientProgress(input: ProgressInput): ClientProgress {
   const keys = ORDER.filter((k) => {
     if (input.isProBono && (k === "payment" || k === "balance")) return false;
+    if (input.payOnce && k === "payment") return false;
     if (k === "research" && input.research === "none") return false;
     return true;
   });
@@ -221,7 +229,7 @@ export function clientProgress(input: ProgressInput): ClientProgress {
     if (key === "payment" && input.downpaymentStatus === "Verified") state = "done";
     if (state === "current") {
       if (key === "payment") detail = "Pay your downpayment to start";
-      if (key === "balance") detail = "Pay your balance to unlock delivery";
+      if (key === "balance") detail = input.payOnce ? PAPERS_ORDER_TEXT.client.stepDetail : "Pay your balance to unlock delivery";
       if (key === "writing" && effective === "AWAITING_CLIENT_INPUT") detail = "Waiting for you";
       else if (key === "writing" && input.dataPause === "waiting") detail = DATA_PAUSE_TEXT.stepWaiting;
       else if (key === "writing" && input.dataPause === "checking") detail = DATA_PAUSE_TEXT.stepChecking;
@@ -229,7 +237,7 @@ export function clientProgress(input: ProgressInput): ClientProgress {
         detail = `${input.chapters.ready} of ${input.chapters.total} chapters ready`;
       }
     }
-    const label = key === "writing" && input.workLabel ? input.workLabel.step : state === "current" ? CURRENT_LABELS[key] : LABELS[key];
+    const label = key === "balance" && input.payOnce ? (state === "current" ? PAPERS_ORDER_TEXT.client.stepDue : PAPERS_ORDER_TEXT.client.step) : key === "writing" && input.workLabel ? input.workLabel.step : state === "current" ? CURRENT_LABELS[key] : LABELS[key];
     return { key, label, state, detail };
   });
 

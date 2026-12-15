@@ -6,7 +6,8 @@ import { FormattingTierPanel } from "@/components/formatting/FormattingTierPanel
 import { formatTierFor, pagesLine } from "@/lib/formatting/rules";
 import { TIER_COPY } from "@/lib/formatting/tier-copy";
 import type { ClientProjectView } from "@/lib/services/client-portal";
-import { getClientPayments } from "@/lib/services/client-portal";
+import { getClientPayments, papersFromReport } from "@/lib/services/client-portal";
+import { PAPERS_ORDER_TEXT } from "@/lib/publication/papers-order-rules";
 import { listUpdates } from "@/lib/services/client-updates";
 import { getThread } from "@/lib/services/client-messages";
 import { ClientRegistrationCard, RegistrationSummary } from "@/components/client/ClientRegistrationCard";
@@ -66,6 +67,16 @@ export async function ClientProjectScreen({
           {view.title}
         </h1>
         {view.title !== view.serviceName ? <p className="mt-1 text-sm text-muted-foreground">{view.serviceName}</p> : null}
+        {view.fromReport ? (
+          // The admin preview shows the same line with nothing to click: that address is the client's own.
+          preview ? (
+            <p className="mt-1 text-sm text-muted-foreground">{PAPERS_ORDER_TEXT.fromReport(view.fromReport)}</p>
+          ) : (
+            <Link href={`/client/projects/${encodeURIComponent(view.fromReport)}`} className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">
+              {PAPERS_ORDER_TEXT.fromReport(view.fromReport)}
+            </Link>
+          )
+        ) : null}
       </header>
 
       <ClientProjectTabs
@@ -75,7 +86,7 @@ export async function ClientProjectScreen({
         badges={{
           messages: tab === "messages" ? 0 : view.unreadMessages,
           payments:
-            view.canPayDownpayment || (view.canPayBalance && (view.status === "APPROVED" || view.plan?.next?.isDue))
+            (view.canPayDownpayment && (!view.payOnce || view.status === "APPROVED")) || (view.canPayBalance && (view.status === "APPROVED" || view.plan?.next?.isDue))
               ? "dot"
               : undefined,
         }}
@@ -182,7 +193,7 @@ async function ProgressTab({ view, basePath, preview }: { view: ClientProjectVie
       </div>
     );
   }
-  const [updates, dataPause, topicChanges, questionnaire, formattingReport] = await Promise.all([
+  const [updates, dataPause, topicChanges, questionnaire, formattingReport, papers] = await Promise.all([
     listUpdates(view.id, { take: 40, before: view.hideUpdatesFrom ? new Date(view.hideUpdatesFrom) : null }),
     // D4: the report waiting for the client's data files (only while one is active).
     view.dataPause ? getClientPauseView(view.id) : Promise.resolve(null),
@@ -202,6 +213,8 @@ async function ProgressTab({ view, basePath, preview }: { view: ClientProjectVie
           .then(([report, hq]) => (report ? { report, whatsapp: hq.whatsapp } : null))
           .catch(() => null)
       : Promise.resolve(null),
+    // Papers ordered from this report, each an order of its own.
+    papersFromReport(view.id).catch(() => []),
   ]);
   const { progress, countdown } = view;
   const tone = progress.tone;
@@ -249,9 +262,9 @@ async function ProgressTab({ view, basePath, preview }: { view: ClientProjectVie
             <span className="font-mono text-sm tabular-nums text-foreground">{progress.percent}%</span>
           </div>
         ) : null}
-        {view.canPayDownpayment && !preview ? (
+        {view.canPayDownpayment && !preview && (!view.payOnce || view.status === "APPROVED") ? (
           <div className="mt-4">
-            <ClientPayButton projectCode={view.code} leg="downpayment" label={`Pay ${formatNaira(view.downpaymentAmount)} to start`} />
+            <ClientPayButton projectCode={view.code} leg="downpayment" label={view.payOnce ? PAPERS_ORDER_TEXT.client.payButton(formatNaira(view.downpaymentAmount)) : `Pay ${formatNaira(view.downpaymentAmount)} to start`} />
           </div>
         ) : null}
       </section>
@@ -284,6 +297,26 @@ async function ProgressTab({ view, basePath, preview }: { view: ClientProjectVie
         <h2 className="mb-4 text-base font-semibold text-foreground">Steps</h2>
         <StatusStepper steps={progress.steps} />
       </section>
+
+      {papers.length > 0 ? (
+        <section>
+          <h2 className="mb-2 text-base font-semibold text-foreground">{PAPERS_ORDER_TEXT.listHeading}</h2>
+          <ul className="divide-y divide-border/80">
+            {papers.map((p) => (
+              <li key={p.code} className="py-3">
+                {preview ? (
+                  <p className="text-sm text-foreground">{p.title}</p>
+                ) : (
+                  <Link href={`/client/projects/${encodeURIComponent(p.code)}`} className="flex min-h-11 items-center text-sm font-medium text-primary hover:underline">
+                    {p.title}
+                  </Link>
+                )}
+                <p className="font-mono text-xs text-muted-foreground">{p.code}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {formattingReport ? <ClientFormattingReportCard report={formattingReport.report} projectCode={view.code} whatsapp={formattingReport.whatsapp} /> : null}
 

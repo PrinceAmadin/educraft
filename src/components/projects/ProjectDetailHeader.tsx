@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { LuArrowLeft, LuGift, LuHandshake } from "react-icons/lu";
 import { TRUST_TEXT, awaitingTrustPayment } from "@/lib/trust";
+import { PAPERS_ORDER_TEXT, paysOnce } from "@/lib/publication/papers-order-rules";
 import { StatusBadge } from "@/components/projects/StatusBadge";
 import { ProjectHoldControl } from "@/components/projects/ProjectHoldControl";
 import { cn, formatDate, formatNaira } from "@/lib/utils";
@@ -64,7 +65,7 @@ export function ProjectDetailHeader({ project, testControls }: { project: Projec
                 title={project.trustReason ?? undefined}
               >
                 <LuHandshake className="size-3.5" aria-hidden />
-                {awaitingTrustPayment(project) ? (project.trustOpen ? TRUST_TEXT.chipOpen : TRUST_TEXT.chip) : TRUST_TEXT.chipPaid}
+                {awaitingTrustPayment(project) ? (paysOnce(project) ? PAPERS_ORDER_TEXT.chip : project.trustOpen ? TRUST_TEXT.chipOpen : TRUST_TEXT.chip) : TRUST_TEXT.chipPaid}
               </span>
             ) : null}
           </div>

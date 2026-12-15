@@ -6,6 +6,7 @@ import type { ClientPaymentRow, ClientProjectView } from "@/lib/services/client-
 import { educraftWaLink } from "@/lib/whatsapp";
 import { formatDate, formatNaira } from "@/lib/utils";
 import { INSTALMENT_TEXT } from "@/lib/finance/instalment-rules";
+import { PAPERS_ORDER_TEXT } from "@/lib/publication/papers-order-rules";
 
 /**
  * Payments: what is paid, what is left, a Pay button when something can be
@@ -102,12 +103,14 @@ export function ClientPaymentsPanel({
         <section className="zone space-y-3 p-5">
           <h2 className="text-base font-semibold text-foreground">
             {project.canPayDownpayment
-              ? plan || project.trustedOwed ? "Pay part 1" : "Pay your downpayment"
+              ? project.payOnce ? PAPERS_ORDER_TEXT.client.payHeading : plan || project.trustedOwed ? "Pay part 1" : "Pay your downpayment"
               : plan?.next ? `Pay ${plan.next.label.toLowerCase()}` : "Pay your balance"}
           </h2>
           <p className="text-sm leading-relaxed text-muted-foreground">
             {project.canPayDownpayment
-              ? project.trustedOwed
+              ? project.payOnce
+                ? project.status === "APPROVED" ? PAPERS_ORDER_TEXT.client.payReady : PAPERS_ORDER_TEXT.client.payEarly
+                : project.trustedOwed
                 ? INSTALMENT_TEXT.trustedLine(formatNaira(project.downpaymentAmount))
                 : "Your first payment starts the work."
               : plan?.next && plan.next.number < plan.next.count

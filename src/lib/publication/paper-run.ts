@@ -34,7 +34,8 @@ import { PUBLICATION_PROFILE } from "@/lib/assembly/format-profile";
 import type { AssemblyInput } from "@/lib/assembly/assemble";
 import { readDocxParts, runFormattingChecks, FORMATTING_RULES } from "@/lib/quality/formatting-checks";
 import { scanChapterVoice } from "@/lib/screening/final-practical";
-import { isPublicationService, normalizePaperCount } from "@/lib/publication-pricing";
+import { PUBLICATION_SERVICE_CODE, isPublicationService, normalizePaperCount } from "@/lib/publication-pricing";
+import { PAPERS_ORDER_TEXT, reportReadyForPapers } from "./papers-order-rules";
 import { orderedPapers } from "@/lib/deliverables";
 import { notifyUsers } from "@/lib/services/notifications";
 import {
@@ -142,6 +143,11 @@ export async function startPaper(input: { projectDbId: string; paper: number; fo
     if (e instanceof PaperSourceError) throw new PaperRunError(e.message, 409, "NO_SOURCE");
     throw e;
   }
+  // Drawn from one of our own reports: its chapters must be final, or a paper could report figures the report later changes.
+  if (source.ref.startsWith("PROJECT:")) {
+    const report = await db.project.findUnique({ where: { id: source.ref.slice("PROJECT:".length) }, select: { projectId: true, status: true } });
+    if (report && !reportReadyForPapers(report.status)) throw new PaperRunError(PAPERS_ORDER_TEXT.reportNotApproved(report.projectId), 409, "REPORT_NOT_APPROVED");
+  }
   const section = sectionOf(project);
   const promptText = [await paperTemplate(), PAPER_TEXT.corrections({ sections: paperSectionsFor(section), technical: isTechnicalSection(section) }), PAPER_TEXT.outputFormat].join("\n\n");
 
@@ -217,12 +223,28 @@ async function call(run: PaperRun, user: ClaudeContentBlock[], opts: { plan: boo
 }
 
 /** The plans of the order's other papers, so this one takes a different focus. */
+/** Every paper this client already has planned, in this order or another one, so no two are the same study. */
 async function otherPlans(run: PaperRun): Promise<{ n: number; title: string; focus: string }[]> {
-  const rows = await db.paperRun.findMany({ where: { projectId: run.projectId, paperNumber: { not: run.paperNumber } }, select: { paperNumber: true, plan: true } });
-  return rows
-    .map((r) => ({ n: r.paperNumber, plan: r.plan as Partial<PaperPlan> | null }))
-    .filter((r) => r.plan?.title)
-    .map((r) => ({ n: r.n, title: String(r.plan!.title), focus: String(r.plan!.focus ?? "") }));
+  const own = await db.project.findUniqueOrThrow({ where: { id: run.projectId }, select: { clientId: true } });
+  const orders = await db.project.findMany({
+    where: { clientId: own.clientId, service: { serviceCode: PUBLICATION_SERVICE_CODE }, status: { notIn: ["CANCELLED", "REFUNDED"] } },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, projectTitle: true },
+  });
+  const rows = await db.paperRun.findMany({
+    where: { projectId: { in: orders.map((o) => o.id) }, id: { not: run.id } },
+    orderBy: [{ projectId: "asc" }, { paperNumber: "asc" }],
+    select: { projectId: true, plan: true },
+  });
+  const planned = rows
+    .map((r) => ({ projectId: r.projectId, plan: r.plan as Partial<PaperPlan> | null }))
+    .filter((r) => r.plan?.title);
+  // An earlier paper finished outside HQ's writer has no plan: its order's own title still says what it covers.
+  const untold = orders.filter((o) => o.id !== run.projectId && o.projectTitle?.trim() && !planned.some((r) => r.projectId === o.id));
+  return [
+    ...planned.map((r) => ({ title: String(r.plan!.title), focus: String(r.plan!.focus ?? "") })),
+    ...untold.map((o) => ({ title: o.projectTitle!.trim(), focus: "as its title says" })),
+  ].map((p, i) => ({ n: i + 1, ...p }));
 }
 
 async function planStep(run: PaperRun, project: PaperProject, lease: Lease, deadline: number): Promise<void> {

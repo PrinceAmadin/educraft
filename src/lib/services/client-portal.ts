@@ -1,5 +1,7 @@
 import { REGISTRATION_TEXT } from "@/lib/registration/rules";
 import { waitingLineHold } from "@/lib/cart";
+import { PUBLICATION_SERVICE_CODE, isPublicationService } from "@/lib/publication-pricing";
+import { PAPERS_ORDER_TEXT, paysOnce } from "@/lib/publication/papers-order-rules";
 import type { Prisma, ProjectStatus, TopicStage, RegistrationStage } from "@prisma/client";
 import { awaitingTrustPayment, clientFacingStatus, hiddenUpdatesFrom } from "@/lib/trust";
 import { INSTALMENT_TEXT, isDue, planOf } from "@/lib/finance/instalment-rules";
@@ -164,6 +166,10 @@ export interface ClientProjectView {
   hideUpdatesFrom: string | null;
   /** An instalment plan, when the order is on one. */
   plan: ClientPlanView | null;
+  /** Papers drawn from another of the client's reports: that report's code. */
+  fromReport: string | null;
+  /** Paid once, when it is ready (src/lib/publication/papers-order-rules.ts). */
+  payOnce: boolean;
   /** Ordered through a trusted link and part 1 not in yet: the work runs, the chapters wait for it. */
   trustedOwed: boolean;
 }
@@ -185,7 +191,9 @@ function toView(raw: ViewRow, heldFrom: ProjectStatus | null, unreadMessages: nu
   // A trusted-link order: the real status shows, and part 1 can be paid at any point of the work.
   const trustedOwed = raw.trustOpen && awaitingTrustPayment(raw) && raw.downpaymentAmount > 0;
   const dataPause = PAUSABLE.includes(row.status) ? clientPauseState(row.pauses) : null;
+  const payOnce = paysOnce(raw);
   const progress = clientProgress({
+    payOnce,
     dataPause,
     status: row.status,
     isProBono: row.isProBono,
@@ -244,6 +252,8 @@ function toView(raw: ViewRow, heldFrom: ProjectStatus | null, unreadMessages: nu
     registrationStage,
     hideUpdatesFrom: hideFrom ? hideFrom.toISOString() : null,
     plan: null,
+    fromReport: isPublicationService(row.service.serviceCode) ? (row.parentProject?.projectId ?? null) : null,
+    payOnce,
     trustedOwed,
   };
 }
@@ -347,6 +357,16 @@ export async function getClientProjectView(scope: ClientScope, code: string): Pr
   };
 }
 
+/** The papers ordered from one of the client's reports, for the link on that report's page. */
+export async function papersFromReport(reportDbId: string): Promise<{ code: string; title: string }[]> {
+  const rows = await db.project.findMany({
+    where: { parentProjectId: reportDbId, service: { serviceCode: PUBLICATION_SERVICE_CODE }, status: { notIn: ["CANCELLED", "REFUNDED"] } },
+    orderBy: { createdAt: "asc" },
+    select: { projectId: true, projectTitle: true, service: { select: { serviceName: true } } },
+  });
+  return rows.map((r) => ({ code: r.projectId, title: r.projectTitle?.trim() || r.service.serviceName }));
+}
+
 export type ClientCardGroup = "active" | "awaiting_payment" | "finished" | "closed";
 
 export interface ClientProjectCard extends ClientProjectView {
@@ -359,7 +379,8 @@ export interface ClientProjectCard extends ClientProjectView {
 function cardGroup(view: ClientProjectView): ClientCardGroup {
   if (view.status === "CANCELLED" || view.status === "REFUNDED") return "closed";
   if (view.status === "DELIVERED" || view.status === "COMPLETED") return "finished";
-  if (view.canPayDownpayment) return "awaiting_payment";
+  // Paid once, when it is ready: the work is under way, nothing is waiting for a first payment.
+  if (view.canPayDownpayment && !view.payOnce) return "awaiting_payment";
   return "active";
 }
 
@@ -382,7 +403,8 @@ export async function listClientProjectCards(scope: ClientScope): Promise<Client
       view.plan = await planViewFor(row);
       let nextAction: string | null = null;
       if (view.waitingFor) nextAction = `Starts after ${view.waitingFor.match(/EC-\d+/)?.[0] ?? "your report"} is approved`;
-      else if (view.canPayDownpayment) nextAction = view.trustedOwed ? INSTALMENT_TEXT.trustedNextAction : "Pay your downpayment";
+      else if (view.payOnce && view.canPayDownpayment && view.status === "APPROVED") nextAction = PAPERS_ORDER_TEXT.client.nextAction;
+      else if (view.canPayDownpayment && !view.payOnce) nextAction = view.trustedOwed ? INSTALMENT_TEXT.trustedNextAction : "Pay your downpayment";
       else if (view.dataPause === "waiting") nextAction = "Upload your data files";
       else if (view.status === "AWAITING_CLIENT_INPUT") nextAction = "We need something from you";
       else if (view.unreadMessages > 0) nextAction = view.unreadMessages === 1 ? "1 new message" : `${view.unreadMessages} new messages`;
@@ -423,8 +445,9 @@ export interface ClientPaymentRow {
  * "being confirmed" forever.
  */
 export async function getClientPayments(projectDbId: string): Promise<ClientPaymentRow[]> {
-  const planRow = await db.project.findUnique({ where: { id: projectDbId }, select: { paymentPlan: true } });
+  const planRow = await db.project.findUnique({ where: { id: projectDbId }, select: { paymentPlan: true, isProBono: true, trustOpen: true, startedOnTrustAt: true, downpaymentAmount: true, balanceAmount: true } });
   const plan = planOf(planRow?.paymentPlan);
+  const once = planRow != null && paysOnce(planRow);
   const rows = await db.payment.findMany({
     where: {
       projectId: projectDbId,
@@ -451,7 +474,9 @@ export async function getClientPayments(projectDbId: string): Promise<ClientPaym
         : pieceNo.has(r.id)
           ? INSTALMENT_TEXT.partLabel(pieceNo.get(r.id) as number, plan.shares.length)
           : null
-      : null,
+      : once
+        ? PAPERS_ORDER_TEXT.client.leg
+        : null,
     amount: r.amount,
     status: r.status === "Confirmed" ? "Confirmed" : r.status === "Duplicate" ? "Duplicate" : r.status === "Reversed" ? "Refunded" : "Pending",
     method: r.paymentMethod,

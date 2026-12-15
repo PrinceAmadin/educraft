@@ -107,6 +107,7 @@
     "demo:migrate": "dotenv -e .env.demo -- prisma migrate deploy",
     "demo:base": "dotenv -e .env.demo -- tsx prisma/seed.ts",
     "screening:seed-bank": "dotenv -e .env.local -- tsx scripts/seed-screening-bank.ts",
+    "check:papers-order": "tsx scripts/check-papers-order.ts",
     "check:publication": "tsx scripts/check-publication.ts",
     "check:paper": "tsx scripts/check-paper.ts",
     "check:ent": "tsx scripts/check-ent.ts",

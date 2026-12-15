@@ -6,6 +6,10 @@ import { FINISHED_WORK_WHERE } from "@/lib/deliverables";
 import { waitUntil } from "@/lib/background";
 import { db } from "@/lib/db";
 import { waitingLineHold } from "@/lib/cart";
+import { intakeBasePrice } from "@/lib/chapter-pricing";
+import { isPublicationService, normalizePaperCount } from "@/lib/publication-pricing";
+import { PAPERS_ORDER_TEXT, paysOnce } from "@/lib/publication/papers-order-rules";
+import { settlePayOnce } from "@/lib/services/publication/settle-pay-once";
 import { sqlTable } from "@/lib/db-schema";
 import { getActiveCashflow } from "@/lib/services/cashflow";
 import { ratePercentForTier, workersPercent } from "@/lib/finance/commission-config";
@@ -382,7 +386,9 @@ async function notifyClientOfStatus(
   code: string,
   from: ProjectStatus,
   to: ProjectStatus,
-  deliveryUnlocked: boolean
+  deliveryUnlocked: boolean,
+  /** What an order paid once, when it is ready, owes (null on every other order). */
+  payOnceOwed: number | null = null
 ): Promise<void> {
   if (to === "IN_PROGRESS" && from === "ASSIGNED") {
     await notifyClient(projectDbId, { title: "Work started", message: `Your specialist has started on ${code}.` });
@@ -401,6 +407,15 @@ async function notifyClientOfStatus(
         ],
         ctaLabel: "Open your project",
       },
+    });
+  } else if (to === "APPROVED" && payOnceOwed != null && !deliveryUnlocked) {
+    const text = PAPERS_ORDER_TEXT.client;
+    await notifyClient(projectDbId, {
+      title: text.reminderTitle,
+      message: text.reminderMessage(code, formatNaira(payOnceOwed)),
+      type: "success",
+      tab: "payments",
+      email: { kind: "balance-due", heading: text.reminderTitle, lines: text.reminderLines(formatNaira(payOnceOwed)), ctaLabel: text.payLink },
     });
   } else if (to === "APPROVED") {
     await notifyClient(projectDbId, {
@@ -468,6 +483,10 @@ export async function transitionProject(
       isProBono: true,
       deadlinePausedAt: true,
       deliveredOnTrustAt: true,
+      trustOpen: true,
+      startedOnTrustAt: true,
+      downpaymentAmount: true,
+      balanceAmount: true,
       internalDeadline: true,
       expectedDeliveryAt: true,
       expressDueAt: true,
@@ -724,7 +743,7 @@ export async function transitionProject(
     });
   }
 
-  await notifyClientOfStatus(project.id, project.projectId, project.status, to, skipBalance);
+  await notifyClientOfStatus(project.id, project.projectId, project.status, to, skipBalance, paysOnce(project) ? project.downpaymentAmount : null);
 
   // The cart: lines waiting for this report (papers drawn from it) can now be paid for.
   if (to === "APPROVED") {
@@ -922,6 +941,9 @@ export async function verifyPayment(
       balanceStatus: true,
       balanceAmount: true,
       paymentPlan: true,
+      isProBono: true,
+      trustOpen: true,
+      startedOnTrustAt: true,
       waitsForParent: true,
       parentProject: { select: { projectId: true, status: true } },
     },
@@ -974,7 +996,7 @@ export async function verifyPayment(
 
   const paymentId = await nextId("PAYMENT");
   const legLabel = leg === "downpayment"
-    ? "downpayment"
+    ? paysOnce(project) ? "payment" : "downpayment"
     : charge?.instalment
       ? INSTALMENT_TEXT.partLabel(charge.instalment.number, charge.instalment.count).toLowerCase()
       : "balance";
@@ -1146,6 +1168,8 @@ export async function verifyPayment(
     const { afterBalanceCleared } = await import("@/lib/services/balance-hold");
     await afterBalanceCleared(project.id, changedById);
   }
+  // An order paid once, when it is ready: that was its only payment.
+  if (leg === "downpayment") await settlePayOnce(project.id, changedById).catch((e) => console.error("[papers] settle failed", e));
   // Operations marked it paid and has been waiting on this.
   await notifyRole(["COO"], {
     title: "Payment confirmed",
@@ -1586,6 +1610,8 @@ export async function createProjectManual(
     include: { variants: true },
   });
   if (!service) throw new TransitionError("Service not found");
+  // Publication orders hold a number of papers, priced on their own ladder.
+  const papers = isPublicationService(service.serviceCode) ? normalizePaperCount(input.papers) : null;
   // The structure in force now is the one this project is computed under for good.
   const cashflow = await getActiveCashflow();
   const structure = cashflow.structure;
@@ -1601,12 +1627,15 @@ export async function createProjectManual(
 
   // Express (8 Dec 2026): the days picked, priced from the CEO's schedule on the
   // base + option. An override replaces the whole total and is read as including the fee.
+  // A publication order's ladder already holds its per-paper option, so nothing is added on top.
+  const base = papers
+    ? { basePrice: intakeBasePrice({ serviceCode: service.serviceCode, basePrice: service.basePrice, variantAddon, papers }), variantAddon: 0 }
+    : { basePrice: service.basePrice, variantAddon };
   const express = input.proBono
     ? { pick: null, expressSurcharge: 0, isExpressDelivery: false }
-    : expressPriceFields(service, service.basePrice + variantAddon, input, (m) => new TransitionError(m));
+    : expressPriceFields(service, base.basePrice + base.variantAddon, input, (m) => new TransitionError(m));
   const price = computePrice({
-    basePrice: service.basePrice,
-    variantAddon,
+    ...base,
     expressSurcharge: express.expressSurcharge,
     isExpressDelivery: express.isExpressDelivery,
     override: input.priceOverride ?? null,
@@ -1674,6 +1703,7 @@ export async function createProjectManual(
   if (input.courseTitle) additionalData.courseTitle = input.courseTitle;
   if (input.courseCode) additionalData.courseCode = input.courseCode;
   if (input.wordCount) additionalData.wordCount = input.wordCount;
+  if (papers) additionalData.papers = papers;
 
   // One client ID per person: a "new" client whose email is already on record
   // must be picked as the existing client instead of becoming a second record.

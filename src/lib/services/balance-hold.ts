@@ -20,12 +20,14 @@ import { pausedDaysBetween, shiftedDeadlines } from "@/lib/pause-clock";
 import {
   BALANCE_HOLD_STATUS,
   BALANCE_HOLD_TEXT,
+  amountOwedAtHold,
   autoCompleteDue,
   canDeliverWithoutBalance,
   reminderDue,
   remindsClient,
 } from "@/lib/balance-hold";
 import { effectiveRole } from "@/lib/rbac";
+import { PAPERS_ORDER_TEXT, paysOnce } from "@/lib/publication/papers-order-rules";
 import { TransitionError, deliverIfFinalReleased, transitionProject } from "@/lib/services/projects";
 import { notifyClient } from "@/lib/services/client-notify";
 import { notifyFinance } from "@/lib/services/notifications";
@@ -135,9 +137,22 @@ export async function deliverWithoutBalance(idOrCode: string, actor: { userId: s
   if (why.length < 3) throw new BalanceHoldError("Say why, in a few words.", 400);
   const project = await db.project.findFirst({
     where: { OR: [{ id: idOrCode }, { projectId: idOrCode }] },
-    select: { id: true, projectId: true, status: true, balanceAmount: true },
+    select: {
+      id: true,
+      projectId: true,
+      status: true,
+      isProBono: true,
+      trustOpen: true,
+      startedOnTrustAt: true,
+      downpaymentStatus: true,
+      downpaymentAmount: true,
+      balanceStatus: true,
+      balanceAmount: true,
+    },
   });
   if (!project) throw new BalanceHoldError("Project not found", 404);
+  // Nothing has been paid on it at all, so there is no balance to wait for: the payment itself delivers it.
+  if (paysOnce(project) && project.downpaymentStatus !== "Verified") throw new BalanceHoldError(PAPERS_ORDER_TEXT.deliverRefused);
   if (project.status !== BALANCE_HOLD_STATUS) throw new BalanceHoldError(BALANCE_HOLD_TEXT.notWaiting);
 
   // The flag opens the guard (pipeline.ts) and the client's download (files/policy.ts).
@@ -165,7 +180,7 @@ export async function deliverWithoutBalance(idOrCode: string, actor: { userId: s
     throw error;
   }
 
-  const owed = formatNaira(project.balanceAmount);
+  const owed = formatNaira(amountOwedAtHold(project));
   await notifyClient(project.id, {
     title: "Your balance is still due",
     message: BALANCE_HOLD_TEXT.clientDeliveredOnTrust,
@@ -200,22 +215,26 @@ export async function sendBalanceReminders(now: Date = new Date()): Promise<{ se
   if (!(await claimToday("balance_reminder_ran", now))) return { sent: 0 };
   const projects = await db.project.findMany({
     where: { status: BALANCE_HOLD_STATUS, balanceStatus: "Unpaid", isProBono: false, paymentPlan: { equals: Prisma.DbNull }, balanceHoldSince: { not: null } },
-    select: { id: true, projectId: true, status: true, balanceStatus: true, isProBono: true, balanceAmount: true, balanceHoldSince: true },
+    select: { id: true, projectId: true, status: true, balanceStatus: true, isProBono: true, balanceAmount: true, balanceHoldSince: true, downpaymentStatus: true, downpaymentAmount: true, trustOpen: true, startedOnTrustAt: true },
   });
   let sent = 0;
   for (const p of projects) {
     try {
       if (!remindsClient({ ...p, onPaymentPlan: false })) continue;
+      // A first payment marked paid is with finance, not with the client.
+      const once = paysOnce(p);
+      if (once && p.downpaymentStatus !== "Unpaid") continue;
       const already = await remindersSent(p.id);
       const n = reminderDue(p.balanceHoldSince, already, now);
       if (n == null) continue;
-      const amount = formatNaira(p.balanceAmount);
+      const amount = formatNaira(amountOwedAtHold(p));
+      const text = once ? PAPERS_ORDER_TEXT.client : BALANCE_HOLD_TEXT;
       await notifyClient(p.id, {
-        title: BALANCE_HOLD_TEXT.reminderTitle,
-        message: BALANCE_HOLD_TEXT.reminderMessage(p.projectId, amount),
+        title: text.reminderTitle,
+        message: text.reminderMessage(p.projectId, amount),
         type: "info",
         tab: "payments",
-        email: { kind: "balance-due", heading: BALANCE_HOLD_TEXT.reminderTitle, lines: [...BALANCE_HOLD_TEXT.reminderLines(amount)], ctaLabel: "Pay your balance" },
+        email: { kind: "balance-due", heading: text.reminderTitle, lines: [...text.reminderLines(amount)], ctaLabel: once ? PAPERS_ORDER_TEXT.client.payLink : "Pay your balance" },
       });
       await db.setting.upsert({ where: { key: remindedKey(p.id) }, update: { value: String(n) }, create: { key: remindedKey(p.id), value: String(n) } });
       sent += 1;

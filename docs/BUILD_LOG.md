@@ -790,3 +790,17 @@ The founder's review of EC-00032 (a Mode 3 build) after a supervisor would read 
 - **Mode 3 data requests**: `DATA_FORM_TEXT.buildSpecification` / `buildResults` ask for current screenshots, the source files, exported reports, the complete test-run output and timings; Mode 3 may now send code and `.txt` files (`MODE_FORMATS[3]`).
 - **Mode 3 appendices**: nothing is written (no SOURCE_CODE, USER_MANUAL or TEST_CASES; Engineering keeps sample calculations). `buildProjectFiles` carries the screenshots of the latest pause only and no Word notes, and says what it left out.
 - Checks: `check:quality` (ST7 cases), `check:prompts` (notes and the diagram guard), `check:appendices` (Mode 3 lists, latest-pause pictures), `check:dataform` (build requests and formats), `check:prompts` (NALT law keeps its own Chapter Five). Fixtures lose their 5.5/5.6 and 5.3 Further Study sections.
+
+## Papers added to an existing report (15 Dec 2026, founder, from EC-00032)
+
+The client of a report wants papers drawn from it, paid for separately. Founder's calls: the papers are **their own order, linked** to the report; **when the client pays is chosen per order**; EC-00032 gets 3 new papers on top of EC-00035.
+
+- **Add papers** on a report's page (founder and COO): `services/publication/papers-order.ts`, `POST /api/admin/projects/[id]/papers-order`, rules and wording in `lib/publication/papers-order-rules.ts`. One PUB order with `parentProjectId` = the report, the report's referrer, the ladder price with no outside-report premium (3 papers ₦52,000). A second unpaid papers order on the same report is refused.
+- **Normal terms (45/55):** nothing new. If the report is not approved yet the order waits for it (`waitsForParent`, as in the cart).
+- **Pay once, when the papers are ready** (CEO only, with a reason): a trusted start with the whole price on the first payment and a zero balance (`paysOnce`). `settlePayOnce` closes the empty balance once that payment is verified and, at the hold, delivers through `afterBalanceCleared`. Called by finance's Verify, by the online payment and by the 30-second tick. Reminders ask for the full amount (`amountOwedAtHold`), the client never reads "balance" or "downpayment" on such an order, and it cannot be delivered by hand unpaid.
+- **Writing waits:** `startPaper` refuses a paper drawn from one of our reports until that report is approved (`REPORT_NOT_APPROVED`). The planner is now told about every paper the client has, in any order, not only this one.
+- **New project form:** a publication order takes a number of papers. Before this it charged for one, whatever was agreed.
+- No migration. `npm run check:papers-order` (46). `check:publication` has one failure about retired services that was there before this work.
+- **Verified** on a private local Postgres, nothing on the live database: 34 steps through the real services (both payment terms, online and by finance, two confirmations at once, a lost settling call), the payment provider's answer stubbed. No real payment was made.
+
+**Next (Phase 2, before any of these papers is written):** journal profiles. Journals do not share one format (IEEE J-BHI, the Elsevier and the Springer titles differ), and HQ builds every paper to one layout.

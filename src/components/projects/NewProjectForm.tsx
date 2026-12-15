@@ -31,6 +31,9 @@ import { ACADEMIC_LEVELS, INTAKE_MODE_LABEL, PROJECT_TYPES, REFERENCING_STYLES }
 import { DEGREE_LEVELS, PAGE_REQUIREMENT_RANGE, degreeLevelLabel } from "@/lib/degree-level";
 import { COMMISSION_RATE_PRESETS, commissionFor } from "@/lib/commission";
 import { computePrice, computeSplit } from "@/lib/pricing";
+import { intakeBasePrice } from "@/lib/chapter-pricing";
+import { MAX_PAPERS, isPublicationService, normalizePaperCount, paperCountLabel } from "@/lib/publication-pricing";
+import { PAPERS_ORDER_TEXT } from "@/lib/publication/papers-order-rules";
 import { expressQuote, parseSchedule } from "@/lib/express";
 import { ExpressPicker } from "@/components/intake/ExpressPicker";
 import { MAX_REPORT_CHAPTERS } from "@/lib/deliverables";
@@ -47,6 +50,7 @@ interface UniversityOption {
 interface ServiceOption {
   id: string;
   serviceName: string;
+  serviceCode: string;
   basePrice: number;
   pricingModel: string;
   estimatedDays: number;
@@ -72,24 +76,32 @@ const STEPS = ["Client", "Service", "Details", "Review"] as const;
 const isFyp = (t: string) => t.startsWith("academic_fyp");
 const isTermPaper = (t: string) => t === "academic_termpaper";
 
+/** The price before express: one price function for every service, the one the server charges by. */
+function baseFor(service: ServiceOption, variantAddon: number, papers: number | null | undefined): number {
+  return isPublicationService(service.serviceCode)
+    ? intakeBasePrice({ serviceCode: service.serviceCode, basePrice: service.basePrice, variantAddon, papers })
+    : service.basePrice + variantAddon;
+}
+
 function priceFor(
   service: ServiceOption | null,
   variantId: string | undefined | null,
   expressDays: number | null | undefined,
-  override: number | string | undefined | null
+  override: number | string | undefined | null,
+  papers: number | null | undefined
 ) {
   if (!service) return null;
   const variant = service.variants.find((v) => v.id === variantId) ?? null;
   const overrideNum =
     override === "" || override == null ? null : Number(override);
-  const base = service.basePrice + (variant?.priceAddon ?? 0);
+  const base = baseFor(service, variant?.priceAddon ?? 0, papers);
   const q =
     expressDays != null
       ? expressQuote({ schedule: parseSchedule(service.expressSchedule), standardDays: service.estimatedDays, base, days: expressDays })
       : null;
   return computePrice({
-    basePrice: service.basePrice,
-    variantAddon: variant?.priceAddon ?? 0,
+    // A publication order's ladder already holds its per-paper option.
+    ...(isPublicationService(service.serviceCode) ? { basePrice: base, variantAddon: 0 } : { basePrice: service.basePrice, variantAddon: variant?.priceAddon ?? 0 }),
     expressSurcharge: q?.ok ? q.surcharge : 0,
     isExpressDelivery: Boolean(q?.ok),
     override: Number.isFinite(overrideNum) ? overrideNum : null,
@@ -187,7 +199,7 @@ export function NewProjectForm({
           ? ["clientId"]
           : ["surname", "firstName", "middleName", "phone", "email", "universityId", "faculty", "department", "level"];
       case 1:
-        return ["serviceId", "serviceVariantId", "isExpressDelivery", "expressDays", "priceOverride", "ambassadorId", "ambassadorRate", "proBono", "proBonoReason"];
+        return ["serviceId", "serviceVariantId", "papers", "isExpressDelivery", "expressDays", "priceOverride", "ambassadorId", "ambassadorRate", "proBono", "proBonoReason"];
       case 2:
         return [
           "projectTitle",
@@ -612,7 +624,8 @@ function ServiceStep({
   const service = services.find((s) => s.id === serviceId) ?? null;
   const { setValue } = useFormContext<CreateProjectInput>();
 
-  const price = priceFor(service, variantId, expressDays, override as number | string | undefined);
+  const papers = watch("papers") ?? null;
+  const price = priceFor(service, variantId, expressDays, override as number | string | undefined, papers);
   const shares = watch("paymentShares") ?? null;
 
   return (
@@ -637,6 +650,18 @@ function ServiceStep({
             {service.variants.map((v) => (
               <option key={v.id} value={v.id}>
                 {v.name} (+{formatNaira(v.priceAddon)})
+              </option>
+            ))}
+          </Select>
+        </Field>
+      ) : null}
+
+      {service && isPublicationService(service.serviceCode) ? (
+        <Field label={PAPERS_ORDER_TEXT.countLabel} htmlFor="papers" error={errors.papers?.message}>
+          <Select id="papers" value={String(normalizePaperCount(papers))} onChange={(e) => setValue("papers", Number(e.target.value), { shouldDirty: true })}>
+            {Array.from({ length: MAX_PAPERS }, (_, i) => i + 1).map((n) => (
+              <option key={n} value={n}>
+                {paperCountLabel(n)}
               </option>
             ))}
           </Select>
@@ -677,7 +702,7 @@ function ServiceStep({
           audience="staff"
           schedule={service.expressSchedule}
           standardDays={service.estimatedDays}
-          base={service.basePrice + (service.variants.find((v) => v.id === variantId)?.priceAddon ?? 0)}
+          base={baseFor(service, service.variants.find((v) => v.id === variantId)?.priceAddon ?? 0, papers)}
           value={expressDays}
           onChange={(next) => {
             setValue("expressDays", next, { shouldDirty: true });
@@ -1127,7 +1152,8 @@ function ReviewStep({
     service,
     values.serviceVariantId,
     values.expressDays ?? null,
-    values.priceOverride as number | string | undefined
+    values.priceOverride as number | string | undefined,
+    values.papers
   );
 
   const uniName =
@@ -1196,6 +1222,7 @@ function ReviewStep({
       <ReviewGroup title="Service">
         <ReviewRow label="Service" value={service?.serviceName ?? "—"} />
         {variant ? <ReviewRow label="Variant" value={variant.name} /> : null}
+        {service && isPublicationService(service.serviceCode) ? <ReviewRow label="Papers" value={paperCountLabel(values.papers)} /> : null}
         {proBono ? null : (
           <ReviewRow
             label="Payment terms"

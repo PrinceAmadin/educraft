@@ -77,6 +77,15 @@ export function remindsClient(p: {
   return isBalanceHold(p.status) && p.balanceStatus === "Unpaid" && !p.isProBono && !p.onPaymentPlan;
 }
 
+/**
+ * What a waiting order still owes: its balance, plus a first payment that never
+ * came in (an order started on trust; on one paid once, when it is ready, that
+ * first payment is the whole price and the balance is zero).
+ */
+export function amountOwedAtHold(p: { downpaymentStatus: string; downpaymentAmount: number; balanceStatus: string; balanceAmount: number }): number {
+  return (p.downpaymentStatus === "Verified" ? 0 : p.downpaymentAmount) + (p.balanceStatus === "Verified" ? 0 : p.balanceAmount);
+}
+
 // ── Leaving the hold ───────────────────────────────────────────────────────
 
 /** Only the CEO and the COO may deliver a waiting project without the balance. */

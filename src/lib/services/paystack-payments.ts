@@ -21,6 +21,8 @@ import { emailTrustedLink, openTrustedLinkFor, resolvePlanOffer } from "@/lib/se
 import { formatNaira } from "@/lib/utils";
 import { processCartIntake } from "@/lib/services/cart-payments";
 import { waitingLineHold } from "@/lib/cart";
+import { paysOnce } from "@/lib/publication/papers-order-rules";
+import { settlePayOnce } from "@/lib/services/publication/settle-pay-once";
 import { resolveTemplate } from "@/lib/intake-templates";
 import { CouponError, prospectiveLegs, resolveCouponForOrder } from "@/lib/services/finance/coupons";
 import { computePrice } from "@/lib/pricing";
@@ -511,9 +513,15 @@ async function creditProjectPayment(
       balanceStatus: true,
       balanceAmount: true,
       paymentPlan: true,
+      isProBono: true,
+      trustOpen: true,
+      startedOnTrustAt: true,
+      downpaymentAmount: true,
     },
   });
   if (!project) return { status: "no_local_record" };
+  // An order paid once, when it is ready, has no "downpayment" in the client's eyes.
+  const legWord = leg === "downpayment" && paysOnce(project) ? "payment" : leg;
   const instalmentNo = typeof metadata.instalmentNo === "number" ? metadata.instalmentNo : null;
   const instalmentCount = Array.isArray((project.paymentPlan as { shares?: unknown } | null)?.shares)
     ? ((project.paymentPlan as { shares: unknown[] }).shares.length)
@@ -613,7 +621,7 @@ async function creditProjectPayment(
         title: "Payment received",
         body: instalmentNo && instalmentCount
           ? INSTALMENT_TEXT.paidPart(instalmentNo, instalmentCount, formatNaira(payment.amount))
-          : `Your ${leg} of ${formatNaira(payment.amount)} is confirmed.`,
+          : `Your ${legWord} of ${formatNaira(payment.amount)} is confirmed.`,
         dedupeKey: `payment:${payment.id}`,
       });
       // EduCraft's retained share of this money goes into the four buckets.
@@ -665,7 +673,7 @@ async function creditProjectPayment(
 
   await notifyClient(project.id, {
     title: "Payment received",
-    message: `Your ${partLabel ? partLabel.toLowerCase() : leg} for ${project.projectId} is confirmed.`,
+    message: `Your ${partLabel ? partLabel.toLowerCase() : legWord} for ${project.projectId} is confirmed.`,
     type: "success",
     tab: "payments",
     email: {
@@ -674,7 +682,7 @@ async function creditProjectPayment(
       lines: [
         instalmentNo && instalmentCount
           ? INSTALMENT_TEXT.paidPart(instalmentNo, instalmentCount, formatNaira(payment.amount))
-          : `Your ${leg} of ${formatNaira(payment.amount)} is confirmed. Thank you.`,
+          : `Your ${legWord} of ${formatNaira(payment.amount)} is confirmed. Thank you.`,
         "Your receipt is in the Payments tab of your dashboard.",
       ],
       ctaLabel: "View your receipt",
@@ -696,6 +704,8 @@ async function creditProjectPayment(
     const { afterBalanceCleared } = await import("@/lib/services/balance-hold");
     await afterBalanceCleared(project.id, null);
   }
+  // An order paid once, when it is ready: that was its only payment. The payment stands whatever happens here.
+  if (leg === "downpayment") await settlePayOnce(project.id, null).catch((e) => console.error("[papers] settle failed", e));
 
   return { status: "confirmed" };
 }

@@ -25,6 +25,7 @@ export default async function NewProjectPage() {
       select: {
         id: true,
         serviceName: true,
+        serviceCode: true,
         basePrice: true,
         pricingModel: true,
         estimatedDays: true,

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { CHAPTER_LIMIT_MESSAGE, MAX_REPORT_CHAPTERS } from "@/lib/deliverables";
 import { DEGREE_LEVELS, PAGE_REQUIREMENT_MESSAGE, parsePageRequirement } from "@/lib/degree-level";
 import { INTAKE_MODE_ANSWERS } from "@/lib/constants";
+import { MAX_PAPERS } from "@/lib/publication-pricing";
 import { ProjectStatus, ProjectType, ReferencingStyle } from "@prisma/client";
 import { commissionRateSchema } from "@/lib/validations/commission";
 import { composeFullName, isValidNamePart, NAME_PART_MAX, NAME_PARTS_TEXT } from "@/lib/call-name";
@@ -144,6 +145,8 @@ export const createProjectSchema = z
 
     serviceId: z.string().min(1, "Select a service"),
     serviceVariantId: z.string().min(1).optional().or(z.literal("")),
+    /** Publication orders only: how many papers. Blank = 1. */
+    papers: z.number().int().min(1).max(MAX_PAPERS).nullable().optional(),
     isExpressDelivery: z.boolean().default(false),
     /** Express (8 Dec 2026): the days the client picked. Null/absent = standard delivery. Priced by the server only. */
     expressDays: z.preprocess(

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { waitUntil } from "@/lib/background";
 import { noteSchedulerTick, tickCaller, tickOrchestrator } from "@/lib/generation/orchestrator";
 import { reconcileSubOrders } from "@/lib/services/presentation/slides-order";
+import { settleMissedPayOnce } from "@/lib/services/publication/settle-pay-once";
 import { resumeQuietArmRuns } from "@/lib/arm-resume";
 import { advanceCompanyCollections } from "@/lib/services/company-collection";
 
@@ -29,6 +30,8 @@ export async function POST(req: NextRequest) {
     waitUntil(noteSchedulerTick());
     // Defence slides added to a report: once paid, to the report's own specialist, whatever path the money took.
     waitUntil(reconcileSubOrders().catch((error) => console.error("[slides] reconcile failed", error)));
+    // Orders paid once, when they are ready: delivered even if the call that followed the payment was lost.
+    waitUntil(settleMissedPayOnce().catch((error) => console.error("[papers] settle failed", error)));
     // Papers, ENT reports and decks whose own hand-over was lost carry on without anyone opening their tab.
     // Company figures being read out of audited accounts (Mode 5 studies of listed companies).
     waitUntil(advanceCompanyCollections().catch((error) => console.error("[company-data] tick failed", error)));

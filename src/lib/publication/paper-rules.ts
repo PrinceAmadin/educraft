@@ -106,7 +106,7 @@ export const PAPER_TEXT = {
         : "No publication focus was given: choose the strongest technically defensible stand-alone focus the report supports, as the template says.",
       ...(p.previous.length
         ? [
-            "Other papers have already been planned from this same report. This paper must take a clearly different focus and a different title from each of them, so that a journal would not treat two of them as duplicate submissions:",
+            "This client already has these other papers. This paper must take a clearly different focus and a different title from each of them, so that a journal would not treat two of them as duplicate submissions:",
             ...p.previous.map((x) => `- Paper ${x.n}: "${x.title}" (focus: ${x.focus})`),
           ]
         : []),

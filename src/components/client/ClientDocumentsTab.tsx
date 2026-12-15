@@ -5,6 +5,7 @@ import type { ClientDocument, ClientProjectView } from "@/lib/services/client-po
 import { getClientDocuments } from "@/lib/services/client-portal";
 import { getClientResearch } from "@/lib/services/client-research";
 import { LOCK_TEXT } from "@/lib/files/policy";
+import { PAPERS_ORDER_TEXT } from "@/lib/publication/papers-order-rules";
 import { cn, formatDate } from "@/lib/utils";
 import { mergeRuns } from "@/lib/chapter-merge";
 import { MergeChaptersControl } from "@/components/documents/MergeChaptersControl";
@@ -48,7 +49,7 @@ export async function ClientDocumentsTab({
         ) : (
           <ul className="divide-y divide-border/80">
             {documents.map((d) => (
-              <DocumentRow key={d.id} doc={d} api={api} basePath={basePath} />
+              <DocumentRow key={d.id} doc={d} api={api} basePath={basePath} payOnce={view.payOnce} />
             ))}
           </ul>
         )}
@@ -143,11 +144,15 @@ function DocumentRow({
   doc: d,
   api,
   basePath,
+  payOnce,
 }: {
   doc: ClientDocument;
   api: string;
   basePath: string;
+  /** One payment covers the order, so no line here speaks of a downpayment or a balance. */
+  payOnce: boolean;
 }) {
+  const owedOnce = payOnce && (d.lockReason === "downpayment" || d.lockReason === "balance");
   const href = d.current ? `${api}/files/${d.current.fileId}` : null;
   return (
     <li className={cn("py-4", d.isFinal && d.state !== "not-ready" && "-mx-4 rounded-2xl bg-primary/5 px-4")}>
@@ -164,9 +169,9 @@ function DocumentRow({
           <p className="text-[15px] font-medium text-foreground">{d.title}</p>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {d.state === "not-ready"
-              ? d.notReadyHint
+              ? payOnce ? PAPERS_ORDER_TEXT.client.notReady : d.notReadyHint
               : d.state === "locked" && d.lockReason
-                ? LOCK_TEXT[d.lockReason]
+                ? owedOnce ? PAPERS_ORDER_TEXT.client.locked : LOCK_TEXT[d.lockReason]
                 : `Ready${d.current && d.current.releaseNo > 1 ? ` · version ${d.current.releaseNo}` : ""} · ${formatDate(d.current?.releasedAt)}`}
           </p>
         </div>
@@ -178,12 +183,12 @@ function DocumentRow({
             <LuDownload className="size-4" aria-hidden />
             Download
           </DownloadLink>
-        ) : d.state === "locked" && d.lockReason === "balance" ? (
+        ) : d.state === "locked" && (owedOnce || d.lockReason === "balance") ? (
           <Link
             href={`${basePath}?tab=payments`}
             className="shrink-0 text-sm font-medium text-primary hover:underline"
           >
-            Pay balance
+            {owedOnce ? PAPERS_ORDER_TEXT.client.payLink : "Pay balance"}
           </Link>
         ) : null}
       </div>

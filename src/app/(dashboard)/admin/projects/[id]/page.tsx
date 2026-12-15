@@ -50,7 +50,10 @@ import { getExpectedHours } from "@/lib/services/operations/pipeline";
 import { firstName, formatNaira } from "@/lib/utils";
 import Link from "next/link";
 import { BalanceHoldCard } from "@/components/projects/BalanceHoldCard";
-import { balanceHoldView, canDeliverWithoutBalance } from "@/lib/balance-hold";
+import { BALANCE_HOLD_TEXT, amountOwedAtHold, balanceHoldView, canDeliverWithoutBalance } from "@/lib/balance-hold";
+import { AddPapers } from "@/components/publication/AddPapers";
+import { PAPERS_ORDER_TEXT, paysOnce } from "@/lib/publication/papers-order-rules";
+import { papersOffer } from "@/lib/services/publication/papers-order";
 import { remindersSent } from "@/lib/services/balance-hold";
 import { effectiveRole } from "@/lib/rbac";
 import { db } from "@/lib/db";
@@ -161,6 +164,11 @@ export default async function ProjectDetailPage({
     { ...project, onPaymentPlan: project.paymentPlan != null },
     project.status === "APPROVED" ? await remindersSent(project.id) : 0,
   );
+  // An order paid once, when it is ready; and, on a report, the papers that can be added to it.
+  const payOnce = paysOnce(project);
+  const papers = isOpenRegistration(project.registrationStage)
+    ? null
+    : await papersOffer({ id: project.id, status: project.status, serviceCode: project.service.serviceCode, intakeFormTemplate: project.service.intakeFormTemplate }).catch(() => null);
   // A registration is not work yet: only Activate moves it on (or a cancellation).
   const registration = project.registrationStage ? await getRegistrationView(project.id) : null;
   const registrationOpen = isOpenRegistration(project.registrationStage);
@@ -385,6 +393,7 @@ export default async function ProjectDetailPage({
             {isSuperAdmin && trustRefusals(project, "x".repeat(TRUST_REASON_MIN)).length === 0 ? (
               <StartOnTrust projectCode={project.projectId} />
             ) : null}
+            {papers ? <AddPapers projectCode={project.projectId} offer={papers} canPayWhenReady={isSuperAdmin} /> : null}
             <ProjectTestControls
               code={project.projectId}
               flag={project.testFlaggedAt ? { at: project.testFlaggedAt.toISOString(), byName: flaggedByName, note: project.testFlagNote } : null}
@@ -405,13 +414,14 @@ export default async function ProjectDetailPage({
       {holdView ? (
         <BalanceHoldCard
           code={project.projectId}
-          label={holdView.label}
+          label={payOnce ? holdView.label.replace(BALANCE_HOLD_TEXT.title, PAPERS_ORDER_TEXT.holdTitle) : holdView.label}
           since={holdView.since?.toISOString() ?? null}
           remindersSent={holdView.remindersSent}
           nextReminderDay={holdView.nextReminderDay}
-          owed={formatNaira(project.balanceAmount)}
-          paidUnverified={project.balanceStatus === "Paid"}
-          canDeliver={canDeliverWithoutBalance(effectiveRole(session?.user?.role))}
+          owed={formatNaira(amountOwedAtHold(project))}
+          payOnce={payOnce}
+          paidUnverified={payOnce ? project.downpaymentStatus === "Paid" : project.balanceStatus === "Paid"}
+          canDeliver={!payOnce && canDeliverWithoutBalance(effectiveRole(session?.user?.role))}
         />
       ) : null}
 

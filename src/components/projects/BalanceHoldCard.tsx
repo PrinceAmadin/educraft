@@ -6,6 +6,7 @@ import { LuHourglass, LuLoaderCircle, LuCircleAlert } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { BALANCE_HOLD_TEXT } from "@/lib/balance-hold";
+import { PAPERS_ORDER_TEXT } from "@/lib/publication/papers-order-rules";
 
 export interface BalanceHoldCardProps {
   code: string;
@@ -15,6 +16,8 @@ export interface BalanceHoldCardProps {
   nextReminderDay: number | null;
   /** The balance owed, formatted. */
   owed: string;
+  /** Paid once, when it is ready: the whole price is owed, not a balance. */
+  payOnce?: boolean;
   /** The client marked it paid and finance has not verified it yet. */
   paidUnverified: boolean;
   /** CEO or COO: may deliver before the balance is paid. */
@@ -72,7 +75,7 @@ export function BalanceHoldCard(props: BalanceHoldCardProps) {
           <p className="text-sm font-semibold text-foreground">{props.label}</p>
           <p className="text-[13px] text-muted-foreground">{BALANCE_HOLD_TEXT.staffDetail}</p>
           <p className="text-[13px] text-muted-foreground">
-            Balance owed <span className="font-mono tabular-nums text-foreground">{props.owed}</span>
+            {props.payOnce ? PAPERS_ORDER_TEXT.holdOwed : "Balance owed"} <span className="font-mono tabular-nums text-foreground">{props.owed}</span>
             {props.since ? ` · since ${new Date(props.since).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : null}
             {reminders ? ` · ${reminders}` : null}
           </p>
