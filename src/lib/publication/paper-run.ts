@@ -222,7 +222,6 @@ async function call(run: PaperRun, user: ClaudeContentBlock[], opts: { plan: boo
   });
 }
 
-/** The plans of the order's other papers, so this one takes a different focus. */
 /** Every paper this client already has planned, in this order or another one, so no two are the same study. */
 async function otherPlans(run: PaperRun): Promise<{ n: number; title: string; focus: string }[]> {
   const own = await db.project.findUniqueOrThrow({ where: { id: run.projectId }, select: { clientId: true } });

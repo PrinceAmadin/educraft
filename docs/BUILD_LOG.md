@@ -801,6 +801,6 @@ The client of a report wants papers drawn from it, paid for separately. Founder'
 - **Writing waits:** `startPaper` refuses a paper drawn from one of our reports until that report is approved (`REPORT_NOT_APPROVED`). The planner is now told about every paper the client has, in any order, not only this one.
 - **New project form:** a publication order takes a number of papers. Before this it charged for one, whatever was agreed.
 - No migration. `npm run check:papers-order` (46). `check:publication` has one failure about retired services that was there before this work.
-- **Verified** on a private local Postgres, nothing on the live database: 34 steps through the real services (both payment terms, online and by finance, two confirmations at once, a lost settling call), the payment provider's answer stubbed. No real payment was made.
+- **Verified** on a private local Postgres, nothing on the live database: 34 steps through the real services (both payment terms, online and by finance, two confirmations at once, a lost settling call), the payment provider's answer stubbed. No real payment was made. Ten screens clicked through in a browser (phone width, one desktop), from the Add papers dialog to the client's locked papers; nothing scrolls sideways.
 
 **Next (Phase 2, before any of these papers is written):** journal profiles. Journals do not share one format (IEEE J-BHI, the Elsevier and the Springer titles differ), and HQ builds every paper to one layout.
