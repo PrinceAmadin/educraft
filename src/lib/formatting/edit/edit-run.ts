@@ -18,7 +18,7 @@ import { onVercel, sliceBudgetMs } from "@/lib/host";
 import { lookupWorkByDoi, titleLookup } from "@/lib/openalex";
 import { pool, voiceRules } from "@/lib/quality/chapter-ai";
 import { WORDS_PER_PAGE } from "@/lib/degree-level";
-import { applyProposed, chunksOf, chunkText, EDIT_STEPS, EDIT_SUBSYSTEM, EDIT_TEXT, EDITS_SCHEMA, foundLine, MAX_AGAIN, mechanicalEdits, mustGo, parseEdits, scanParagraphs, type RefusedEdit } from "./pass";
+import { applyProposed, capFor, chunksOf, chunkText, EDIT_STEPS, EDIT_SUBSYSTEM, EDIT_TEXT, EDITS_SCHEMA, foundLine, MAX_AGAIN, mechanicalEdits, mustGo, parseEdits, scanParagraphs, type RefusedEdit } from "./pass";
 import { isWebPage, judgeEntry, matchChecks, parseEntry, referenceKeyOf, type ReferenceCheck } from "./references";
 import { editableOf, editScript, withoutMarks, type EditScript, type TextEdit } from "./word-edits";
 
@@ -78,12 +78,6 @@ export const emptyEdit = (cap: number | null = null): EditState => ({
 });
 export const readEdit = (v: Prisma.JsonValue | null | undefined): EditState | null => (v && typeof v === "object" && !Array.isArray(v) ? ({ ...emptyEdit(), ...(v as unknown as Partial<EditState>) } as EditState) : null);
 export const asJson = (s: EditState) => s as unknown as Prisma.InputJsonValue;
-
-/** What editing one order may cost: ₦30 a page, never under ₦600. The founder can set another figure on the order. */
-export const CAP_PER_PAGE_NAIRA = 30;
-export const MIN_CAP_NAIRA = 600;
-export const MAX_CAP_NAIRA = 50_000;
-export const capFor = (pages: number | null, own: number | null): number => own ?? Math.max(MIN_CAP_NAIRA, CAP_PER_PAGE_NAIRA * (pages ?? 0));
 
 export async function editSpend(projectDbId: string): Promise<number> {
   const agg = await db.aiUsageLog.aggregate({ where: { projectId: projectDbId, subsystem: EDIT_SUBSYSTEM }, _sum: { costNaira: true } });
@@ -184,7 +178,7 @@ export async function runEditJob(runId: string): Promise<void> {
     };
     if (!s.chunks) {
       s.chunks = chunks.length;
-      s.mechanical = mechanicalEdits(paras, texts, script.vocabulary);
+      s.mechanical = mechanicalEdits(paras, texts);
       keep();
       await job.save();
     }
@@ -210,10 +204,11 @@ export async function runEditJob(runId: string): Promise<void> {
         usage: { projectId: row.projectId, subsystem: EDIT_SUBSYSTEM, step },
       });
       const reply = parseEdits(raw);
-      const r = applyProposed(paras, texts, chunk, reply.edits, script.vocabulary);
+      const r = applyProposed(paras, texts, chunk, reply.edits);
       s.made += r.made;
       s.refused = [...s.refused.filter((x) => step === EDIT_STEPS.pass || !mine.has(x.paragraph)), ...r.refused];
-      for (const n of reply.notes) {
+      // The second round sees the same paragraphs: its notes would only repeat the first ones.
+      for (const n of step === EDIT_STEPS.pass ? reply.notes : []) {
         const p = paras[n.paragraph - 1];
         if (!s.notes.some((x) => x.note === n.note)) s.notes.push({ chapter: p?.chapter ?? null, near: p ? withoutMarks(texts[n.paragraph - 1]).slice(0, 90) : "", note: n.note });
       }
@@ -254,7 +249,9 @@ export async function runEditJob(runId: string): Promise<void> {
       await job.save();
     }
     while (s.stage === "again") {
-      const flagged = [...new Set(scanParagraphs(paras, texts).filter(mustGo).map((f) => f.paragraph - 1))].sort((a, b) => a - b);
+      // What the check still finds, and once more every paragraph whose correction was refused: its mistakes are still in it.
+      const refused = s.again === 0 ? s.refused.map((r) => r.paragraph) : [];
+      const flagged = [...new Set([...scanParagraphs(paras, texts).filter(mustGo).map((f) => f.paragraph), ...refused])].map((n) => n - 1).filter((k) => k >= 0 && k < paras.length).sort((a, b) => a - b);
       if (!flagged.length || s.again >= MAX_AGAIN) {
         s.stage = "references";
         await job.save();
@@ -303,8 +300,10 @@ export async function runEditJob(runId: string): Promise<void> {
     }
     s.finishedAt = new Date().toISOString();
     s.error = null;
-    await job.save("DONE");
+    // The copy is rebuilt before the job is called done, so nobody is shown a finished job beside the old copy.
+    await job.save();
     await formatOrder(row.projectId);
+    await job.save("DONE");
   } catch (e) {
     if (e instanceof LeaseLost) return;
     s.error = (e instanceof Error ? e.message : String(e)).slice(0, 500);
@@ -314,10 +313,12 @@ export async function runEditJob(runId: string): Promise<void> {
       console.error("[editing] a step failed", row.projectId, s.error);
     }
     const stop = cap || s.failures >= MAX_FAILURES;
-    await job.save(stop ? "STOPPED" : "RUNNING").catch(() => undefined);
+    await job.save().catch(() => undefined);
     // What was edited before it stopped is already worth downloading.
-    if (stop) await formatOrder(row.projectId).catch((err) => console.error("[editing] could not rebuild the copy", err));
-    else if (!onVercel()) {
+    if (stop) {
+      await formatOrder(row.projectId).catch((err) => console.error("[editing] could not rebuild the copy", err));
+      await job.save("STOPPED").catch(() => undefined);
+    } else if (!onVercel()) {
       // A busy or dropped service gets a moment before the same call is tried again.
       await new Promise((r) => setTimeout(r, 10_000 * s.failures));
       await job.release();

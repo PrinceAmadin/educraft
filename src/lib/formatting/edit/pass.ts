@@ -20,6 +20,12 @@ export const CHUNK_WORDS = 1_500;
 /** After the first pass, what the free scan still finds goes back at most this many times. */
 export const MAX_AGAIN = 2;
 
+/** What editing one order may cost: ₦30 a page, never under ₦600. The founder can set another figure on the order. */
+export const CAP_PER_PAGE_NAIRA = 30;
+export const MIN_CAP_NAIRA = 600;
+export const MAX_CAP_NAIRA = 50_000;
+export const capFor = (pages: number | null, own: number | null): number => own ?? Math.max(MIN_CAP_NAIRA, CAP_PER_PAGE_NAIRA * (pages ?? 0));
+
 // ─── The free scan over a client's paragraphs ────────────────────────────────
 
 /** The paragraphs as the voice scan reads them; `paragraph` in a finding is the 1-based place in `paras`. */
@@ -54,13 +60,18 @@ function differs(a: string[], b: string[]): { gone?: string; came?: string } | n
   return null;
 }
 
+/** "6 months" and "six months" are the same figure. */
+const AS_DIGITS: Record<string, string> = { two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10", eleven: "11", twelve: "12", fifteen: "15", twenty: "20", thirty: "30", forty: "40", fifty: "50", sixty: "60", seventy: "70", eighty: "80", ninety: "90" };
 const NUMBER_WORD = /\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|trillion|half|quarter|third|double|triple|twice)s?\b/gi;
-export const numbersIn = (s: string): string[] => [...(s.match(/\d+(?:[.,]\d+)*/g) ?? []).map((n) => n.replace(/,(?=\d{3}\b)/g, "")), ...(s.match(NUMBER_WORD) ?? []).map((w) => w.toLowerCase())];
+export const numbersIn = (s: string): string[] => [...(s.match(/\d+(?:[.,]\d+)*/g) ?? []).map((n) => n.replace(/,(?=\d{3}\b)/g, "")), ...(s.match(NUMBER_WORD) ?? []).map((w) => AS_DIGITS[w.toLowerCase()] ?? w.toLowerCase())];
 export const citationKeys = (s: string): string[] => citationsIn(s).map((c) => `${c.author.replace(/['’]s$/, "")}, ${c.year}`);
 const bracketCites = (s: string): string[] => (s.match(/\[\d[\d,\s–-]*\]/g) ?? []).map((x) => x.replace(/\s/g, ""));
 const quotes = (s: string): string[] => [...s.matchAll(/“([^”]{3,})”|"([^"]{3,})"/g)].map((m) => oneSpace(m[1] ?? m[2]));
 const oneSpace = (s: string) => s.replace(/\s+/g, " ").trim();
-const negations = (s: string) => (s.toLowerCase().replace(/\bcan not\b/g, "cannot").replace(/\bnot only\b/g, "").match(/\b(?:not|no|never|cannot|without|neither|nor|none)\b|n['’]t\b/g) ?? []).length;
+const negations = (s: string) => (s.toLowerCase().replace(/\bcan not\b/g, "cannot").replace(/\bnot only\b/g, "").match(/\b(?:not|no|never|cannot|without|neither|nor|none)\b|n['’]t\b|\b(?:do|does|did|ca|wo|is|are|was|were|has|have|had|could|would|should)nt\b/g) ?? []).length;
+/** Words that make a claim wider, narrower or less sure. One that comes in changes what the student said. */
+const SCOPE = /\b(?:often|usually|always|sometimes|rarely|seldom|mostly|mainly|largely|most|all|every|only|some|partly|part of|likely|probably|possibly|perhaps|may|might|significantly|substantially|greatly)\b/gi;
+const scopeWords = (s: string): string[] => (s.match(SCOPE) ?? []).map((w) => w.toLowerCase());
 
 /** Letters that must change to turn one word into another, counted only as far as 3. */
 function farApart(a: string, b: string): boolean {
@@ -75,7 +86,7 @@ function farApart(a: string, b: string): boolean {
 }
 
 /** Why this paragraph may not become that one; null when every fact in it is still there and none was added. */
-export function editRefusal(before: string, after: string, vocabulary: ReadonlySet<string>): string | null {
+export function editRefusal(before: string, after: string): string | null {
   if (before === after) return "nothing changes";
   if (!withoutMarks(after)) return "it would empty the paragraph";
   if ((before.match(MARKS) ?? []).join() !== (after.match(MARKS) ?? []).join()) return "a picture, equation or note would be lost";
@@ -88,14 +99,16 @@ export function editRefusal(before: string, after: string, vocabulary: ReadonlyS
   const q = differs(quotes(b), quotes(a));
   if (q) return "a quotation would change";
   if (negations(a) !== negations(b)) return 'a "not" would be added or lost, which can turn the meaning round';
-  // A name or an abbreviation the student never wrote.
-  const own = (b.match(/\p{Lu}[\p{L}\p{N}]*/gu) ?? []).map((w) => w.toLowerCase());
+  const had = bag(scopeWords(b));
+  for (const [w, k] of bag(scopeWords(a))) if ((had.get(w) ?? 0) < k) return `"${w}" would be added, which changes how far the claim goes`;
+  // A name or an abbreviation that is not in this paragraph: a place or a body put in is a new claim, even when the student names it elsewhere.
+  const own = (b.match(/[\p{L}\p{N}]+/gu) ?? []).map((w) => w.toLowerCase());
   for (const m of a.matchAll(/(?<=[\p{L}\p{N},;:)”"'’]\s+)\p{Lu}[\p{L}\p{N}]+|\b\p{Lu}{2,}\b/gu)) {
     const w = m[0].toLowerCase();
-    if (!vocabulary.has(w) && !own.some((o) => !farApart(o, w))) return `"${m[0]}" is not in the student's document`;
+    if (!own.some((o) => o === w || (w.length > 4 && !farApart(o, w)))) return `the name "${m[0]}" is not in that paragraph`;
   }
   if (a.length > b.length * 1.4 + 60) return "it is much longer than what the student wrote";
-  if (b.length > 120 && a.length < b.length * 0.6) return "it would cut too much of what the student wrote";
+  if (b.length > 120 && a.length < b.length * 0.45) return "it would cut too much of what the student wrote";
   return null;
 }
 
@@ -116,6 +129,7 @@ export const EDIT_TEXT = {
       "",
       "NEVER:",
       "- add, remove or change a fact, figure, date, unit, name, finding, claim, citation, reference or quotation. If a claim needs a source, or a figure looks wrong, write a note; never supply one yourself;",
+      "- make a sentence say more, or less, than it says. No cause, effect, reason, place, amount or limit that is not in the sentence already ('part of', 'most', 'in Nigeria', 'which reduces losses'). When a sentence is empty or promotional, keep its one plain point and drop the rest: 'plays a crucial role in the ever-evolving landscape of food security' becomes 'is important to food security', never a benefit you thought of;",
       "- turn what is planned into what was done, or the reverse: a proposal stays in the future tense;",
       "- change technical terms, names of tools and standards, abbreviations, or words inside quotation marks;",
       "- change headings, captions or tables. They are shown only so you know where you are;",
@@ -133,7 +147,7 @@ export const EDIT_TEXT = {
       "",
       "THE TEXT. Only the paragraphs marked ¶ may be edited.",
       a.text,
-      ...(a.found.length ? ["", "FOUND BY OUR CHECK. Each of these must be gone after your edits:", ...a.found.map((f) => `- ${f}`)] : []),
+      ...(a.found.length ? ["", "FOUND BY OUR CHECK. Each of these must be gone after your edits. Where the advice asks for a fact, figure or source, do not supply one and do not write a note about it: say the plain point and drop the rest.", ...a.found.map((f) => `- ${f}`)] : []),
     ].join("\n"),
   again: (refused: string[]) => ["", "THESE EDITS WERE REFUSED BEFORE. Correct the sentence another way, with every figure, citation and name kept:", ...refused.map((r) => `- ${r}`)].join("\n"),
   toolName: "record_edits",
@@ -246,11 +260,11 @@ export function chunkText(script: EditScript, texts: readonly string[], chunk: r
 export const foundLine = (f: VoiceFinding) => `¶${f.paragraph}: ${f.fix} "${f.quote}"`;
 
 /** What code can correct by itself, before anything is asked of Claude. */
-export function mechanicalEdits(paras: readonly EditableParagraph[], texts: string[], vocabulary: ReadonlySet<string>): number {
+export function mechanicalEdits(paras: readonly EditableParagraph[], texts: string[]): number {
   let fixed = 0;
   paras.forEach((p, k) => {
     const r = fixMechanicalVoice(texts[k]);
-    if (!r.fixed || editRefusal(texts[k], r.text, vocabulary) || !planEdit(p.shown, r.text).ok) return;
+    if (!r.fixed || editRefusal(texts[k], r.text) || !planEdit(p.shown, r.text).ok) return;
     texts[k] = r.text;
     fixed += r.fixed;
   });
@@ -264,7 +278,7 @@ export interface RefusedEdit {
 }
 
 /** Makes the proposed edits on `texts` (in place), one by one, refusing any that is not safe. */
-export function applyProposed(paras: readonly EditableParagraph[], texts: string[], chunk: readonly number[], edits: readonly ProposedEdit[], vocabulary: ReadonlySet<string>): { made: number; refused: RefusedEdit[] } {
+export function applyProposed(paras: readonly EditableParagraph[], texts: string[], chunk: readonly number[], edits: readonly ProposedEdit[]): { made: number; refused: RefusedEdit[] } {
   const allowed = new Set(chunk);
   const refused: RefusedEdit[] = [];
   let made = 0;
@@ -288,7 +302,7 @@ export function applyProposed(paras: readonly EditableParagraph[], texts: string
     if (/[—]/.test(e.replace) && !/[—]/.test(e.find)) e.replace = e.replace.replace(/\s*—\s*/g, ", ");
     const next = now.slice(0, at) + e.replace + now.slice(at + e.find.length);
     if (next === now) continue;
-    const why = editRefusal(now, next, vocabulary);
+    const why = editRefusal(now, next);
     if (why) {
       no(why);
       continue;

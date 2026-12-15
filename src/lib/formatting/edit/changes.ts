@@ -11,7 +11,7 @@ import JSZip from "jszip";
 import { classify, type Block } from "../engine/classify";
 import { all, isW, kid, kids, oneLine, parseXml, readStyles, textOf, unwrap } from "../engine/dom";
 import { wordsOf } from "../engine/fidelity";
-import { citationKeys } from "./pass";
+import { citationKeys, numbersIn } from "./pass";
 
 export interface ChangedParagraph {
   chapter: number | null;
@@ -63,7 +63,7 @@ interface Doc {
 
 /** A heading's number and a caption's number are set by the layout, so they are not the student's figures. */
 const unnumbered = (b: Block) =>
-  ["h1", "h2", "h3"].includes(b.role) ? b.text.replace(/^\s*\d{1,2}(?:\.\d{1,2})*\.?\s*(?=\D)/, "") : /caption$/.test(b.role) ? b.text.replace(/^(table|figure|fig\.?|plate)\s*\d+(?:\s*[.\-]\s*\d+)*[a-z]?\s*[:.\-–—]*\s*/i, "") : b.text;
+  ["h1", "h2", "h3"].includes(b.role) ? b.text.replace(/^\s*chapter\s+(?:\d+|[ivx]+|[a-z]+)\b\s*[:.\-–—]*\s*(?=\S)/i, "").replace(/^\s*\d{1,2}(?:\.\d{1,2})*\.?\s*(?=\D)/, "") : /caption$/.test(b.role) ? b.text.replace(/^(table|figure|fig\.?|plate)\s*\d+(?:\s*[.\-]\s*\d+)*[a-z]?\s*[:.\-–—]*\s*/i, "") : b.text;
 
 async function read(bytes: Uint8Array): Promise<Doc> {
   const zip = await JSZip.loadAsync(bytes);
@@ -144,7 +144,7 @@ function fewer(a: Map<string, { n: number; where: string }>, b: Map<string, { n:
   }
   return out.slice(0, MAX_LIST);
 }
-const digits = (t: string) => (t.replace(LABEL, " ").match(/\d+(?:[.,]\d+)*/g) ?? []).map((n) => n.replace(/,(?=\d{3}\b)/g, ""));
+const digits = (t: string) => numbersIn(t.replace(LABEL, " "));
 
 /** The finished file against the client's. */
 export async function changeReport(original: Uint8Array, finished: Uint8Array): Promise<ChangeReport> {
@@ -198,4 +198,4 @@ export async function changeReport(original: Uint8Array, finished: Uint8Array): 
 }
 
 /** Is there anything a person must look at before the client does? */
-export const needsALook = (c: ChangeReport) => Boolean(c.removed.length || c.numbersLost.length || c.numbersAdded.length || c.citationsLost.length || c.citationsAdded.length || c.lost.length);
+export const needsALook = (c: ChangeReport) => Boolean(c.removed.length || c.added.length || c.numbersLost.length || c.numbersAdded.length || c.citationsLost.length || c.citationsAdded.length || c.lost.length);

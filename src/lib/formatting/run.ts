@@ -26,7 +26,8 @@ import { checkDocument } from "./engine/checks";
 import { compareWords } from "./engine/fidelity";
 import { contentIssues, type ContentIssue } from "./engine/content-issues";
 import { changeReport, type ChangeReport } from "./edit/changes";
-import { asJson, capFor, checkEntries, editSpend, emptyEdit, MAX_CAP_NAIRA, readEdit, startEditJob, type EditNote, type EditState, type EditStatus } from "./edit/edit-run";
+import { asJson, checkEntries, editSpend, emptyEdit, readEdit, startEditJob, type EditNote, type EditState, type EditStatus } from "./edit/edit-run";
+import { capFor, MAX_CAP_NAIRA } from "./edit/pass";
 import { referenceKeyOf, settled, type ReferenceCheck } from "./edit/references";
 import { applyEdits } from "./edit/word-edits";
 import { referenceEntries, sourceCheck, writingChecks } from "./edit/writing-checks";
@@ -483,7 +484,7 @@ export async function formattingView(projectDbId: string, staff: boolean): Promi
         : running
           ? "The writing is being edited now."
           : blocked
-            ? "Correct the rules below in Word first, then upload your version."
+            ? "Correct the rules listed here in Word first, then upload your version."
             : null,
     edit: await editPart(),
   };

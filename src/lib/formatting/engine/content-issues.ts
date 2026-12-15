@@ -31,14 +31,17 @@ const group = (id: string, title: string, note: string, all: string[]): ContentI
 /** Which findings of the writing scan are worth a student's time; a thin paragraph or a weak verb is an editor's business. */
 const STOCK: ReadonlySet<VoiceRule> = new Set(["opener", "promotional", "transition", "meta", "hollow"]);
 
-/** Citations against the reference list, both ways, only where the work cites by author and year. */
-export function citationsAgainstList(st: Structure): { missing: string[]; uncited: string[] } {
+/**
+ * Citations against the reference list, both ways, only where the work cites by author and year.
+ * `atLeast`: how many citations and entries there must be before that is taken as settled.
+ */
+export function citationsAgainstList(st: Structure, atLeast = 3): { missing: string[]; uncited: string[] } {
   const text = st.blocks.filter((b) => b.region === "body" && b.role !== "contents").map((b) => b.text).join("\n");
   const refs = st.blocks.filter((b) => b.role === "reference").map((b) => b.text);
   const keys = refs.map((r) => nameKey(r));
   // "Denning's (1987) model" cites Denning.
   const cites = citationsIn(text).map((c) => ({ ...c, name: nameKey(c.author.replace(/['’]s$/, "")) }));
-  if (cites.length < 3 || refs.length < 3) return { missing: [], uncited: [] };
+  if (cites.length < atLeast || refs.length < atLeast) return { missing: [], uncited: [] };
   const yearIn = (key: string, year: string) => (/^n/i.test(year) ? /nd/.test(key) : key.includes(year.replace(/[a-z]$/, "")));
   const said = nameKey(text);
   return {

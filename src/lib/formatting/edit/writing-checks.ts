@@ -71,7 +71,7 @@ export function writingChecks(st: Structure): CheckResult[] {
   }
   const voice = voiceCheck(scanParagraphs(prose.map((b) => ({ chapter: b.chapter, section: sections.get(b) ?? null, role: b.role, region: "body" as const })), prose.map((b) => b.text)).filter(mustGo));
 
-  const { missing, uncited } = citationsAgainstList(st);
+  const { missing, uncited } = citationsAgainstList(st, prose.some((b) => /\[\d{1,3}(?:[,\s–-]+\d{1,3})*\]/.test(b.text)) ? 3 : 1); // a work that cites by [1] has few names to match
   return [
     { ...voice, id: "VOICE", title: rule("VOICE").title, issues: voice.issues.filter((i) => i.level === "FAIL"), summary: voice.status === "FAIL" ? `${voice.issues.length} sentence${voice.issues.length === 1 ? "" : "s"} to rewrite.` : rule("VOICE").title },
     make("CITES", [...new Set(missing)].map((m) => ({ message: "Cited, but not in the reference list.", quote: m }))),

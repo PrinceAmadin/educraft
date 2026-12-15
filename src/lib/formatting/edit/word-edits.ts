@@ -159,8 +159,6 @@ export interface EditableParagraph {
 export interface EditScript {
   items: ({ kind: "edit"; para: EditableParagraph } | { kind: "context"; role: Role; text: string; chapter: number | null })[];
   structure: Structure;
-  /** Every word of the file, lower case: a name that is not among them was invented. */
-  vocabulary: Set<string>;
 }
 
 /** The student's own pages that are prose. A declaration or certification has a fixed wording and signatures. */
@@ -191,11 +189,9 @@ export async function editScript(bytes: Uint8Array): Promise<EditScript> {
   }
   const structure = classify(body, readStyles(await read("word/styles.xml")), await read("word/numbering.xml"));
   const items: EditScript["items"] = [];
-  const vocabulary = new Set<string>();
   let section: string | null = null;
   let page: string | null = null;
   for (const b of structure.blocks) {
-    for (const w of b.text.match(/[\p{L}\p{N}]+/gu) ?? []) vocabulary.add(w.toLowerCase());
     if (["h1", "h2", "h3", "appendix"].includes(b.role)) {
       section = b.text;
       if (b.role !== "h2" && b.role !== "h3") page = b.text;
@@ -213,7 +209,7 @@ export async function editScript(bytes: Uint8Array): Promise<EditScript> {
     if (!prose || !s || i === undefined || isCode(b.text) || withoutMarks(s.text).split(" ").length < 3) continue;
     items.push({ kind: "edit", para: { i, shown: s, text: s.text, role: b.role, region: b.region as "prelim" | "body", chapter: b.chapter, section } });
   }
-  return { items, structure, vocabulary };
+  return { items, structure };
 }
 
 export const editableOf = (s: EditScript): EditableParagraph[] => s.items.flatMap((x) => (x.kind === "edit" ? [x.para] : []));

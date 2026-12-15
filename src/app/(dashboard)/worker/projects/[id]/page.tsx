@@ -84,7 +84,7 @@ export default async function WorkerAssignmentPage({
   if (!project) notFound();
 
   const { pause: clockStop, deadline, info, finished } = deadlineView(project);
-  const clientFiles = project.files.filter((f) => f.category === "from_client" || f.category === "department_outline");
+  const clientFiles = project.files.filter((f) => f.category === "from_client" || f.category === "department_outline" || f.category === "manuscript");
   // Links pasted before uploads existed; new work lives in Documents.
   const earlierLinks = project.files.filter((f) => f.category === "from_worker" && !f.deliverableId);
   const showRevisionFeedback = project.status === "REVISION_NEEDED" && project.qaNotes;
@@ -413,7 +413,9 @@ export default async function WorkerAssignmentPage({
                       ? WRITTEN_PAPERS_TEXT.uploadIntro
                       : formatTierFor(project.service.serviceCode) === "FORMAT_ONLY"
                         ? "Upload the finished Word file here. HQ checks it against the formatting rules and the client's own words before it goes to the QA review."
-                        : undefined
+                        : formatTierFor(project.service.serviceCode)
+                          ? "Upload the finished Word file here. HQ checks the layout, the writing and the references, and shows you what changed against the client's file, before it goes to the QA review."
+                          : undefined
                   }
                 />
                 {earlierLinks.length > 0 ? (
