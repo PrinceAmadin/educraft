@@ -791,6 +791,19 @@ The founder's review of EC-00032 (a Mode 3 build) after a supervisor would read 
 - **Mode 3 appendices**: nothing is written (no SOURCE_CODE, USER_MANUAL or TEST_CASES; Engineering keeps sample calculations). `buildProjectFiles` carries the screenshots of the latest pause only and no Word notes, and says what it left out.
 - Checks: `check:quality` (ST7 cases), `check:prompts` (notes and the diagram guard), `check:appendices` (Mode 3 lists, latest-pause pictures), `check:dataform` (build requests and formats), `check:prompts` (NALT law keeps its own Chapter Five). Fixtures lose their 5.5/5.6 and 5.3 Further Study sections.
 
+## Journal profiles: a paper follows its journal's own rules (15 Dec 2026, founder, from EC-00032)
+
+Journals do not share one format, and Scopus is an index, not a format. Each paper now picks a journal, and that journal's confirmed rules drive the plan, the checks and the Word file.
+
+- **Journals page** (`/admin/journals`, founder and COO): add a journal, upload its guide for authors saved from a browser (PDF, Word or text, 8 MB), and Claude proposes each rule with the guide's own line. A line that is not word for word in the guide drops the rule (`acceptProposals`). A person confirms each rule; an unknown one stays "Not confirmed" and is never guessed. A newer guide never undoes a confirmation. Scopus status is looked up by a person and stored with its date.
+- **Required before writing:** layout, references, abstract limit, AI-use declaration. `startPaper` refuses a journal missing one (`JOURNAL_NOT_READY`) before any credit is spent. The rules are frozen on `PaperRun.journal`, so a later edit never changes a written paper.
+- **Layouts:** `JOURNAL_SINGLE` (A4, one column, double spaced, 1. / 1.1 headings), `JOURNAL_IEEE` (Letter, two columns, Roman headings) and the old two-column `PUBLICATION`, now called "General manuscript" for a paper with no journal. `fmt.journal` replaces "is it PUBLICATION" in the formatting checks.
+- **References:** `journal-citations.ts` turns the author-date text into numbered [1] (Vancouver or IEEE, in order of appearance) or APA 7th at build time. A citation that could mean two works is left as written, never guessed.
+- **Honesty rules:** when the report says its data were simulated (`saysSimulated`), the abstract and method must say so; the prompt forbids a claim stronger than the report's. Every new paper prints an AI-use declaration before its references; the other statements a journal asks for are printed as "[The authors to state: ...]".
+- **Release gate** (`paperReleaseRefusals`, in `reviewVersion`): reads the very Word file being released. Refused without the author's recorded approval, the AI declaration, the simulated-data statement, or with a required rule unconfirmed. A paper started before this (`journal` null, e.g. EC-00035) keeps its old release rules.
+- Migration `20261215210000_journal_profiles` (additive). `npm run check:journal-profile` (115; `-- --out <dir>` writes one file per layout). `npm run journals:seed` adds the six journals from the research, every rule unconfirmed.
+- **Verified** on a private local Postgres: 29 steps through the real services with Claude's answers stubbed. All four built files opened in Word. No live Claude run has read a real guide or written a journal paper yet.
+
 ## Papers added to an existing report (15 Dec 2026, founder, from EC-00032)
 
 The client of a report wants papers drawn from it, paid for separately. Founder's calls: the papers are **their own order, linked** to the report; **when the client pays is chosen per order**; EC-00032 gets 3 new papers on top of EC-00035.

@@ -80,6 +80,8 @@ npm run check:appendices       # The appendix writer: written kinds per departme
 npm run check:nalt             # The NALT law rules vs the guide and the professor-corrected benchmark: headings, the mandatory chapters' sections, footnote collection, citation signals (the benchmark's own 446 footnotes), density, the bibliography classifier, the loader's wording (no DB, no Claude, no Word)
 npm run check:paper            # The publication arm: the plan validator, the part grouping, PQ10 report wording, PQ13 every number traced to the report, PQ9 citations, and a paper written in the prompt's own output format built and judged by the 73 formatting rules (no DB, no Claude)
 npm run check:papers-order     # Papers added to a report as their own linked order: the price, who may add them, the one payment when they are ready (settled once, delivers), the full amount in reminders, client wording (no DB)
+npm run check:journal-profile  # Journal profiles: a rule kept only with its line in the guide, limits, simulated data, the release gate, numbered/APA references, one paper per layout judged by the formatting rules (no DB, no Claude; -- --out <dir> writes the .docx files)
+npm run journals:seed          # Dry run: the six journals researched for EC-00032, every rule unconfirmed (add -- --apply; never touches one already there)
 npm run check:ent              # The ENT arm (business proposal / feasibility report): the finance maths (every table adds up, the balance sheet balances, the student's capital is a hard constraint), naira in words, the inputs validator, the brief and the cover, the part plan, table placement, ENT1-7 + voice, and a fixture report built and read back against the formatting rules (no DB, no Claude; -- --out <dir> writes the .docx)
 npm run check:topic-change     # Topic and scope changes (10 Dec 2026): the CEO's fee table, REFINE (one free) / EXPAND (no default fee) / REDUCE / REPLACE (paid money carries over + restart fee by chapters written, 45% of the new total first), the chapter scan, chapters sent back, the order of steps (no DB, no Claude)
 npm run check:trust-start      # Started on trust: who may start an unpaid order, the client seeing an unpaid order (status, updates) until they pay, the one pipeline guard it opens (no DB)
@@ -123,7 +125,7 @@ Four executive roles run HQ (RBAC Phase 1, Sept 2026 — spec: `DATA/EDUCRAFT_RB
 | Tab / route | SUPER_ADMIN | CO_CEO_CFO | HOG | COO |
 |---|---|---|---|---|
 | Command Center `/admin` | Full | — | — | — |
-| Projects `/admin/projects` · QA `/admin/qa` · Research approvals `/admin/research-requests` · Client inbox `/admin/client-inbox` · Workers `/admin/workers` | Full | — | — | Full |
+| Projects `/admin/projects` · QA `/admin/qa` · Research approvals `/admin/research-requests` · Journals `/admin/journals` · Client inbox `/admin/client-inbox` · Workers `/admin/workers` | Full | — | — | Full |
 | Clients `/admin/clients` | Full | Read-only | — | Read-only |
 | Ambassadors `/admin/ambassadors` · Growth `/admin/growth` | Full | — | Full | — |
 | Finance `/admin/finance` (incl. expenses, reconciliation) · AI usage `/admin/finance/ai-usage` | Full | Full | — | — |
