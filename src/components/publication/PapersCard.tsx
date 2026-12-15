@@ -6,6 +6,9 @@ import { LuChevronDown, LuCircleAlert, LuCircleCheck, LuDownload, LuFileText, Lu
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useConfirm } from "@/components/ui/confirm";
+import { Select } from "@/components/ui/select";
+import { CheckboxRow } from "@/components/forms/CheckboxRow";
+import { JOURNAL_TEXT } from "@/lib/publication/journal-rules";
 import { formatDateTime } from "@/lib/utils";
 import type { PaperView } from "@/lib/publication/paper-run";
 import type { PaperCheck } from "@/lib/publication/paper-rules";
@@ -16,6 +19,10 @@ export const PAPERS_CARD_TEXT = {
   intro: "Each paper is written from the client's report by one Claude run, then checked: the abstract and keywords, the five sections, no report wording, every number traced to the report, every citation on the reference list and the 73 formatting rules. Download it, correct it in Word, and release it to the client from the Documents tab.",
   focusLabel: "Focus (optional)",
   focusHint: "Leave blank and the paper takes the strongest focus the report supports. Later papers are told the earlier ones' focus, so they never overlap.",
+  journalLabel: "Journal",
+  journalHint: "The paper is written, checked and laid out to this journal's rules. Choose it before writing: changing it later means writing the paper again.",
+  journalNotReady: "rules to confirm",
+  highlights: "Highlights (send these as a separate file)",
   write: (n: number) => `Write paper ${n}`,
   confirmWrite: (n: number) => ({
     title: `Write paper ${n} now?`,
@@ -55,7 +62,8 @@ export const PAPERS_CARD_TEXT = {
 } as const;
 
 type Credit = { remainingUsd: number; remainingNaira: number; percentRemaining: number; level: "ok" | "low" | "critical" };
-type Response = { papers: PaperView[]; ordered: number; showCost?: boolean; credit?: Credit | null };
+type JournalOption = { id: string; name: string; missing: string[] };
+type Response = { papers: PaperView[]; ordered: number; journals: JournalOption[]; showCost?: boolean; credit?: Credit | null };
 
 const ACTIVE = new Set(["PENDING", "PLANNING", "WRITING"]);
 
@@ -97,9 +105,65 @@ function CheckRow({ check }: { check: PaperCheck }) {
   );
 }
 
-function PaperBlock({ view, endpoint, onChange, specialist, showCost }: { view: PaperView; endpoint: string; onChange: () => void; specialist: boolean; showCost: boolean }) {
+/** The author's approval, recorded by staff: needed before the paper can be released. */
+function AuthorApprovalForm({ view, busy, onSave }: { view: PaperView; busy: boolean; onSave: (body: { author: string; how: string; readIt: boolean; aiUse: boolean }) => Promise<void> }) {
+  const T = JOURNAL_TEXT.approval;
+  const [form, setForm] = React.useState({ author: "", how: "", readIt: false, aiUse: false });
+  if (view.approval) {
+    return (
+      <p className="flex items-start gap-2 text-sm text-foreground">
+        <LuCircleCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-hidden />
+        <span>
+          {T.done(view.approval)} Recorded by {view.approval.recordedBy}, {formatDateTime(view.approval.at)}.
+        </span>
+      </p>
+    );
+  }
+  const n = view.paper;
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void onSave(form);
+      }}
+    >
+      <div>
+        <h4 className="text-sm font-semibold text-foreground">{T.heading}</h4>
+        <p className="text-sm text-muted-foreground">{T.intro}</p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <label htmlFor={`approver-${n}`} className="text-sm font-medium text-foreground">
+            Author who approved it
+          </label>
+          <Input id={`approver-${n}`} value={form.author} onChange={(e) => setForm((f) => ({ ...f, author: e.target.value }))} required minLength={3} maxLength={160} className="min-h-[48px]" />
+        </div>
+        <div className="space-y-1.5">
+          <label htmlFor={`approved-how-${n}`} className="text-sm font-medium text-foreground">
+            How they told you
+          </label>
+          <Input id={`approved-how-${n}`} value={form.how} onChange={(e) => setForm((f) => ({ ...f, how: e.target.value }))} required minLength={3} maxLength={200} placeholder="WhatsApp message, 20 January" className="min-h-[48px]" />
+        </div>
+      </div>
+      <CheckboxRow checked={form.readIt} onChange={(e) => setForm((f) => ({ ...f, readIt: e.target.checked }))} required>
+        {T.readIt}
+      </CheckboxRow>
+      <CheckboxRow checked={form.aiUse} onChange={(e) => setForm((f) => ({ ...f, aiUse: e.target.checked }))} required>
+        {T.aiUse}
+      </CheckboxRow>
+      <Button type="submit" variant="outline" disabled={busy} className="min-h-[48px]">
+        {busy ? <LuLoaderCircle className="h-4 w-4 animate-spin" aria-hidden /> : <LuCircleCheck className="h-4 w-4" aria-hidden />}
+        Record the approval
+      </Button>
+    </form>
+  );
+}
+
+function PaperBlock({ view, endpoint, onChange, specialist, showCost, journals }: { view: PaperView; endpoint: string; onChange: () => void; specialist: boolean; showCost: boolean; journals: JournalOption[] }) {
   const confirm = useConfirm();
   const [focus, setFocus] = React.useState(view.requestedFocus ?? "");
+  const [journalId, setJournalId] = React.useState(view.journal?.id && journals.some((j) => j.id === view.journal!.id) ? view.journal.id : "");
   const [busy, setBusy] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const n = view.paper;
@@ -120,7 +184,7 @@ function PaperBlock({ view, endpoint, onChange, specialist, showCost }: { view: 
 
   async function write(replace: boolean) {
     const ok = await confirm(replace ? PAPERS_CARD_TEXT.confirmRewrite(n) : specialist && !showCost ? PAPERS_CARD_TEXT.specialistConfirm(n) : PAPERS_CARD_TEXT.confirmWrite(n));
-    if (ok) await post({ action: "start", paper: n, focus: focus.trim() || null, replace }, "write");
+    if (ok) await post({ action: "start", paper: n, focus: focus.trim() || null, journalId: journalId || null, replace }, "write");
   }
 
   return (
@@ -163,12 +227,18 @@ function PaperBlock({ view, endpoint, onChange, specialist, showCost }: { view: 
       ) : null}
       {running && view.lastError ? <p className="text-xs text-muted-foreground">{view.lastError}</p> : null}
 
-      {view.focus || view.sourceLabel ? (
+      {view.focus || view.sourceLabel || view.journal ? (
         <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
           {view.sourceLabel ? (
             <>
               <dt className="meta-label">{PAPERS_CARD_TEXT.source}</dt>
               <dd className="min-w-0 break-words text-foreground">{view.sourceLabel}</dd>
+            </>
+          ) : null}
+          {view.journal ? (
+            <>
+              <dt className="meta-label">{PAPERS_CARD_TEXT.journalLabel}</dt>
+              <dd className="min-w-0 text-foreground">{view.journal.id ? view.journal.name : JOURNAL_TEXT.general}</dd>
             </>
           ) : null}
           {view.focus ? (
@@ -201,10 +271,40 @@ function PaperBlock({ view, endpoint, onChange, specialist, showCost }: { view: 
         </div>
       ) : null}
 
+      {view.highlights.length && view.status === "COMPLETED" ? (
+        <div className="text-sm">
+          <p className="font-medium text-foreground">{PAPERS_CARD_TEXT.highlights}</p>
+          <ul className="mt-1 list-disc space-y-1 pl-5 text-muted-foreground">
+            {view.highlights.map((h, i) => (
+              <li key={i}>{h}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {view.status === "COMPLETED" && view.journal && (!specialist || view.approval) ? (
+        <AuthorApprovalForm view={view} busy={busy === "approve"} onSave={(body) => post({ action: "approve", paper: n, ...body }, "approve")} />
+      ) : null}
+
       {!running && specialist && view.status !== "NOT_STARTED" ? <p className="text-sm text-muted-foreground">{PAPERS_CARD_TEXT.askCoo}</p> : null}
 
       {!running && (!specialist || view.status === "NOT_STARTED") ? (
         <div className="space-y-3">
+          <div className="space-y-1.5">
+            <label htmlFor={`journal-${n}`} className="text-sm font-medium text-foreground">
+              {PAPERS_CARD_TEXT.journalLabel}
+            </label>
+            <Select id={`journal-${n}`} value={journalId} onChange={(e) => setJournalId(e.target.value)}>
+              <option value="">{JOURNAL_TEXT.general}</option>
+              {journals.map((j) => (
+                <option key={j.id} value={j.id} disabled={j.missing.length > 0}>
+                  {j.name}
+                  {j.missing.length ? ` (${PAPERS_CARD_TEXT.journalNotReady})` : ""}
+                </option>
+              ))}
+            </Select>
+            <p className="text-xs text-muted-foreground">{PAPERS_CARD_TEXT.journalHint}</p>
+          </div>
           <div className="space-y-1.5">
             <label htmlFor={`focus-${n}`} className="text-sm font-medium text-foreground">
               {PAPERS_CARD_TEXT.focusLabel}
@@ -290,7 +390,7 @@ export function PapersCard({ endpoint, specialist = false }: { endpoint: string;
       {data ? (
         <div className="divide-y divide-border/60">
           {data.papers.map((p) => (
-            <PaperBlock key={`${p.paper}-${p.status}-${p.completedAt ?? ""}`} view={p} endpoint={endpoint} onChange={() => void load()} specialist={specialist} showCost={!specialist || Boolean(data.showCost)} />
+            <PaperBlock key={`${p.paper}-${p.status}-${p.completedAt ?? ""}`} view={p} journals={data.journals ?? []} endpoint={endpoint} onChange={() => void load()} specialist={specialist} showCost={!specialist || Boolean(data.showCost)} />
           ))}
         </div>
       ) : null}

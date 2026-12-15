@@ -10,6 +10,7 @@
 import {
   Activity,
   BookCheck,
+  BookMarked,
   ClipboardCheck,
   CreditCard,
   FolderKanban,
@@ -52,6 +53,7 @@ export const ADMIN_SIDEBAR: NavSection[] = [
       { label: "Projects", href: "/admin/projects", icon: FolderKanban, matchNested: true, roles: [SA, COO] },
       { label: "QA Review", href: "/admin/qa", icon: ClipboardCheck, matchNested: true, roles: [SA, COO] },
       { label: "Research approvals", href: "/admin/research-requests", icon: BookCheck, roles: [SA, COO] },
+      { label: "Journals", href: "/admin/journals", icon: BookMarked, matchNested: true, roles: [SA, COO] },
       { label: "Client inbox", href: "/admin/client-inbox", icon: Inbox, roles: [SA, COO] },
       { label: "Clients", href: "/admin/clients", icon: Users, matchNested: true, roles: [SA, CFO, COO] },
       { label: "Workers", href: "/admin/workers", icon: UserCog, matchNested: true, roles: [SA, COO] },

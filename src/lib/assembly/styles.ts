@@ -69,7 +69,7 @@ const run = { font: FONT, size: SIZE, sizeComplexScript: SIZE, color: BLACK } as
  * The body run of a given format. For `FYP_PROFILE` this is the `run` above, value for value,
  * which is what `check:assembly`'s golden hashes prove; a journal paper's is 10pt.
  */
-type StyleFields = Pick<FormatProfile, "font" | "size" | "captionSize" | "footnoteSize" | "spacing" | "textWidth">;
+type StyleFields = Pick<FormatProfile, "font" | "size" | "captionSize" | "footnoteSize" | "spacing" | "textWidth"> & Partial<Pick<FormatProfile, "major" | "journal">>;
 
 function runOf(p: StyleFields) {
   return { font: { ascii: p.font, hAnsi: p.font, cs: p.font, eastAsia: p.font }, size: p.size, sizeComplexScript: p.size, color: BLACK } as const;
@@ -77,9 +77,9 @@ function runOf(p: StyleFields) {
 
 function heading(level: 1 | 2 | 3, p: StyleFields) {
   return {
-    run: { ...runOf(p), bold: true, italics: false },
+    run: { ...runOf(p), bold: p.major?.bold ?? true, italics: false },
     paragraph: {
-      alignment: level === 1 ? AlignmentType.CENTER : AlignmentType.LEFT,
+      alignment: level === 1 && p.major?.align !== "left" ? AlignmentType.CENTER : AlignmentType.LEFT,
       spacing: p.spacing,
       indent: { left: 0, firstLine: 0 },
       keepNext: true,
@@ -212,7 +212,7 @@ export function reportStyles(opts: { footnotes?: boolean; profile?: FormatProfil
         basedOn: "Normal",
         next: STYLE.tableText.id,
         // A journal paper sets its table text at the caption size (9pt), as the accepted papers do; a report keeps the body size.
-        run: "columns" in p && p.columns ? { ...captionRun } : { ...run },
+        run: "journal" in p && p.journal ? { ...captionRun } : { ...run },
         paragraph: { alignment: AlignmentType.LEFT, spacing: SINGLE, indent: { left: 0, firstLine: 0 } },
       },
       // R3: hanging indent, 0.5 inch.

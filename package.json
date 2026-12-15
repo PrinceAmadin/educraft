@@ -108,6 +108,8 @@
     "demo:base": "dotenv -e .env.demo -- tsx prisma/seed.ts",
     "screening:seed-bank": "dotenv -e .env.local -- tsx scripts/seed-screening-bank.ts",
     "check:papers-order": "tsx scripts/check-papers-order.ts",
+    "check:journal-profile": "tsx scripts/check-journal-profile.ts",
+    "journals:seed": "dotenv -e .env.local -- tsx scripts/seed-journals.ts",
     "check:publication": "tsx scripts/check-publication.ts",
     "check:paper": "tsx scripts/check-paper.ts",
     "check:ent": "tsx scripts/check-ent.ts",

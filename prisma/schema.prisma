@@ -3925,6 +3925,11 @@ model PaperRun {
   fullOutput     String?        @db.Text
   /// The paper's own checks (PQ rules, the formatting layer, the voice scan), from the last build.
   checks         Json?
+  /// The journal it is written for, frozen when writing starts (journal-rules.ts PaperJournal);
+  /// null = a paper started before journals were added, so none of the journal rules apply to it.
+  journal        Json?
+  /// Who approved the paper for release, how and when (journal-rules.ts AuthorApproval).
+  authorApproval Json?
   failedSteps    Int            @default(0)
   lastError      String?        @db.Text
   lockedUntil    DateTime?
@@ -3935,6 +3940,31 @@ model PaperRun {
 
   @@unique([projectId, paperNumber])
   @@index([status])
+}
+
+/// A journal and what it asks of a manuscript (15 Dec 2026). `rules` holds each rule's value, the
+/// guide's own line and whether a person confirmed it (src/lib/publication/journal-rules.ts).
+/// Nothing is seeded or guessed: an unknown rule is simply absent.
+model JournalProfile {
+  id            String    @id @default(cuid())
+  name          String    @unique
+  publisher     String?
+  guideUrl      String?
+  /// The guide for authors as a person saved it: its file name, its text (what every quote is checked against).
+  guideFileName String?
+  guideText     String?   @db.Text
+  guideReadAt   DateTime?
+  rules         Json      @default("{}")
+  confirmedById String?
+  confirmedAt   DateTime?
+  /// Scopus: "NOT_CHECKED" | "LISTED" | "NOT_LISTED", looked up by a person on the date beside it.
+  indexStatus   String    @default("NOT_CHECKED")
+  indexedOn     DateTime?
+  note          String?   @db.Text
+  archivedAt    DateTime?
+  createdById   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 }
 
 /// The ENT arm: one business proposal / feasibility report written from the order's brief. Claude

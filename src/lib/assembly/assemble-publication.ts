@@ -44,11 +44,12 @@ import {
   type Ctx,
 } from "./assemble";
 import { AssemblyError } from "./errors";
-import { PUBLICATION_COLUMN_WIDTH, equationNumberText, type FormatProfile } from "./format-profile";
+import { PUBLICATION_COLUMN_WIDTH, columnWidth, equationNumberText, type FormatProfile } from "./format-profile";
+import { apaCitations, apaReference, ieeeReference, numberCitations, vancouverReference } from "./journal-citations";
 import { parseChapter, type Block } from "./parse-chapter";
 import { STYLE, reportStyles } from "./styles";
 import type { DocReference } from "@/lib/research-references-doc";
-import { citedReferences, findPlaceholders, properNounsFrom, renumberEquationRefs } from "./text-rules";
+import { citedReferences, findPlaceholders, properNounsFrom, renumberEquationRefs, sentenceCase } from "./text-rules";
 
 /** Every sentence this builder writes, for the founder to read in one place. */
 export const PUBLICATION_ASSEMBLY_TEXT = {
@@ -87,9 +88,9 @@ export function subheadLetter(n: number): string {
  */
 export const MAX_COLUMN_TABLE_COLUMNS = Math.floor(PUBLICATION_COLUMN_WIDTH / 700);
 
-export function fitsInColumn(block: Extract<Block, { kind: "table" }>): boolean {
+export function fitsInColumn(block: Extract<Block, { kind: "table" }>, p?: FormatProfile): boolean {
   const columns = Math.max(1, block.header.length, ...block.rows.map((r) => r.length));
-  return columns <= MAX_COLUMN_TABLE_COLUMNS;
+  return columns <= (p ? Math.floor(columnWidth(p) / 700) : MAX_COLUMN_TABLE_COLUMNS);
 }
 
 /**
@@ -152,13 +153,14 @@ function frontBlock(input: AssemblyInput, ctx: Ctx): Paragraph[] {
   if (!paper) throw new AssemblyError(PUBLICATION_ASSEMBLY_TEXT.noPaperDetails, 409, "PAPER_DETAILS_MISSING");
   const p = ctx.format;
   const L = JOURNAL_LAYOUT;
+  const ieee = paper.layout === "IEEE";
   const sized = (text: string, half: number, extra: { bold?: boolean; italics?: boolean } = {}) =>
     new TextRun({ text, size: half, sizeComplexScript: half, color: "000000", ...extra });
   const line = (children: (TextRun | ReturnType<typeof runsFor>[number])[], spacing: { before?: number; after?: number }) =>
     new Paragraph({ alignment: AlignmentType.CENTER, spacing, children });
 
   const out: Paragraph[] = [
-    line([sized(input.title?.trim() || input.projectCode, p.titleSize, { bold: true })], L.title),
+    line([sized(input.title?.trim() || input.projectCode, p.titleSize, { bold: !ieee })], L.title),
     line([sized(paper.authors.join(", "), p.size)], L.authorLine),
     line([sized(paper.affiliation, p.affiliationSize, { italics: true })], L.affiliation),
   ];
@@ -167,12 +169,20 @@ function frontBlock(input: AssemblyInput, ctx: Ctx): Paragraph[] {
   }
   out.push(new Paragraph({ spacing: L.frontGap, children: [] }));
   // ABSTRACT: and KEYWORDS: run in, bold, on justified paragraphs, as the accepted papers set them.
-  out.push(
-    new Paragraph({
-      alignment: AlignmentType.JUSTIFIED,
-      spacing: L.abstract,
-      children: [plain(PUBLICATION_ASSEMBLY_TEXT.abstractLabel, { bold: true }), ...runsFor(journalCitations(paper.abstract), ctx, { prose: true })],
-    }),
+  // A structured abstract is one paragraph per part, its label run in, when the journal asks for one.
+  const parts = paper.abstractParts?.length ? paper.abstractParts : [{ label: "", text: paper.abstract }];
+  parts.forEach((part, i) =>
+    out.push(
+      new Paragraph({
+        alignment: AlignmentType.JUSTIFIED,
+        spacing: L.abstract,
+        children: [
+          ...(i === 0 ? [plain(PUBLICATION_ASSEMBLY_TEXT.abstractLabel, { bold: true })] : []),
+          ...(part.label ? [plain(`${part.label}: `, { bold: true })] : []),
+          ...runsFor(ctxCitations(ctx)(part.text), ctx, { prose: true }),
+        ],
+      }),
+    ),
   );
   if (paper.keywords.length) {
     out.push(
@@ -185,6 +195,22 @@ function frontBlock(input: AssemblyInput, ctx: Ctx): Paragraph[] {
   }
   return out;
 }
+
+type JournalCtx = Ctx & {
+  cite?: (text: string) => string;
+  /** The works in the order they were first cited, for a numbered list. */
+  citeOrder?: () => readonly DocReference[];
+};
+
+/** The same citation style in a table's cells, a caption and a source line as in the text. */
+function withCitations<B extends Block>(block: B, cite: (t: string) => string): B {
+  const b = { ...block } as Record<string, unknown>;
+  for (const k of ["caption", "source"]) if (typeof b[k] === "string") b[k] = cite(b[k] as string);
+  if (Array.isArray(b.rows)) b.rows = (b.rows as string[][]).map((r) => r.map(cite));
+  return b as unknown as B;
+}
+/** How this paper writes a citation: the accepted papers' form unless the journal's style says otherwise. */
+const ctxCitations = (ctx: JournalCtx) => ctx.cite ?? journalCitations;
 
 /**
  * In-text citations the way the accepted papers write them: "(Holma and Toskala, 2010)", never "&".
@@ -210,8 +236,9 @@ export function figureSpansPage(block: Extract<Block, { kind: "figure" }>): bool
 /** A figure in its column or across the page: scaled to fit, its shape kept, captioned "Figure 1. Caption." below. */
 function journalFigure(block: Extract<Block, { kind: "figure" }>, n: number, ctx: Ctx, report: ChapterReport, across = false): Paragraph[] {
   const L = JOURNAL_LAYOUT;
-  const maxW = across ? L.wideFigureMaxWidthPx : L.figureMaxWidthPx;
-  const maxH = across ? L.wideFigureMaxHeightPx : L.figureMaxHeightPx;
+  const page = across || !ctx.format.columns;
+  const maxW = page ? L.wideFigureMaxWidthPx : L.figureMaxWidthPx;
+  const maxH = page ? L.wideFigureMaxHeightPx : L.figureMaxHeightPx;
   const description = /\[FIGURE PLACEHOLDER:\s*([^\]]*)\]/i.exec(block.placeholder)?.[1]?.trim() ?? "";
   const caption = tableCaptionText(block.caption ?? (description || null), String(n), "Figure", true);
   if (!block.caption) report.warnings.push(PUBLICATION_ASSEMBLY_TEXT.noCaption(n));
@@ -279,12 +306,14 @@ export function journalReference(r: DocReference): { text: string; italics?: boo
   return segs;
 }
 
-function journalReferences(input: AssemblyInput, ctx: Ctx): Paragraph[] {
+function journalReferences(input: AssemblyInput, ctx: JournalCtx, order: readonly DocReference[] | null): Paragraph[] {
   // Only the works the paper cites (in its sections or its abstract), as before: an uncited entry is a
   // reviewer's first complaint.
   const texts = [...input.chapters.map((c) => journalCitations(c.text)), journalCitations(input.paper?.abstract ?? "")];
   const { cited, uncited, unmatched } = citedReferences(input.references, texts);
   const seen = new Set<string>();
+  // A work with no number (its citation names two works) goes last, so no printed [n] is ever wrong.
+  const place = (r: DocReference) => (order!.includes(r) ? order!.indexOf(r) : order!.length);
   const refs = cited
     .filter((r) => {
       const key = `${(r.title ?? r.proposedTitle ?? "").toLowerCase().replace(/\W+/g, "")}|${r.year ?? ""}`;
@@ -292,23 +321,42 @@ function journalReferences(input: AssemblyInput, ctx: Ctx): Paragraph[] {
       seen.add(key);
       return true;
     })
-    .sort((a, b) => (a.authors ?? a.title ?? "").localeCompare(b.authors ?? b.title ?? "", "en", { sensitivity: "base" }));
+    .sort((a, b) => (order ? place(a) - place(b) : 0) || (a.authors ?? a.title ?? "").localeCompare(b.authors ?? b.title ?? "", "en", { sensitivity: "base" }));
+  const style = input.paper?.references ?? null;
   ctx.report.references = { style: input.referencingStyle, listedAs: input.referencingStyle, listed: refs.length, leftOut: uncited.length, unmatchedCitations: unmatched };
   if (!refs.length) return [];
   return [
-    new Paragraph({ heading: HeadingLevel.HEADING_1, spacing: JOURNAL_LAYOUT.major, children: [plain(PUBLICATION_ASSEMBLY_TEXT.referencesHeading, { bold: true })] }),
+    new Paragraph({ heading: HeadingLevel.HEADING_1, spacing: JOURNAL_LAYOUT.major, children: [plain(majorCase("REFERENCES", ctx), { bold: ctx.format.major.bold })] }),
     ...refs.map((r) => {
-      const segs = journalReference(r);
+      const segs = style === "IEEE" ? ieeeReference(r) : style === "VANCOUVER" ? vancouverReference(r) : style === "APA_7TH" ? apaReference(r) : journalReference(r);
       ctx.report.etAl += segs.filter((s) => s.italics && s.text === "et al.").length;
       return new Paragraph({
         style: STYLE.reference.id,
         alignment: AlignmentType.JUSTIFIED,
         spacing: JOURNAL_LAYOUT.reference,
-        numbering: { reference: REFERENCE_NUMBERING, level: 0 },
-        children: segs.map((s) => new TextRun({ text: s.text, ...(s.italics ? { italics: true } : {}) })),
+        // An APA list is alphabetical and carries no numbers; every other form is numbered [1], [2].
+        ...(style === "APA_7TH" ? { indent: { left: 720, hanging: 720 } } : { numbering: { reference: REFERENCE_NUMBERING, level: 0 } }),
+        children: segs.map((s) => new TextRun({ text: s.text, ...(s.italics ? { italics: true } : {}), ...(style === "IEEE" ? { size: ctx.format.captionSize, sizeComplexScript: ctx.format.captionSize } : {}) })),
       });
     }),
   ];
+}
+
+/** A major heading's words in the format's own case. */
+function majorCase(text: string, ctx: Ctx): string {
+  return ctx.format.major.case === "upper" ? text.toUpperCase() : sentenceCase(text, ctx.properNouns);
+}
+
+/** The statements before the references: a bold label run in, then the text. */
+function statements(input: AssemblyInput, ctx: Ctx): Paragraph[] {
+  return (input.paper?.statements ?? []).map(
+    (s) =>
+      new Paragraph({
+        alignment: AlignmentType.JUSTIFIED,
+        spacing: { before: 120, after: 120 },
+        children: [plain(`${s.heading}: `, { bold: true }), ...runsFor(s.text, ctx, { prose: true })],
+      }),
+  );
 }
 
 /** What a run of content is: the two-column body, or one float laid across the page. */
@@ -318,7 +366,11 @@ type Flow = { width: "column" | "page"; items: (Paragraph | Table)[] };
  * The paper sections, as the marks that go on the page, split into runs wherever something is too
  * wide for a column. Numbering runs through the whole paper: Section I, Table 1, Eq. (1).
  */
-function paperFlows(input: AssemblyInput, ctx: Ctx): Flow[] {
+function paperFlows(input: AssemblyInput, ctx: JournalCtx): Flow[] {
+  const cite = ctxCitations(ctx);
+  const decimal = ctx.format.headingNumbering === "decimal";
+  // With one column there is nothing to lay across: a wide figure or table already has the page.
+  const oneColumn = !ctx.format.columns;
   const flows: Flow[] = [{ width: "column", items: [] }];
   const add = (item: Paragraph | Table, width: "column" | "page" = "column") => {
     const last = flows[flows.length - 1];
@@ -370,10 +422,10 @@ function paperFlows(input: AssemblyInput, ctx: Ctx): Flow[] {
             // the level the gate judges as centred and capitalised.
             major++;
             subhead = 0;
-            const text = `${majorNumber(major)}. ${block.text.toUpperCase()}`;
+            const text = `${decimal ? major : majorNumber(major)}. ${majorCase(block.text, ctx)}`;
             if (text !== block.text) ctx.report.headingsRecased++;
             sectionReport.title = text;
-            add(new Paragraph({ heading: HeadingLevel.HEADING_1, spacing: JOURNAL_LAYOUT.major, children: [plain(text, { bold: true })] }));
+            add(new Paragraph({ heading: HeadingLevel.HEADING_1, spacing: JOURNAL_LAYOUT.major, children: [plain(text, { bold: ctx.format.major.bold })] }));
             indentNext = false;
           } else {
             // A lettered subhead: left, Title Case, bold italic.
@@ -384,7 +436,7 @@ function paperFlows(input: AssemblyInput, ctx: Ctx): Flow[] {
               new Paragraph({
                 heading: HeadingLevel.HEADING_3,
                 spacing: JOURNAL_LAYOUT.subhead,
-                children: [plain(`${subheadLetter(subhead)}. ${cased}`, { bold: true, italics: true })],
+                children: [plain(decimal ? `${major}.${subhead} ${cased}` : `${subheadLetter(subhead)}. ${cased}`, { bold: ctx.format.major.bold, italics: true })],
               }),
             );
             indentNext = false;
@@ -397,7 +449,7 @@ function paperFlows(input: AssemblyInput, ctx: Ctx): Flow[] {
               alignment: AlignmentType.JUSTIFIED,
               spacing: JOURNAL_LAYOUT.body,
               ...(indentNext ? { indent: { firstLine: JOURNAL_LAYOUT.paragraphIndent } } : {}),
-              children: runsFor(journalCitations(renumberEquationRefs(block.text, numberMap)), ctx, { prose: true }),
+              children: runsFor(cite(renumberEquationRefs(block.text, numberMap)), ctx, { prose: true }),
             }),
           );
           indentNext = true;
@@ -409,7 +461,7 @@ function paperFlows(input: AssemblyInput, ctx: Ctx): Flow[] {
                 indent: { left: 360, hanging: 360 },
                 alignment: AlignmentType.JUSTIFIED,
                 spacing: JOURNAL_LAYOUT.listItem,
-                children: [plain(`${item.marker} `), ...runsFor(journalCitations(renumberEquationRefs(item.text, numberMap)), ctx, { prose: true })],
+                children: [plain(`${item.marker} `), ...runsFor(cite(renumberEquationRefs(item.text, numberMap)), ctx, { prose: true })],
               }),
             );
           }
@@ -430,18 +482,18 @@ function paperFlows(input: AssemblyInput, ctx: Ctx): Flow[] {
         case "table": {
           tableNo++;
           sectionReport.tables++;
-          const width = fitsInColumn(block) ? "column" : "page";
+          const width = oneColumn || fitsInColumn(block, ctx.format) ? "column" : "page";
           if (width === "page") sectionReport.warnings.push(PUBLICATION_ASSEMBLY_TEXT.wideTable(String(tableNo)));
-          for (const item of dataTable(block, String(tableNo), ctx, sectionReport)) add(item, width);
+          for (const item of dataTable(withCitations(block, cite), String(tableNo), ctx, sectionReport)) add(item, width);
           indentNext = false;
           break;
         }
         case "figure":
           figureNo++;
           sectionReport.figures++;
-          const across = figureSpansPage(block);
+          const across = !oneColumn && figureSpansPage(block);
           if (across) sectionReport.warnings.push(PUBLICATION_ASSEMBLY_TEXT.wideFigure(figureNo));
-          for (const item of journalFigure(block, figureNo, ctx, sectionReport, across)) add(item, across ? "page" : "column");
+          for (const item of journalFigure(withCitations(block, cite), figureNo, ctx, sectionReport, across)) add(item, across ? "page" : "column");
           indentNext = false;
           break;
         case "endnotes":
@@ -453,7 +505,8 @@ function paperFlows(input: AssemblyInput, ctx: Ctx): Flow[] {
   }
 
   // The reference list closes the paper inside the columns, numbered [1], [2] as the accepted papers do.
-  for (const item of journalReferences(input, ctx)) add(item);
+  for (const item of statements(input, ctx)) add(item);
+  for (const item of journalReferences(input, ctx, ctx.citeOrder?.() ?? null)) add(item);
   return flows.filter((f) => f.items.length > 0);
 }
 
@@ -463,7 +516,7 @@ function paperFlows(input: AssemblyInput, ctx: Ctx): Flow[] {
  */
 export function buildPublicationDocument(input: AssemblyInput): { doc: Document; report: AssemblyReport } {
   const format = formatFor(input);
-  if (!format.columns) throw new AssemblyError(PUBLICATION_ASSEMBLY_TEXT.notAPublication, 409, "NOT_A_PUBLICATION");
+  if (!format.journal) throw new AssemblyError(PUBLICATION_ASSEMBLY_TEXT.notAPublication, 409, "NOT_A_PUBLICATION");
   if (!input.chapters.length) throw new AssemblyError(PUBLICATION_ASSEMBLY_TEXT.noSections, 409, "NO_SECTIONS");
 
   const report: AssemblyReport = {
@@ -477,7 +530,7 @@ export function buildPublicationDocument(input: AssemblyInput): { doc: Document;
     references: { style: input.referencingStyle, listedAs: input.referencingStyle, listed: 0, leftOut: 0, unmatchedCitations: [] },
     notes: [],
   };
-  const ctx: Ctx = {
+  const ctx: JournalCtx = {
     profile: report.profile,
     format,
     report,
@@ -491,8 +544,18 @@ export function buildPublicationDocument(input: AssemblyInput): { doc: Document;
     nalt: false,
   };
 
+  const style = input.paper?.references ?? null;
+  if (style === "APA_7TH") ctx.cite = apaCitations;
+  else if (style) {
+    const numbered = numberCitations(input.references);
+    ctx.cite = numbered.cite;
+    ctx.citeOrder = numbered.order;
+  }
+
+  // The front block first: an abstract comes before the text, so its citations would be numbered first.
+  const front = frontBlock(input, ctx);
   const flows = paperFlows(input, ctx);
-  const sections: ISectionOptions[] = [pubSection(format, 1, frontBlock(input, ctx), true)];
+  const sections: ISectionOptions[] = [pubSection(format, 1, front, true)];
   for (let i = 0; i < flows.length; i++) {
     const flow = flows[i];
     const columns: 1 | 2 = flow.width === "page" ? 1 : 2;

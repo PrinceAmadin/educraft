@@ -4,7 +4,7 @@ import { badRequest, requireAdminRoles, serverError } from "@/lib/api";
 import { db } from "@/lib/db";
 import { resolveGenerationProject } from "@/lib/generation/generate-chapter";
 import { projectNotFound } from "@/lib/generation/route-helpers";
-import { PaperRunError, paperViews, refreshPaperChecks, startPaper } from "@/lib/publication/paper-run";
+import { PaperRunError, approvePaper, paperViews, refreshPaperChecks, startPaper } from "@/lib/publication/paper-run";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -31,23 +31,40 @@ const bodySchema = z.discriminatedUnion("action", [
     paper: z.number().int().min(1).max(20),
     focus: z.string().trim().max(600).optional().nullable(),
     replace: z.boolean().optional(),
+    journalId: z.string().max(60).optional().nullable(),
   }),
   z.object({ action: z.literal("recheck"), paper: z.number().int().min(1).max(20) }),
+  z.object({
+    action: z.literal("approve"),
+    paper: z.number().int().min(1).max(20),
+    author: z.string().trim().min(3).max(160),
+    how: z.string().trim().min(3).max(200),
+    // Both must be true: the author read and approved it, and knows AI tools helped.
+    readIt: z.literal(true),
+    aiUse: z.literal(true),
+  }),
 ]);
 
 /**
  * POST { action: "start", paper, focus?, replace? }: writes paper N from the report. Founder and COO
  * only, because each run spends Claude credits. `replace` writes a written paper again.
+ * POST { action: "approve", paper, author, how, readIt, aiUse }: records the author's approval.
  * POST { action: "recheck", paper }: builds the paper again and re-runs its checks (no Claude call).
  */
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const guard = await requireAdminRoles(["COO"]);
   if (!guard.ok) return guard.response;
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return badRequest("Send an action (start or recheck) and a paper number");
+  if (!parsed.success) return badRequest("Fill in every field, and tick both boxes for an approval.");
   try {
     const project = await resolveGenerationProject(params.id);
     if (!project) return projectNotFound();
+    if (parsed.data.action === "approve") {
+      const { paper, author, how } = parsed.data;
+      const actor = await db.user.findUnique({ where: { id: guard.session.userId }, select: { displayName: true, email: true } });
+      await approvePaper({ projectDbId: project.id, paper, author, how, actor: { id: guard.session.userId, name: actor?.displayName || actor?.email || "Staff" } });
+      return NextResponse.json({ approved: true });
+    }
     if (parsed.data.action === "recheck") {
       const run = await db.paperRun.findUnique({
         where: { projectId_paperNumber: { projectId: project.id, paperNumber: parsed.data.paper } },
@@ -62,6 +79,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       projectDbId: project.id,
       paper: parsed.data.paper,
       focus: parsed.data.focus ?? null,
+      journalId: parsed.data.journalId ?? null,
       replace: parsed.data.replace,
       actorId: guard.session.userId,
     });

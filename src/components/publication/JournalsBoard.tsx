@@ -1,0 +1,315 @@
+"use client";
+
+import * as React from "react";
+import { LuChevronDown, LuCircleAlert, LuCircleCheck, LuExternalLink, LuLoaderCircle, LuPlus, LuTrash2, LuUpload } from "react-icons/lu";
+import { Field } from "@/components/forms/Field";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { useConfirm } from "@/components/ui/confirm";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { INDEX_STATUSES, JOURNAL_RULES, JOURNAL_TEXT, type IndexStatus, type JournalRule, type JournalRuleKey, type JournalRuleValue } from "@/lib/publication/journal-rules";
+import type { JournalView } from "@/lib/services/publication/journals";
+import { cn, formatDate } from "@/lib/utils";
+
+type RuleDef = (typeof JOURNAL_RULES)[number];
+const asText = (v: JournalRuleValue | undefined) => (v === undefined ? "" : Array.isArray(v) ? v.join(", ") : String(v));
+const choicesOf = (def: RuleDef) => ("choices" in def ? (def.choices as readonly { value: string; label: string }[]) : null);
+
+async function send(url: string, init: RequestInit): Promise<{ ok: boolean; json: Record<string, unknown> }> {
+  try {
+    const res = await fetch(url, init);
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    return { ok: res.ok, json: res.ok ? json : { error: json.error ?? `Something went wrong (HTTP ${res.status}).` } };
+  } catch {
+    return { ok: false, json: { error: "Could not reach EduCraft HQ. Check your connection and try again." } };
+  }
+}
+const patchInit = (body: unknown): RequestInit => ({ method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+/** One rule: its value, the guide's line it came from, and whether a person has confirmed it. */
+function RuleRow({ journalId, def, rule, onSaved }: { journalId: string; def: RuleDef; rule: JournalRule | undefined; onSaved: () => Promise<void> }) {
+  const [value, setValue] = React.useState(asText(rule?.value));
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const choices = choicesOf(def);
+  const id = `${journalId}-${def.key}`;
+  const changed = value.trim() !== asText(rule?.value);
+  const required = "required" in def;
+
+  async function save(body: { value: string | null; confirmed: boolean }) {
+    setBusy(true);
+    setError(null);
+    const { ok, json } = await send(`/api/admin/journals/${journalId}`, patchInit({ rule: { key: def.key as JournalRuleKey, ...body } }));
+    if (ok) await onSaved();
+    else setError(String(json.error));
+    setBusy(false);
+  }
+
+  return (
+    <li className="grid gap-x-6 gap-y-3 py-5 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
+      <div className="min-w-0 space-y-1.5">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <label htmlFor={id} className="text-sm font-medium text-foreground">
+            {def.label}
+            {required ? <span className="text-danger"> *</span> : null}
+          </label>
+          <span className={cn("text-xs", rule?.confirmed && !changed ? "text-success" : "text-muted-foreground")}>{!rule ? "Not confirmed" : rule.confirmed && !changed ? "Confirmed" : "To confirm"}</span>
+        </div>
+        {choices ? (
+          <Select id={id} value={value} onChange={(e) => setValue(e.target.value)} disabled={busy}>
+            <option value="">Not confirmed</option>
+            {choices.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </Select>
+        ) : (
+          <Input id={id} value={value} onChange={(e) => setValue(e.target.value)} inputMode={def.kind === "number" ? "numeric" : undefined} disabled={busy} className="min-h-[48px]" placeholder="Not confirmed" />
+        )}
+        {rule?.quote && !changed ? (
+          <p className="break-words text-sm text-muted-foreground">
+            From the guide: <q>{rule.quote}</q>
+          </p>
+        ) : def.hint ? (
+          <p className="text-xs text-muted-foreground">{def.hint}</p>
+        ) : null}
+        {error ? <p className="text-sm text-danger">{error}</p> : null}
+      </div>
+      <div className="flex gap-2 md:pb-0.5">
+        {value.trim() && (changed || !rule?.confirmed) ? (
+          <Button type="button" variant="outline" disabled={busy} onClick={() => save({ value: value.trim(), confirmed: true })}>
+            {busy ? <LuLoaderCircle className="animate-spin" aria-hidden /> : <LuCircleCheck aria-hidden />}
+            Confirm
+          </Button>
+        ) : null}
+        {rule && !value.trim() ? (
+          <Button type="button" variant="outline" disabled={busy} onClick={() => save({ value: null, confirmed: false })}>
+            Clear this rule
+          </Button>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+function ScopusForm({ journal, onSaved }: { journal: JournalView; onSaved: () => Promise<void> }) {
+  const [status, setStatus] = React.useState<IndexStatus>(journal.indexStatus);
+  const [on, setOn] = React.useState(journal.indexedOn?.slice(0, 10) ?? "");
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const changed = status !== journal.indexStatus || (status !== "NOT_CHECKED" && on !== (journal.indexedOn?.slice(0, 10) ?? ""));
+  async function save() {
+    setBusy(true);
+    setError(null);
+    const { ok, json } = await send(`/api/admin/journals/${journal.id}`, patchInit({ index: { status, on: on || null } }));
+    if (ok) await onSaved();
+    else setError(String(json.error));
+    setBusy(false);
+  }
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">
+        {JOURNAL_TEXT.scopus}{" "}
+        <a href={JOURNAL_TEXT.scopusUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline">
+          Scopus Sources
+          <LuExternalLink className="size-3.5" aria-hidden />
+        </a>
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Scopus" htmlFor={`${journal.id}-scopus`}>
+          <Select id={`${journal.id}-scopus`} value={status} onChange={(e) => setStatus(e.target.value as IndexStatus)}>
+            {INDEX_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {JOURNAL_TEXT.index[s]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        {status !== "NOT_CHECKED" ? (
+          <Field label="Date looked up" htmlFor={`${journal.id}-scopus-on`}>
+            <Input id={`${journal.id}-scopus-on`} type="date" value={on} onChange={(e) => setOn(e.target.value)} className="min-h-[48px]" />
+          </Field>
+        ) : null}
+      </div>
+      {changed ? (
+        <Button type="button" variant="outline" disabled={busy} onClick={save}>
+          Save Scopus status
+        </Button>
+      ) : null}
+      {error ? <p className="text-sm text-danger">{error}</p> : null}
+    </div>
+  );
+}
+
+function JournalRow({ journal, onSaved }: { journal: JournalView; onSaved: () => Promise<void> }) {
+  const confirm = useConfirm();
+  const [open, setOpen] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [message, setMessage] = React.useState<{ ok: boolean; text: string } | null>(null);
+  const file = React.useRef<HTMLInputElement>(null);
+  const ready = journal.missing.length === 0;
+
+  async function upload(f: File) {
+    setBusy(true);
+    setMessage(null);
+    const body = new FormData();
+    body.append("file", f);
+    const { ok, json } = await send(`/api/admin/journals/${journal.id}`, { method: "POST", body });
+    setMessage({ ok, text: String(ok ? json.message : json.error) });
+    if (ok) await onSaved();
+    setBusy(false);
+  }
+
+  async function remove() {
+    if (!(await confirm({ title: `Remove ${journal.name}?`, description: "It leaves this page. Papers already written for it keep its rules, and adding it again brings them back.", confirmLabel: "Remove it", tone: "danger" }))) return;
+    const { ok, json } = await send(`/api/admin/journals/${journal.id}`, { method: "DELETE" });
+    if (ok) await onSaved();
+    else setMessage({ ok, text: String(json.error) });
+  }
+
+  return (
+    <li className="py-2">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex min-h-[48px] w-full items-start gap-3 rounded-md py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {ready ? <LuCircleCheck className="mt-0.5 size-5 shrink-0 text-success" aria-hidden /> : <LuCircleAlert className="mt-0.5 size-5 shrink-0 text-gold" aria-hidden />}
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold text-foreground">{journal.name}</span>
+          <span className="block text-sm text-muted-foreground">
+            {ready ? JOURNAL_TEXT.ready : JOURNAL_TEXT.notReady(journal.missing)}
+            {" · "}
+            {JOURNAL_TEXT.index[journal.indexStatus]}
+            {journal.indexedOn ? ` (${formatDate(journal.indexedOn)})` : ""}
+          </span>
+        </span>
+        <LuChevronDown className={cn("mt-1 size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden />
+      </button>
+      {open ? (
+        <div className="space-y-8 pb-6 pt-2 sm:pl-8">
+          <section className="space-y-3">
+            <h3 className="text-sm font-semibold text-foreground">Guide for authors</h3>
+            <p className="text-sm text-muted-foreground">
+              {journal.guideFileName ? `Read from ${journal.guideFileName}${journal.guideReadAt ? ` on ${formatDate(journal.guideReadAt)}` : ""}.` : "Open the guide in your browser, print it to PDF, then upload that file. Reading it spends a few naira of Claude credit."}
+              {journal.guideUrl ? (
+                <>
+                  {" "}
+                  <a href={journal.guideUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline">
+                    Open the guide
+                    <LuExternalLink className="size-3.5" aria-hidden />
+                  </a>
+                </>
+              ) : null}
+            </p>
+            {journal.note ? <p className="text-sm text-muted-foreground">{journal.note}</p> : null}
+            <label className={cn(buttonVariants({ variant: "outline" }), "cursor-pointer", busy && "pointer-events-none opacity-50")}>
+              {busy ? <LuLoaderCircle className="animate-spin" aria-hidden /> : <LuUpload aria-hidden />}
+              {busy ? "Reading the guide" : journal.guideFileName ? "Upload a newer guide" : "Upload the guide"}
+              <input
+                ref={file}
+                type="file"
+                accept=".pdf,.docx,.txt"
+                className="sr-only"
+                disabled={busy}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) void upload(f);
+                }}
+              />
+            </label>
+            {message ? (
+              <p className={cn("text-sm", message.ok ? "text-foreground" : "text-danger")} role="status">
+                {message.text}
+              </p>
+            ) : null}
+          </section>
+          <section>
+            <h3 className="text-sm font-semibold text-foreground">Rules</h3>
+            <p className="mt-1 text-sm text-muted-foreground">Confirm a rule only when you have seen it in the guide. The starred ones are needed before a paper can be written.</p>
+            <ul className="divide-y divide-border/60">
+              {JOURNAL_RULES.map((def) => (
+                <RuleRow key={`${def.key}-${asText(journal.rules[def.key]?.value)}-${journal.rules[def.key]?.confirmed}`} journalId={journal.id} def={def} rule={journal.rules[def.key]} onSaved={onSaved} />
+              ))}
+            </ul>
+          </section>
+          <ScopusForm key={`${journal.indexStatus}-${journal.indexedOn}`} journal={journal} onSaved={onSaved} />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-muted-foreground">{journal.confirmedAt ? `Last changed by ${journal.confirmedBy ?? "staff"} on ${formatDate(journal.confirmedAt)}` : "No rule confirmed yet"}</p>
+            <Button type="button" variant="ghost" onClick={remove}>
+              <LuTrash2 aria-hidden />
+              Remove journal
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/** The Journals page: each journal's rules, the guide they came from and its Scopus status. */
+export function JournalsBoard({ initial }: { initial: JournalView[] }) {
+  const [journals, setJournals] = React.useState(initial);
+  const [adding, setAdding] = React.useState(false);
+  const [form, setForm] = React.useState({ name: "", guideUrl: "" });
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const reload = React.useCallback(async () => {
+    const { ok, json } = await send("/api/admin/journals", { cache: "no-store" });
+    if (ok) setJournals(json.journals as JournalView[]);
+    else setError(String(json.error));
+  }, []);
+
+  async function add(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const { ok, json } = await send("/api/admin/journals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
+    if (ok) {
+      setForm({ name: "", guideUrl: "" });
+      setAdding(false);
+      await reload();
+    } else setError(String(json.error));
+    setBusy(false);
+  }
+
+  return (
+    <div className="max-w-4xl space-y-6">
+      {adding ? (
+        <form onSubmit={add} className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Journal's full name" htmlFor="journal-name" required>
+              <Input id="journal-name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} required minLength={3} maxLength={200} className="min-h-[48px]" />
+            </Field>
+            <Field label="Link to its guide for authors" htmlFor="journal-guide">
+              <Input id="journal-guide" type="url" value={form.guideUrl} onChange={(e) => setForm((f) => ({ ...f, guideUrl: e.target.value }))} placeholder="https://" maxLength={500} className="min-h-[48px]" />
+            </Field>
+          </div>
+          <div className="flex gap-2">
+            <Button type="submit" disabled={busy}>
+              {busy ? <LuLoaderCircle className="animate-spin" aria-hidden /> : null}
+              Add journal
+            </Button>
+            <Button type="button" variant="ghost" onClick={() => setAdding(false)}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <Button type="button" onClick={() => setAdding(true)}>
+          <LuPlus aria-hidden />
+          Add a journal
+        </Button>
+      )}
+      {error ? <p className="text-sm text-danger">{error}</p> : null}
+      {journals.length ? (
+        <ul className="divide-y divide-border/60">
+          {journals.map((j) => (
+            <JournalRow key={j.id} journal={j} onSaved={reload} />
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">No journals yet. Add the one the client wants to submit to.</p>
+      )}
+    </div>
+  );
+}

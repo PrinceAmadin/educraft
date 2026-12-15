@@ -79,6 +79,8 @@ export const ROUTE_PERMISSIONS: readonly RoutePermission[] = [
   { prefix: "/admin/projects", roles: ["SUPER_ADMIN", "COO"] },
   { prefix: "/admin/qa", roles: ["SUPER_ADMIN", "COO"] },
   { prefix: "/admin/research-requests", roles: ["SUPER_ADMIN", "COO"] },
+  // What each journal asks of a manuscript: read from its guide, confirmed by the founder or the COO.
+  { prefix: "/admin/journals", roles: ["SUPER_ADMIN", "COO"] },
   { prefix: "/admin/workers", roles: ["SUPER_ADMIN", "COO"] },
   // The COO's tutorial library ("How operations works"). Never a gate.
   { prefix: "/admin/tutorials", roles: ["SUPER_ADMIN", "COO"] },
@@ -149,6 +151,7 @@ export const API_PERMISSIONS: readonly ApiPermission[] = [
   { prefix: "/api/admin/qa", roles: ["SUPER_ADMIN", "COO"] },
   { prefix: "/api/admin/research-rerun-requests", roles: ["SUPER_ADMIN", "COO"] },
   { prefix: "/api/admin/research-requests", roles: ["SUPER_ADMIN", "COO"] },
+  { prefix: "/api/admin/journals", roles: ["SUPER_ADMIN", "COO"] },
   { prefix: "/api/admin/workers", roles: ["SUPER_ADMIN", "COO"] },
   // The COO posts his own tutorial progress here; every management handler
   // (create/edit/delete/reset) re-checks requireSuperAdmin on top of this row.

@@ -28,7 +28,7 @@ import { HOUSE_HEADINGS, type HeadingCase, type HeadingProfile } from "@/lib/law
 import { DOUBLE, FONT_NAME, FOOTNOTE_SIZE, ONE_AND_HALF, PAGE, SINGLE, SIZE, TEXT_WIDTH } from "./styles";
 
 /** Which format a document is built to. The first two are the formats that shipped. */
-export const FORMAT_PROFILE_IDS = ["FYP_STANDARD", "ENGINEERING", "PUBLICATION", "ENT"] as const;
+export const FORMAT_PROFILE_IDS = ["FYP_STANDARD", "ENGINEERING", "PUBLICATION", "ENT", "JOURNAL_SINGLE", "JOURNAL_IEEE"] as const;
 export type FormatProfileId = (typeof FORMAT_PROFILE_IDS)[number];
 
 /**
@@ -57,7 +57,11 @@ export interface FormatProfile {
   threeLineTables: boolean;
   headings: HeadingProfile;
   /** "none" = 1.1, 1.1.1 numbering; "roman-letter" = I. INTRODUCTION with A. lettered subheads. */
-  headingNumbering: "none" | "roman-letter";
+  headingNumbering: "none" | "roman-letter" | "decimal";
+  /** How a paper sets its major headings; a report's are always centred, bold capitals. */
+  major: { align: "center" | "left"; case: HeadingCase; bold: boolean };
+  /** A journal paper, whatever its columns: its own spacing, captions and equation numbers, and no page numbers. */
+  journal: boolean;
   equationNumbers: {
     /** The house rule is NO parentheses (3.1); a publication is the documented exception ((1)). */
     parenthesised: boolean;
@@ -95,6 +99,8 @@ export const FYP_PROFILE: FormatProfile = {
   // through `headingProfileFor`, as it always has; a journal paper has its own below.
   headings: HOUSE_HEADINGS,
   headingNumbering: "none",
+  major: { align: "center", case: "upper", bold: true },
+  journal: false,
   equationNumbers: { parenthesised: false, perChapter: true, reference: "Equation" },
   prelims: true,
 };
@@ -148,9 +154,50 @@ export const PUBLICATION_PROFILE: FormatProfile = {
   // written out here rather than borrowed from the law rules.
   headings: { h1: "upper", h2: "upper", h3: "title" },
   headingNumbering: "roman-letter",
+  major: { align: "center", case: "upper", bold: true },
+  journal: true,
   equationNumbers: { parenthesised: true, perChapter: false, reference: "Eq." },
   prelims: false,
 };
+
+// ─── The journal layouts (15 Dec 2026) ───────────────────────────────────────
+//
+// Journals do not share one format (src/lib/publication/journal-rules.ts). PUBLICATION above stays the
+// general manuscript, for a paper with no journal chosen; these two follow the confirmed journal.
+
+/** One plain column, double spaced, numbered headings: what most Elsevier and Springer journals take at submission. */
+export const JOURNAL_SINGLE_PROFILE: FormatProfile = {
+  ...PUBLICATION_PROFILE,
+  id: "JOURNAL_SINGLE",
+  size: 24,
+  titleSize: 32,
+  captionSize: 20,
+  affiliationSize: 22,
+  spacing: DOUBLE,
+  page: PAGE,
+  textWidth: TEXT_WIDTH,
+  columns: null,
+  headings: { h1: "sentence", h2: "sentence", h3: "sentence" },
+  headingNumbering: "decimal",
+  major: { align: "left", case: "sentence", bold: true },
+};
+
+/** IEEE's two columns: US Letter, 0.75 inch top, 1 inch bottom, 0.625 inch sides, two 3.5 inch columns. */
+export const JOURNAL_IEEE_PROFILE: FormatProfile = {
+  ...PUBLICATION_PROFILE,
+  id: "JOURNAL_IEEE",
+  titleSize: 48,
+  captionSize: 16,
+  affiliationSize: 18,
+  page: { size: LETTER, margin: { top: 1080, bottom: 1440, left: 900, right: 900, header: 720, footer: 720, gutter: 0 } },
+  textWidth: LETTER.width - 1800,
+  major: { align: "center", case: "upper", bold: false },
+};
+
+/** The width a paper's table, figure or equation sits in: one column, or the page when there is one. */
+export function columnWidth(p: FormatProfile): number {
+  return p.columns ? (p.textWidth - p.columns.space) / 2 : p.textWidth;
+}
 
 // ─── The ENT business proposal / feasibility report ──────────────────────────
 
@@ -176,6 +223,8 @@ export const FORMAT_PROFILES: Record<FormatProfileId, FormatProfile> = {
   ENGINEERING: ENGINEERING_PROFILE,
   PUBLICATION: PUBLICATION_PROFILE,
   ENT: ENT_PROFILE,
+  JOURNAL_SINGLE: JOURNAL_SINGLE_PROFILE,
+  JOURNAL_IEEE: JOURNAL_IEEE_PROFILE,
 };
 
 /**
@@ -183,8 +232,8 @@ export const FORMAT_PROFILES: Record<FormatProfileId, FormatProfile> = {
  * always has; `documentFormat` is a second axis, because a publication exists in every department
  * and so cannot be derived from the section at all.
  */
-export function formatProfileFor(input: { section?: string | null; documentFormat?: "REPORT" | "PUBLICATION" | "ENT" | null }): FormatProfile {
-  if (input.documentFormat === "PUBLICATION") return PUBLICATION_PROFILE;
+export function formatProfileFor(input: { section?: string | null; documentFormat?: "REPORT" | "PUBLICATION" | "ENT" | null; paper?: { layout?: "SINGLE" | "IEEE" | null } | null }): FormatProfile {
+  if (input.documentFormat === "PUBLICATION") return input.paper?.layout === "SINGLE" ? JOURNAL_SINGLE_PROFILE : input.paper?.layout === "IEEE" ? JOURNAL_IEEE_PROFILE : PUBLICATION_PROFILE;
   if (input.documentFormat === "ENT") return ENT_PROFILE;
   return input.section === "ENGINEERING" ? ENGINEERING_PROFILE : FYP_PROFILE;
 }
@@ -197,13 +246,13 @@ export function formatProfileFor(input: { section?: string | null; documentForma
 
 /** The equation column of the borderless two-column equation table: 85% of the width it sits in. */
 export function equationCellWidth(p: FormatProfile): number {
-  const within = p.columns ? PUBLICATION_COLUMN_WIDTH : p.textWidth;
+  const within = columnWidth(p);
   return Math.round(within * 0.85);
 }
 
 /** The number column beside it. */
 export function equationNumberCellWidth(p: FormatProfile): number {
-  const within = p.columns ? PUBLICATION_COLUMN_WIDTH : p.textWidth;
+  const within = columnWidth(p);
   return within - equationCellWidth(p);
 }
 

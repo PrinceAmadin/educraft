@@ -756,7 +756,7 @@ export async function reviewVersion(input: {
       submittedByRole: true,
       sourceHash: true,
       builtFrom: true,
-      file: { select: { fileName: true } },
+      file: { select: { fileName: true, blobPathname: true } },
       deliverable: {
         select: {
           id: true,
@@ -819,6 +819,15 @@ export async function reviewVersion(input: {
 
   // A Formatting order's document is released only when it passes every required rule, whoever uploaded it.
   if (deliverable.kind === "FINAL") await (await formattingGate(project.id))?.release(version.id);
+
+  // A journal paper needs its author's approval, its AI-use declaration and, for simulated data, a plain
+  // statement of it. Read from the very file about to be released: the specialist edits papers in Word.
+  const paper = deliverable.kind === "OTHER" ? /^paper(\d+)$/.exec(deliverable.key) : null;
+  if (paper) {
+    const { paperReleaseRefusals } = await import("@/lib/publication/paper-run");
+    const refusals = await paperReleaseRefusals(project.id, Number(paper[1]), { name: version.file.fileName, read: async () => (version.file.blobPathname ? readFileBytes(version.file.blobPathname, 50 * 1024 * 1024) : null) });
+    if (refusals.length) throw new DeliverableError(refusals.join(" "), 409, "PAPER_NOT_READY", { refusals });
+  }
 
   // Chapter review: releasing a chapter of a generated report is the COO's approval. The AI draft or a
   // specialist's corrected upload can be approved, read back cleanly, once its chapter check passed.

@@ -50,6 +50,7 @@ const bodySchema = z.discriminatedUnion("action", [
     paper: z.number().int().min(1).max(20),
     focus: z.string().trim().max(600).optional().nullable(),
     replace: z.boolean().optional(),
+    journalId: z.string().max(60).optional().nullable(),
   }),
   z.object({ action: z.literal("recheck"), paper: z.number().int().min(1).max(20) }),
 ]);
@@ -88,6 +89,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       projectDbId: project.id,
       paper: parsed.data.paper,
       focus: parsed.data.focus ?? null,
+      journalId: parsed.data.journalId ?? null,
       replace: false,
       actorId: guard.userId,
     });

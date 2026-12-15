@@ -502,7 +502,11 @@ export function runFormattingChecks(
   const bodyPt = `${fmt.size / 2}pt`;
   const LINE = fmt.spacing.line;
   const spacingName = LINE === 480 ? "Double (2.0)" : "single";
-  const publication = fmt.id === "PUBLICATION";
+  const publication = fmt.journal;
+  const majorCentred = fmt.major.align === "center";
+  const majorUpper = fmt.major.case === "upper";
+  /** A numbered reference list runs in the order the works are cited, not by surname. */
+  const numberedList = publication && (ctx.input.paper?.references === "VANCOUVER" || ctx.input.paper?.references === "IEEE");
   const threeLineTables = fmt.threeLineTables;
   const rule = (id: string) => {
     const def = FORMATTING_RULES.find((r) => r.id === id);
@@ -679,7 +683,7 @@ export function runFormattingChecks(
     "F4",
     [
       ...HEADING_STYLES.filter(
-        (id) => !isOn(styleBlock(styles, id), "w:b"),
+        (id) => fmt.major.bold && !isOn(styleBlock(styles, id), "w:b"),
       ).map((id) =>
         fail(
           "F4",
@@ -687,12 +691,12 @@ export function runFormattingChecks(
         ),
       ),
       ...headingParas
-        .filter((p) => /<w:b w:val="(?:false|0|off)"\/>/.test(p.xml))
+        .filter((p) => fmt.major.bold && /<w:b w:val="(?:false|0|off)"\/>/.test(p.xml))
         .map((p) =>
           fail("F4", "A heading has its bold turned off.", locate(p)),
         ),
     ],
-    "Heading 1–3 are bold.",
+    fmt.major.bold ? "Heading 1–3 are bold." : "IEEE sets its headings without bold.",
   );
   {
     const colours = [
@@ -923,19 +927,19 @@ export function runFormattingChecks(
   push(
     "AL2",
     [
-      ...(styleJc("Heading1") !== "center"
-        ? [fail("AL2", "The Heading 1 style is not centred.")]
+      ...((majorCentred ? styleJc("Heading1") !== "center" : !leftish(styleJc("Heading1")))
+        ? [fail("AL2", `The Heading 1 style is not ${majorCentred ? "centred" : "left-aligned"}.`)]
         : []),
       ...h1Paras
-        .filter((p) => jcOf(p.xml) && jcOf(p.xml) !== "center")
+        .filter((p) => jcOf(p.xml) && (majorCentred ? jcOf(p.xml) !== "center" : !leftish(jcOf(p.xml))))
         .map((p) =>
-          fail("AL2", "A chapter heading is not centred.", locate(p)),
+          fail("AL2", `A chapter heading is not ${majorCentred ? "centred" : "left-aligned"}.`, locate(p)),
         ),
       ...h1Paras
-        .filter((p) => p.text !== p.text.toUpperCase())
+        .filter((p) => majorUpper && p.text !== p.text.toUpperCase())
         .map((p) => fail("AL2", "A Heading 1 is not in capitals.", locate(p))),
     ],
-    "Heading 1 is centred and in capitals.",
+    majorCentred ? "Heading 1 is centred and in capitals." : "Heading 1 is left-aligned, in sentence case.",
   );
   const properNouns = properNounsFrom(ctx.input.chapters.map((c) => c.text));
   // AL3/AL4 and H2/H3: the house profile is Title Case then sentence case. A NALT report (law, or any
@@ -1011,7 +1015,7 @@ export function runFormattingChecks(
     if (!block) return [fail(id, `The ${style} style is missing.`)];
     if (attrs(block, "w:sz", "w:val")[0] !== SZ)
       issues.push(fail(id, `${style} is not ${bodyPt}.`));
-    if (!isOn(block, "w:b")) issues.push(fail(id, `${style} is not bold.`));
+    if (fmt.major.bold && !isOn(block, "w:b")) issues.push(fail(id, `${style} is not bold.`));
     if (attrs(block, "w:rFonts", "w:ascii")[0] !== "Times New Roman")
       issues.push(fail(id, `${style} is not Times New Roman.`));
     const jc = styleJc(style);
@@ -1027,9 +1031,9 @@ export function runFormattingChecks(
   push(
     "H1",
     [
-      ...headingStyleIssues("H1", "Heading1", "center"),
+      ...headingStyleIssues("H1", "Heading1", majorCentred ? "center" : "left"),
       ...h1Paras
-        .filter((p) => p.text !== p.text.toUpperCase())
+        .filter((p) => majorUpper && p.text !== p.text.toUpperCase())
         .map((p) =>
           fail("H1", "A chapter heading is not in capitals.", locate(p)),
         ),
@@ -2096,7 +2100,7 @@ export function runFormattingChecks(
   const refHeading = doc.outside.find(
     (p) =>
       p.style === "Heading1" &&
-      /^(?:REFERENCES|BIBLIOGRAPHY|WORKS CITED)$/.test(p.text.trim()),
+      /^(?:REFERENCES|BIBLIOGRAPHY|WORKS CITED)$/.test(fmt.major.case === "upper" ? p.text.trim() : p.text.trim().toUpperCase()),
   );
   push(
     "R1",
@@ -2124,7 +2128,9 @@ export function runFormattingChecks(
     );
     push(
       "R2",
-      ieee
+      numberedList
+        ? []
+        : ieee
         ? [
             warn(
               "R2",
@@ -2138,7 +2144,7 @@ export function runFormattingChecks(
                 quote: refParas[outOfOrder].text,
               }),
             ],
-      "References are in alphabetical order by first author.",
+      numberedList ? "References are numbered in the order they are cited." : "References are in alphabetical order by first author.",
     );
   }
   {
@@ -2281,9 +2287,9 @@ export function runFormattingChecks(
       issues,
       {
         pass: `The body is laid in two equal columns (${sectionsWithCols.length} section(s)).`,
-        na: "Only a journal paper is laid in columns.",
+        na: "This document is set in one column.",
       },
-      { na: !publication },
+      { na: !publication || !fmt.columns },
     );
   }
   {
@@ -2317,14 +2323,14 @@ export function runFormattingChecks(
         first.includes(`w:h="${want.height}"`)
       )
     ) {
-      issues.push(fail("PUB2", "The page is not US Letter."));
+      issues.push(fail("PUB2", `The page is not ${want.width === 12240 ? "US Letter" : "A4"}.`));
     }
     push(
       "PUB2",
       issues,
       {
-        pass: "US Letter with 0.70 inch margins, on every section.",
-        na: "Only a journal paper is set on US Letter.",
+        pass: `${want.width === 12240 ? "US Letter" : "A4"}, with the same margins on every section.`,
+        na: "Only a journal paper is judged by this.",
       },
       { na: !publication },
     );

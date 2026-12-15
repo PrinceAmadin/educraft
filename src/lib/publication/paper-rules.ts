@@ -16,6 +16,7 @@
  */
 
 import type { SectionKey } from "@/lib/generation/department-map";
+import { abstractParts, highlightLimits, paperLimits, paperStatements, ruleList, saysSimulated, type PaperJournal, type PaperLimits } from "./journal-rules";
 import { citationsIn, findPlaceholders, referencesForCitation } from "@/lib/assembly/text-rules";
 
 // ─── Sizes ───────────────────────────────────────────────────────────────────
@@ -28,6 +29,8 @@ export const PAPER_WORDS = { min: 2800, target: 4000, max: 6000 } as const;
 /** A part is one streamed call; the same ceiling as a chapter part, well inside one slice. */
 export const PART_WORD_LIMIT = 2200;
 export const MAX_PAPER_SECTIONS = 5;
+/** The limits a paper is held to: the house's, with its journal's confirmed ones in their place. */
+export const limitsFor = (journal: PaperJournal | null = null): PaperLimits => paperLimits(journal, { abstract: ABSTRACT_BAND, keywords: KEYWORD_BAND, words: PAPER_WORDS });
 /** A paper with results carries the report's own figures; past this many it reads as a gallery. */
 export const MAX_PAPER_FIGURES = 8;
 /** A report with at least this many pictures has figures worth carrying, so a plan with none goes back. */
@@ -98,7 +101,7 @@ export const PAPER_TEXT = {
     "No title, no abstract, no keywords and no reference list in these parts: they come from the plan.",
   ].join("\n"),
 
-  planInstruction: (p: { focus: string | null; previous: { n: number; title: string; focus: string }[]; target: number }) =>
+  planInstruction: (p: { focus: string | null; previous: { n: number; title: string; focus: string }[]; target: number; limits?: PaperLimits }) =>
     [
       "PLAN THE PAPER",
       p.focus
@@ -110,7 +113,7 @@ export const PAPER_TEXT = {
             ...p.previous.map((x) => `- Paper ${x.n}: "${x.title}" (focus: ${x.focus})`),
           ]
         : []),
-      `Aim for about ${p.target.toLocaleString("en-GB")} words of body across the five sections (each between 200 and 2,000), an abstract of ${ABSTRACT_BAND.min}-${ABSTRACT_BAND.max} words and ${KEYWORD_BAND.min}-${KEYWORD_BAND.max} keywords.`,
+      `Aim for about ${p.target.toLocaleString("en-GB")} words of body across the five sections (each between 200 and 2,000), an abstract of ${(p.limits ?? limitsFor()).abstract.min}-${(p.limits ?? limitsFor()).abstract.max} words and ${(p.limits ?? limitsFor()).keywords.min}-${(p.limits ?? limitsFor()).keywords.max} keywords.`,
       "List in \"references\" every work the paper will cite, each copied from the report's own reference list: authors as \"Surname, I.; Surname, I.\" (every author the report names; \"et al.\" only where the report itself stops), the year, the full title, and in \"venue\" the journal with its volume, issue and pages as the report gives them (\"Nigerian Journal of Technology, 37(1), 240-248\") or, for a book, \"4th ed. Hoboken: John Wiley and Sons\"; the DOI when the report gives one.",
       "List in \"figures\" the report's own figures the paper carries: usually 3 to 6 for a paper with results (schematics, block diagrams, simulated or measured responses, charts of the findings), fewer only when the report has none the paper discusses. Each picture in the report is a line [IMAGE: … | WxH] with its caption just below it: copy that marker line exactly, write the caption as the paper will print it, and give the section (1 to 5) that shows and discusses it.",
       "Call record_paper_plan now.",
@@ -172,6 +175,7 @@ export const PAPER_PLAN_TOOL = {
       correspondingEmail: { type: ["string", "null"] },
       abstract: { type: "string" },
       keywords: { type: "array", items: { type: "string" } },
+      highlights: { type: "array", items: { type: "string" }, description: "Only when the paper's own rules ask for highlights; otherwise an empty list." },
       sections: {
         type: "array",
         items: {
@@ -247,6 +251,8 @@ export interface PaperPlan {
   correspondingEmail: string | null;
   abstract: string;
   keywords: string[];
+  /** Only for a journal that asks for them; sent as a separate file. Absent on a paper planned before 15 Dec 2026. */
+  highlights?: string[];
   sections: PaperSectionPlan[];
   figures: PaperFigure[];
   references: PaperReference[];
@@ -351,7 +357,11 @@ export interface PlanCheck {
  * null when it came as a PDF (its reference list cannot be checked here, so the references are kept
  * and the COO is told).
  */
-export function validatePaperPlan(raw: unknown, ctx: { sections: string[]; sourceText: string | null }): PlanCheck {
+export function validatePaperPlan(raw: unknown, ctx: { sections: string[]; sourceText: string | null; journal?: PaperJournal | null }): PlanCheck {
+  const limits = limitsFor(ctx.journal);
+  const A = limits.abstract;
+  const K = limits.keywords;
+  const W = limits.words;
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const problems: string[] = [];
   const notes: string[] = [];
@@ -360,6 +370,8 @@ export function validatePaperPlan(raw: unknown, ctx: { sections: string[]; sourc
   const title = str(r.title).replace(/\.$/, "");
   if (!focus) problems.push("The plan has no publication focus.");
   if (title.length < 8 || title.length > 250) problems.push("The title must be between 8 and 250 characters.");
+
+  if (limits.titleMaxWords && title.split(" ").length > limits.titleMaxWords) problems.push(`The title is ${title.split(" ").length} words; ${ctx.journal!.name} allows ${limits.titleMaxWords}.`);
 
   let authors = listOf(r.authors, AUTHOR_SPLIT).map(str).filter(Boolean);
   if (!authors.length) {
@@ -373,19 +385,29 @@ export function validatePaperPlan(raw: unknown, ctx: { sections: string[]; sourc
   const abstract = str(r.abstract);
   const abstractWords = wordsIn(abstract);
   if (!abstract) problems.push("The plan has no abstract.");
-  else if (abstractWords < ABSTRACT_BAND.hardMin || abstractWords > ABSTRACT_BAND.hardMax) {
-    soft.push(`The abstract is ${abstractWords} words; it must be about ${ABSTRACT_BAND.min}-${ABSTRACT_BAND.max}. Rewrite it to about ${Math.round((ABSTRACT_BAND.min + ABSTRACT_BAND.max) / 2)} words.`);
+  else if (abstractWords < A.hardMin || abstractWords > A.hardMax) {
+    soft.push(`The abstract is ${abstractWords} words; it must be about ${A.min}-${A.max}. Rewrite it to about ${Math.round((A.min + A.max) / 2)} words.`);
+  }
+  const labels = ruleList(ctx.journal ?? null, "abstractHeadings");
+  if (abstract && labels.length && !abstractParts(abstract, labels)) soft.push(`The abstract must carry these labels in this order, each followed by a colon and its text: ${labels.join(", ")}.`);
+  if (abstract && ctx.journal && ctx.sourceText && saysSimulated(ctx.sourceText) && !saysSimulated(abstract)) problems.push("The report says its data were simulated; the abstract must say so plainly.");
+
+  const highlights = listOf(r.highlights, /\n+/).map((h) => str(h).replace(/^[-•*\d.)\s]+(?=\p{L})/u, "")).filter(Boolean);
+  const hl = highlightLimits(ctx.journal ?? null);
+  if (hl) {
+    if (highlights.length < hl.min || highlights.length > hl.max) soft.push(`The plan has ${highlights.length} highlights; ${ctx.journal!.name} asks for ${hl.min}-${hl.max}.`);
+    for (const h of highlights) if (h.length > hl.chars) soft.push(`This highlight is ${h.length} characters; the most is ${hl.chars}: "${h}"`);
   }
 
   const seen = new Set<string>();
   const keywords = listOf(r.keywords, KEYWORD_SPLIT)
     .map((k) => str(k).replace(/[.;]+$/, ""))
     .filter((k) => k && !seen.has(k.toLowerCase()) && seen.add(k.toLowerCase()));
-  if (keywords.length < KEYWORD_BAND.min || keywords.length > KEYWORD_BAND.max) {
+  if (keywords.length < K.min || keywords.length > K.max) {
     problems.push(
       keywords.length
-        ? `The plan has ${keywords.length} keywords; it needs ${KEYWORD_BAND.min}-${KEYWORD_BAND.max}.`
-        : `No keywords could be read (the "keywords" field held ${received(r.keywords)}). Send ${KEYWORD_BAND.min}-${KEYWORD_BAND.max} keywords as a list of strings.`,
+        ? `The plan has ${keywords.length} keywords; it needs ${K.min}-${K.max}.`
+        : `No keywords could be read (the "keywords" field held ${received(r.keywords)}). Send ${K.min}-${K.max} keywords as a list of strings.`,
     );
   }
 
@@ -417,8 +439,8 @@ export function validatePaperPlan(raw: unknown, ctx: { sections: string[]; sourc
     if (s.words < 150 || s.words > 2500) problems.push(`${s.title || "A section"} is planned at ${s.words} words; each section needs 150 to 2,500.`);
   }
   const total = sections.reduce((a, s) => a + s.words, 0);
-  if (sections.length === MAX_PAPER_SECTIONS && (total < PAPER_WORDS.min || total > PAPER_WORDS.max)) {
-    problems.push(`The sections add up to ${total.toLocaleString("en-GB")} words; a paper of five to eight pages needs ${PAPER_WORDS.min.toLocaleString("en-GB")} to ${PAPER_WORDS.max.toLocaleString("en-GB")}.`);
+  if (sections.length === MAX_PAPER_SECTIONS && (total < W.min || total > W.max)) {
+    problems.push(`The sections add up to ${total.toLocaleString("en-GB")} words; ${ctx.journal?.id ? ctx.journal.name : "a paper of five to eight pages"} needs ${W.min.toLocaleString("en-GB")} to ${W.max.toLocaleString("en-GB")}.`);
   }
 
   // Every figure must be one of the report's own pictures, found by its exact marker line. One that is
@@ -487,7 +509,7 @@ export function validatePaperPlan(raw: unknown, ctx: { sections: string[]; sourc
   if (!normalisedSource) notes.push("The report came as a PDF, so the references could not be checked against its reference list here: check them by hand.");
 
   return {
-    plan: { focus, title, authors, affiliation, correspondingEmail, abstract, keywords, sections, figures, references, notes },
+    plan: { focus, title, authors, affiliation, correspondingEmail, abstract, keywords, highlights: hl ? highlights : [], sections, figures, references, notes },
     problems,
     soft,
   };
@@ -708,25 +730,59 @@ export interface PaperCheckInput {
   body: string;
   /** The report as read, or null for a PDF. */
   sourceText: string | null;
+  /** The journal frozen on the paper; null on one started before journals were added. */
+  journal?: PaperJournal | null;
 }
 
 const check = (id: string, title: string, status: PaperCheckStatus, summary: string, details: string[] = []): PaperCheck => ({ id, title, status, summary, details });
 
-export function checkPaper({ plan, body, sourceText }: PaperCheckInput): PaperCheck[] {
+export function checkPaper({ plan, body, sourceText, journal = null }: PaperCheckInput): PaperCheck[] {
   const out: PaperCheck[] = [];
+  const limits = limitsFor(journal);
+  const A = limits.abstract;
+  const K = limits.keywords;
+  const W = limits.words;
+  const asks = journal?.id ? journal.name : "the template";
 
   const abstractWords = wordsIn(plan.abstract);
   out.push(
-    abstractWords >= ABSTRACT_BAND.min && abstractWords <= ABSTRACT_BAND.max
+    abstractWords >= A.min && abstractWords <= A.max
       ? check("PQ3", "Abstract length", "PASS", `${abstractWords} words.`)
-      : check("PQ3", "Abstract length", abstractWords >= ABSTRACT_BAND.hardMin && abstractWords <= ABSTRACT_BAND.hardMax ? "WARN" : "FAIL", `${abstractWords} words; the template asks for about ${ABSTRACT_BAND.min}-${ABSTRACT_BAND.max}.`),
+      : check("PQ3", "Abstract length", abstractWords >= A.hardMin && abstractWords <= A.hardMax ? "WARN" : "FAIL", `${abstractWords} words; ${asks} asks for ${journal?.id ? "" : "about "}${A.min}-${A.max}.`),
   );
 
   out.push(
-    plan.keywords.length >= KEYWORD_BAND.min && plan.keywords.length <= KEYWORD_BAND.max
+    plan.keywords.length >= K.min && plan.keywords.length <= K.max
       ? check("PQ4", "Keywords", "PASS", `${plan.keywords.length} keywords.`)
-      : check("PQ4", "Keywords", "FAIL", `${plan.keywords.length} keywords; the template asks for ${KEYWORD_BAND.min}-${KEYWORD_BAND.max}.`),
+      : check("PQ4", "Keywords", "FAIL", `${plan.keywords.length} keywords; ${asks} asks for ${K.min}-${K.max}.`),
   );
+
+  if (limits.titleMaxWords) {
+    const n = plan.title.split(/\s+/).filter(Boolean).length;
+    out.push(check("JT", "Title length", n <= limits.titleMaxWords ? "PASS" : "FAIL", `${n} words; ${asks} allows ${limits.titleMaxWords}.`));
+  }
+  const labels = ruleList(journal, "abstractHeadings");
+  if (labels.length) {
+    out.push(
+      abstractParts(plan.abstract, labels)
+        ? check("JA", "Structured abstract", "PASS", labels.join(" · "))
+        : check("JA", "Structured abstract", "FAIL", `${asks} wants these labels in this order: ${labels.join(", ")}.`),
+    );
+  }
+  const hl = highlightLimits(journal);
+  if (hl) {
+    const list = plan.highlights ?? [];
+    const long = list.filter((h) => h.length > hl.chars).map((h) => `${h.length} characters: ${h}`);
+    const ok = list.length >= hl.min && list.length <= hl.max && !long.length;
+    out.push(check("JH", "Highlights", ok ? "PASS" : "FAIL", `${list.length} highlight(s); ${asks} asks for ${hl.min}-${hl.max}, each at most ${hl.chars} characters. Send them as a separate file.`, long));
+  }
+  const pages = journal?.rules.maxPages?.confirmed ? journal.rules.maxPages.value : null;
+  if (pages) out.push(check("JP", "Page limit", "WARN", `${asks} allows ${pages} pages. Open the paper in Word and count them.`));
+  if (journal && sourceText === null) out.push(check("SIM", "Simulated data stated", "WARN", "The report is a PDF, so this could not be checked. If any of its data were simulated, the abstract and the method must say so."));
+  if (journal && sourceText && saysSimulated(sourceText)) {
+    const missing = [saysSimulated(plan.abstract) ? "" : "The abstract does not say it.", saysSimulated(body) ? "" : "The method does not say it."].filter(Boolean);
+    out.push(check("SIM", "Simulated data stated", missing.length ? "FAIL" : "PASS", missing.length ? "The report's data were simulated, and the paper must say so plainly." : "The abstract and the text say the data were simulated.", missing));
+  }
 
   const headings = [...body.matchAll(/^\[H2\]\s*(.+)$/gm)].map((m) => bareHeading(m[1]).toUpperCase());
   const planned = plan.sections.map((s) => s.title);
@@ -739,9 +795,9 @@ export function checkPaper({ plan, body, sourceText }: PaperCheckInput): PaperCh
 
   const words = wordsIn(body.replace(/\[[^\]]*\]/g, " "));
   out.push(
-    words >= PAPER_WORDS.min && words <= PAPER_WORDS.max
-      ? check("PQ12", "Length", "PASS", `${words.toLocaleString("en-GB")} words of body (about five to eight pages).`)
-      : check("PQ12", "Length", "WARN", `${words.toLocaleString("en-GB")} words of body; five to eight pages is about ${PAPER_WORDS.min.toLocaleString("en-GB")}-${PAPER_WORDS.max.toLocaleString("en-GB")}.`),
+    words >= W.min && words <= W.max
+      ? check("PQ12", "Length", "PASS", `${words.toLocaleString("en-GB")} words of body${journal?.id ? "" : " (about five to eight pages)"}.`)
+      : check("PQ12", "Length", words > W.max && journal?.rules.maxWords?.confirmed ? "FAIL" : "WARN", `${words.toLocaleString("en-GB")} words of body; ${journal?.id ? asks : "five to eight pages"} is about ${W.min.toLocaleString("en-GB")}-${W.max.toLocaleString("en-GB")}.`),
   );
 
   const language = reportLanguage(`${plan.title}\n${plan.abstract}\n${body}`);
@@ -784,7 +840,7 @@ export function checkPaper({ plan, body, sourceText }: PaperCheckInput): PaperCh
       : check("FIGS", "Every table and figure discussed", "PASS", "Every table and figure is referred to in the text."),
   );
 
-  const blanks = [...new Set(findPlaceholders(`${plan.authors.join(" ")} ${plan.affiliation} ${plan.correspondingEmail ?? ""}\n${body}`))];
+  const blanks = [...new Set([...findPlaceholders(`${plan.authors.join(" ")} ${plan.affiliation} ${plan.correspondingEmail ?? ""}\n${body}`), ...paperStatements(journal).map((x) => x.text).filter((t) => t.startsWith("["))])];
   out.push(
     blanks.length
       ? check("BLANKS", "Nothing left to fill", "WARN", `${blanks.length} blank(s) for the specialist to fill before release.`, blanks)

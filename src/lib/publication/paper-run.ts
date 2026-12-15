@@ -30,7 +30,7 @@ import { selfBaseUrl } from "@/lib/self-base-url";
 import { lookupDepartment } from "@/lib/generation/department-map";
 import { buildPublicationDocument } from "@/lib/assembly/assemble-publication";
 import { finalizeDocx } from "@/lib/assembly/finalize-docx";
-import { PUBLICATION_PROFILE } from "@/lib/assembly/format-profile";
+import { formatProfileFor } from "@/lib/assembly/format-profile";
 import type { AssemblyInput } from "@/lib/assembly/assemble";
 import { readDocxParts, runFormattingChecks, FORMATTING_RULES } from "@/lib/quality/formatting-checks";
 import { scanChapterVoice } from "@/lib/screening/final-practical";
@@ -41,7 +41,7 @@ import { notifyUsers } from "@/lib/services/notifications";
 import {
   PAPER_PLAN_TOOL,
   PAPER_TEXT,
-  PAPER_WORDS,
+  limitsFor,
   checkPaper,
   checksSummary,
   cleanPartText,
@@ -57,6 +57,24 @@ import {
   type PaperCheck,
   type PaperPlan,
 } from "./paper-rules";
+import {
+  GENERAL_MANUSCRIPT,
+  JOURNAL_TEXT,
+  abstractParts,
+  journalLayout,
+  journalNotes,
+  journalReferenceStyle,
+  missingRules,
+  paperReleaseProblems,
+  paperStatements,
+  readApproval,
+  readPaperJournal,
+  readRules,
+  ruleList,
+  saysSimulated,
+  type AuthorApproval,
+  type PaperJournal,
+} from "./journal-rules";
 import { PaperSourceError, paperMedia, pdfAttachment, resolvePaperSource } from "./paper-source";
 
 const TEMPLATE_PATH = path.join(process.cwd(), "prompts", "publication", "MASTER PUBLICATION PAPER GENERATION TEMPLATE.docx");
@@ -124,7 +142,7 @@ function sectionOf(project: Pick<PaperProject, "client">) {
   return lookupDepartment(project.client.department)?.section ?? null;
 }
 
-export async function startPaper(input: { projectDbId: string; paper: number; focus?: string | null; replace?: boolean; actorId: string }): Promise<PaperRun> {
+export async function startPaper(input: { projectDbId: string; paper: number; focus?: string | null; replace?: boolean; journalId?: string | null; actorId: string }): Promise<PaperRun> {
   const project = await paperProject(input.projectDbId);
   const papers = normalizePaperCount(orderedPapers(project.additionalData));
   if (!Number.isInteger(input.paper) || input.paper < 1 || input.paper > papers) {
@@ -135,6 +153,17 @@ export async function startPaper(input: { projectDbId: string; paper: number; fo
     throw new PaperRunError(`Paper ${input.paper} is being written now.`, 409, "RUNNING");
   }
   if (existing && !input.replace) throw new PaperRunError(`Paper ${input.paper} has already been written. Write it again to replace it.`, 409, "EXISTS");
+
+  // The journal's rules are frozen on the paper now. One with a rule still to confirm is refused before
+  // any credit is spent: a paper written to a guess would only have to be written again.
+  let journal: PaperJournal = GENERAL_MANUSCRIPT;
+  if (input.journalId) {
+    const row = await db.journalProfile.findFirst({ where: { id: input.journalId, archivedAt: null }, select: { id: true, name: true, rules: true } });
+    if (!row) throw new PaperRunError("That journal is no longer on the Journals page. Choose another.", 409, "NO_JOURNAL");
+    journal = { id: row.id, name: row.name, rules: readRules(row.rules) };
+    const missing = missingRules(journal.rules);
+    if (missing.length) throw new PaperRunError(JOURNAL_TEXT.refusedStart(row.name, missing), 409, "JOURNAL_NOT_READY");
+  }
 
   let source;
   try {
@@ -149,7 +178,8 @@ export async function startPaper(input: { projectDbId: string; paper: number; fo
     if (report && !reportReadyForPapers(report.status)) throw new PaperRunError(PAPERS_ORDER_TEXT.reportNotApproved(report.projectId), 409, "REPORT_NOT_APPROVED");
   }
   const section = sectionOf(project);
-  const promptText = [await paperTemplate(), PAPER_TEXT.corrections({ sections: paperSectionsFor(section), technical: isTechnicalSection(section) }), PAPER_TEXT.outputFormat].join("\n\n");
+  const own = journalNotes(journal, limitsFor(journal), saysSimulated(source.text));
+  const promptText = [await paperTemplate(), PAPER_TEXT.corrections({ sections: paperSectionsFor(section), technical: isTechnicalSection(section) }), PAPER_TEXT.outputFormat, ...(own ? [own] : [])].join("\n\n");
 
   const data = {
     status: "PENDING" as const,
@@ -166,6 +196,9 @@ export async function startPaper(input: { projectDbId: string; paper: number; fo
     partialOutput: null,
     fullOutput: null,
     checks: Prisma.DbNull,
+    journal: journal as unknown as Prisma.InputJsonValue,
+    // A new text needs a new approval.
+    authorApproval: Prisma.DbNull,
     failedSteps: 0,
     lastError: null,
     lockedUntil: null,
@@ -247,17 +280,18 @@ async function otherPlans(run: PaperRun): Promise<{ n: number; title: string; fo
 }
 
 async function planStep(run: PaperRun, project: PaperProject, lease: Lease, deadline: number): Promise<void> {
+  const journal = readPaperJournal(run.journal);
   const prior = (run.plan as { refused?: string[]; refusals?: number } | null) ?? null;
   const refused = prior?.refused ?? [];
   const user: ClaudeContentBlock[] = [
     await sourceBlock(run),
     { type: "text", text: brief(project, run) },
-    { type: "text", text: [PAPER_TEXT.planInstruction({ focus: run.requestedFocus, previous: await otherPlans(run), target: PAPER_WORDS.target }), ...(refused.length ? [PAPER_TEXT.planRefused(refused)] : [])].join("\n\n") },
+    { type: "text", text: [PAPER_TEXT.planInstruction({ focus: run.requestedFocus, previous: await otherPlans(run), target: limitsFor(journal).words.target, limits: limitsFor(journal) }), ...(refused.length ? [PAPER_TEXT.planRefused(refused)] : [])].join("\n\n") },
   ];
   const result = await call(run, user, { plan: true, maxTokens: 16_000, deadline, step: `paper${run.paperNumber}_plan` });
   const tool = result.toolCalls.find((t) => t.name === PAPER_PLAN_TOOL.name);
   if (!tool) throw new Error("The reply recorded no plan.");
-  const checked = validatePaperPlan(tool.input, { sections: paperSectionsFor(sectionOf(project)), sourceText: run.sourceKind === "TEXT" ? run.sourceText : null });
+  const checked = validatePaperPlan(tool.input, { sections: paperSectionsFor(sectionOf(project)), sourceText: run.sourceKind === "TEXT" ? run.sourceText : null, journal });
   const blocking = blockingProblems(checked, prior?.refusals ?? 0);
   if (blocking.length) {
     const refusals = (prior?.refusals ?? 0) + 1;
@@ -439,6 +473,7 @@ async function paperInput(run: PaperRun): Promise<AssemblyInput> {
   // (EC-00035's "remains", 3 Dec 2026) comes out clean the next time it is downloaded, with no Claude call.
   const text = fixMechanicalVoice(run.fullOutput ?? "").text;
   const abstract = fixMechanicalVoice(plan.abstract ?? "").text;
+  const journal = readPaperJournal(run.journal);
   return {
     projectCode: project.projectId,
     title: plan.title,
@@ -454,7 +489,7 @@ async function paperInput(run: PaperRun): Promise<AssemblyInput> {
     mode: null,
     section: null,
     documentFormat: "PUBLICATION",
-    paper: { authors: plan.authors, affiliation: plan.affiliation, correspondingEmail: plan.correspondingEmail, abstract, keywords: plan.keywords },
+    paper: { authors: plan.authors, affiliation: plan.affiliation, correspondingEmail: plan.correspondingEmail, abstract, keywords: plan.keywords, layout: journalLayout(journal), references: journalReferenceStyle(journal), abstractParts: abstractParts(abstract, ruleList(journal, "abstractHeadings")), statements: paperStatements(journal) },
     // Author-date in the text (Pozar, 2012); the reference list is built in the accepted papers' own
     // form by the journal builder (journalReference), whatever style the report used.
     referencingStyle: "APA_7TH",
@@ -471,7 +506,7 @@ export async function buildPaperDocx(run: PaperRun): Promise<{ buffer: Buffer; i
   if (run.status !== "COMPLETED" || !run.fullOutput || !run.plan) throw new PaperRunError("This paper has not been written yet.", 409, "NOT_WRITTEN");
   const input = await paperInput(run);
   const { doc, report } = buildPublicationDocument(input);
-  const buffer = await finalizeDocx(await Packer.toBuffer(doc), PUBLICATION_PROFILE);
+  const buffer = await finalizeDocx(await Packer.toBuffer(doc), formatProfileFor(input));
   return { buffer, input, report };
 }
 
@@ -496,10 +531,10 @@ export async function refreshPaperChecks(runId: string): Promise<StoredPaperChec
     await db.paperRun.update({ where: { id: run.id }, data: { plan: plan as unknown as Prisma.InputJsonValue } });
   }
   const current = { ...run, plan: plan as unknown as Prisma.JsonValue };
-  const items = checkPaper({ plan, body: run.fullOutput, sourceText });
+  const items = checkPaper({ plan, body: run.fullOutput, sourceText, journal: readPaperJournal(run.journal) });
 
   const { buffer, input, report } = await buildPaperDocx(current);
-  const formatting = runFormattingChecks(await readDocxParts(buffer), { input, report, profile: "PUBLICATION", chapterScope: false });
+  const formatting = runFormattingChecks(await readDocxParts(buffer), { input, report, profile: formatProfileFor(input).id, chapterScope: false });
   const failed = formatting.filter((c) => c.status === "FAIL");
   const titleOf = new Map(FORMATTING_RULES.map((r) => [r.id, r.title]));
   items.push(
@@ -547,16 +582,21 @@ export interface PaperView {
   checks: StoredPaperChecks | null;
   summary: { failed: number; warned: number; passed: number } | null;
   costNaira: number;
+  /** The journal it was written for; null = written before journals were added. */
+  journal: { id: string | null; name: string } | null;
+  highlights: string[];
+  approval: AuthorApproval | null;
 }
 
 /** The order's papers for the tab. A run whose chain broke is carried on here (never more than once a minute). */
-export async function paperViews(projectDbId: string, opts: { restartStalled?: boolean } = {}): Promise<{ papers: PaperView[]; ordered: number }> {
+export async function paperViews(projectDbId: string, opts: { restartStalled?: boolean } = {}): Promise<{ papers: PaperView[]; ordered: number; journals: { id: string; name: string; missing: string[] }[] }> {
   const project = await paperProject(projectDbId);
   const ordered = normalizePaperCount(orderedPapers(project.additionalData));
-  const [runs, costs] = await Promise.all([
+  const [profiles, runs, costs] = await Promise.all([
+    db.journalProfile.findMany({ where: { archivedAt: null }, orderBy: { name: "asc" }, select: { id: true, name: true, rules: true } }),
     db.paperRun.findMany({
       where: { projectId: projectDbId },
-      select: { id: true, paperNumber: true, status: true, requestedFocus: true, sourceLabel: true, plan: true, partCursor: true, partCount: true, checks: true, lastError: true, lockedUntil: true, startedAt: true, completedAt: true, updatedAt: true },
+      select: { id: true, paperNumber: true, status: true, requestedFocus: true, sourceLabel: true, plan: true, journal: true, authorApproval: true, partCursor: true, partCount: true, checks: true, lastError: true, lockedUntil: true, startedAt: true, completedAt: true, updatedAt: true },
     }),
     db.aiUsageLog.groupBy({ by: ["step"], where: { projectId: projectDbId, subsystem: "publication" }, _sum: { costNaira: true } }),
   ]);
@@ -566,7 +606,7 @@ export async function paperViews(projectDbId: string, opts: { restartStalled?: b
     const run = runs.find((r) => r.paperNumber === n);
     const cost = costs.filter((c) => c.step.startsWith(`paper${n}_`)).reduce((a, c) => a + (c._sum.costNaira ?? 0), 0);
     if (!run) {
-      papers.push({ paper: n, status: "NOT_STARTED", stopped: false, title: null, focus: null, requestedFocus: null, sourceLabel: null, partCursor: 0, partCount: 0, lastError: null, startedAt: null, completedAt: null, checks: null, summary: null, costNaira: cost });
+      papers.push({ paper: n, status: "NOT_STARTED", stopped: false, title: null, focus: null, requestedFocus: null, sourceLabel: null, partCursor: 0, partCount: 0, lastError: null, startedAt: null, completedAt: null, checks: null, summary: null, costNaira: cost, journal: null, highlights: [], approval: null });
       continue;
     }
     const plan = run.plan as Partial<PaperPlan> | null;
@@ -589,9 +629,31 @@ export async function paperViews(projectDbId: string, opts: { restartStalled?: b
       checks,
       summary: checks ? checksSummary(checks.items) : null,
       costNaira: Math.round(cost * 100) / 100,
+      journal: readPaperJournal(run.journal),
+      highlights: plan?.highlights ?? [],
+      approval: readApproval(run.authorApproval),
     });
   }
-  return { papers, ordered };
+  return { papers, ordered, journals: profiles.map((j) => ({ id: j.id, name: j.name, missing: missingRules(readRules(j.rules)) })) };
+}
+
+/** Records the author's approval of a written paper. Staff record it; the author gives it. */
+export async function approvePaper(input: { projectDbId: string; paper: number; author: string; how: string; actor: { id: string; name: string } }): Promise<void> {
+  const run = await paperRunFor(input.projectDbId, input.paper);
+  if (run.status !== "COMPLETED") throw new PaperRunError("This paper has not been written yet.", 409, "NOT_WRITTEN");
+  const approval: AuthorApproval = { author: input.author.trim(), how: input.how.trim(), at: new Date().toISOString(), recordedById: input.actor.id, recordedBy: input.actor.name };
+  await db.paperRun.update({ where: { id: run.id }, data: { authorApproval: approval as unknown as Prisma.InputJsonValue } });
+}
+
+/** What stops this file from being released as paper N, in words; empty when nothing does. */
+export async function paperReleaseRefusals(projectDbId: string, paper: number, file: { name: string; read: () => Promise<Uint8Array | null> }): Promise<string[]> {
+  const run = await db.paperRun.findUnique({ where: { projectId_paperNumber: { projectId: projectDbId, paperNumber: paper } }, select: { journal: true, authorApproval: true, sourceText: true } });
+  const journal = readPaperJournal(run?.journal);
+  // Written outside HQ, or before journals were added: the release rules it had then still stand.
+  if (!run || !journal) return [];
+  const bytes = /\.docx$/i.test(file.name) ? await file.read() : null;
+  const fileText = bytes ? await mammoth.extractRawText({ buffer: Buffer.from(bytes) }).then((r) => r.value, () => null) : null;
+  return paperReleaseProblems({ paper, journal, approval: readApproval(run.authorApproval), sourceSimulated: saysSimulated(run.sourceText), fileText });
 }
 
 /** The run for one paper, for a download. */

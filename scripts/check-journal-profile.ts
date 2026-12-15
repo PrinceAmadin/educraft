@@ -1,0 +1,257 @@
+/**
+ * Journal profiles (src/lib/publication/journal-rules.ts and the journal layouts), with no database
+ * and no Claude: rules read and refused, quotes checked against the guide, each limit passing and
+ * failing, unknown rules blocking, the release gate, the three citation styles, and one paper per
+ * layout built by the real builder and judged by the real formatting rules.
+ *
+ *   npm run check:journal-profile            -- --out <dir> writes the .docx files
+ */
+
+import fs from "fs";
+import path from "path";
+import JSZip from "jszip";
+import { Packer } from "docx";
+import type { AssemblyInput } from "../src/lib/assembly/assemble";
+import { buildPublicationDocument } from "../src/lib/assembly/assemble-publication";
+import { finalizeDocx } from "../src/lib/assembly/finalize-docx";
+import { formatProfileFor } from "../src/lib/assembly/format-profile";
+import { apaCitations, apaReference, ieeeReference, numberCitations, readVenue, vancouverReference } from "../src/lib/assembly/journal-citations";
+import { citationsIn } from "../src/lib/assembly/text-rules";
+import {
+  AI_DECLARATION,
+  GENERAL_MANUSCRIPT,
+  JOURNAL_RULES,
+  REQUIRED_RULES,
+  abstractParts,
+  acceptProposals,
+  cleanRuleValue,
+  guidePrompt,
+  hasAiDeclaration,
+  journalNotes,
+  mergeProposals,
+  missingRules,
+  paperReleaseProblems,
+  paperStatements,
+  readPaperJournal,
+  readRules,
+  ruleConflicts,
+  saysSimulated,
+  type JournalRuleKey,
+  type JournalRuleValue,
+  type JournalRules,
+  type PaperJournal,
+} from "../src/lib/publication/journal-rules";
+import { PAPER_TEXT, checkPaper, limitsFor, validatePaperPlan, type PaperPlan } from "../src/lib/publication/paper-rules";
+import { readDocxParts, runFormattingChecks } from "../src/lib/quality/formatting-checks";
+import { JOURNAL_STARTERS } from "./data/journal-starters";
+
+let passed = 0;
+const failures: string[] = [];
+const check = (label: string, ok: boolean, detail: unknown = "") => {
+  if (ok) passed++;
+  else failures.push(detail ? `${label} — ${JSON.stringify(detail)}` : label);
+};
+const words = (n: number, seed = "result") => Array.from({ length: n }, (_, i) => `${seed}${"abcdefg"[i % 7]}`).join(" ");
+const rulesOf = (v: Partial<Record<JournalRuleKey, JournalRuleValue>>, confirmed = true): JournalRules => Object.fromEntries(Object.entries(v).map(([k, value]) => [k, { value, quote: null, confirmed }]));
+const journal = (v: Partial<Record<JournalRuleKey, JournalRuleValue>>): PaperJournal => ({ id: "j1", name: "The Test Journal", rules: rulesOf(v) });
+
+// ── Rules: read, refused, never guessed ──────────────────────────────────────
+check("four rules are required", REQUIRED_RULES.join() === "layout,referenceStyle,abstractMaxWords,aiDeclaration", REQUIRED_RULES);
+check("a new journal is missing all four", missingRules({}).length === 4);
+check("an unconfirmed rule still counts as missing", missingRules(rulesOf({ layout: "IEEE" }, false)).length === 4);
+check("confirming removes it", missingRules(rulesOf({ layout: "IEEE" })).length === 3);
+check("a limit is a whole number in range", cleanRuleValue("abstractMaxWords", "250") === 250 && cleanRuleValue("abstractMaxWords", "about 250") === null && cleanRuleValue("abstractMaxWords", 5) === null && cleanRuleValue("abstractMaxWords", "") === null);
+check("a choice must be one of the choices", cleanRuleValue("layout", "IEEE") === "IEEE" && cleanRuleValue("layout", "THREE") === null);
+check("a list is split and de-duplicated", JSON.stringify(cleanRuleValue("declarations", "Funding, Funding; Ethics approval")) === '["Funding","Ethics approval"]');
+check("an unknown key is dropped", Object.keys(readRules({ nonsense: { value: 1 }, layout: { value: "IEEE", confirmed: true } })).join() === "layout");
+check("confirmed must be exactly true", readRules({ layout: { value: "IEEE", confirmed: "yes" } }).layout?.confirmed === false);
+check("limits that contradict are refused", ruleConflicts(rulesOf({ abstractMinWords: 300, abstractMaxWords: 250 })).length === 1 && ruleConflicts(rulesOf({ abstractMinWords: 150, abstractMaxWords: 250 })).length === 0);
+
+// ── Reading a guide ──────────────────────────────────────────────────────────
+const GUIDE = "Instructions.\nThe abstract should not\nexceed 250 words. Submit between three and five keywords.\nAuthors must disclose the use of “generative AI” tools.";
+const read = acceptProposals(
+  {
+    rules: [
+      { key: "abstractMaxWords", value: "250", quote: "The abstract should not exceed 250 words." },
+      { key: "keywordsMax", value: 5, quote: "between three and five keywords" },
+      { key: "aiDeclaration", value: "Disclose generative AI tools.", quote: 'Authors must disclose the use of "generative AI" tools.' },
+      { key: "referenceStyle", value: "IEEE", quote: "References follow the IEEE style." },
+      { key: "titleMaxWords", value: "20", quote: "" },
+      { key: "made_up", value: "x", quote: "Instructions." },
+    ],
+  },
+  GUIDE,
+);
+check("a rule whose line is in the guide is kept, across a line break", read.rules.abstractMaxWords?.value === 250);
+check("curly and straight quotes are the same line", Boolean(read.rules.aiDeclaration));
+check("a rule whose line is not in the guide is dropped and named", !read.rules.referenceStyle && read.dropped.includes("References"));
+check("a rule with no line is dropped", !read.rules.titleMaxWords);
+check("nothing read is ever confirmed", Object.values(read.rules).every((r) => r!.confirmed === false));
+check("a reply of the wrong shape gives nothing", Object.keys(acceptProposals("no", GUIDE).rules).length === 0 && Object.keys(acceptProposals({ rules: [null, 4] }, GUIDE).rules).length === 0);
+const merged = mergeProposals(rulesOf({ abstractMaxWords: 200 }), read.rules);
+check("a newer guide never undoes a confirmation", merged.abstractMaxWords?.value === 200 && merged.abstractMaxWords.confirmed && merged.keywordsMax?.value === 5);
+check("the prompt forbids filling a gap, and names every rule", /never fill a gap/.test(guidePrompt()) && JOURNAL_RULES.every((r) => guidePrompt().includes(`- ${r.key}:`)));
+
+// ── Limits ───────────────────────────────────────────────────────────────────
+const house = limitsFor(null);
+check("with no journal the house limits stand", house.abstract.min === 200 && house.abstract.max === 270 && house.keywords.max === 8 && house.words.max === 6000);
+check("the general manuscript keeps them too", JSON.stringify(limitsFor(GENERAL_MANUSCRIPT)) === JSON.stringify(house));
+const J = journal({ layout: "SINGLE", referenceStyle: "VANCOUVER", abstractMaxWords: 250, abstractMinWords: 150, aiDeclaration: "Before the references", abstractHeadings: ["Purpose", "Methods", "Results", "Conclusion"], keywordsMin: 3, keywordsMax: 5, titleMaxWords: 12, highlightsMin: 3, highlightsMax: 5, highlightMaxChars: 85, maxWords: 5000, maxPages: 14, declarations: ["Funding", "Competing interests"] });
+const L = limitsFor(J);
+check("the journal's limits replace them", L.abstract.max === 250 && L.abstract.hardMax === 250 && L.abstract.hardMin === 150 && L.keywords.max === 5 && L.words.max === 5000);
+check("an unconfirmed limit is not used", limitsFor({ ...J, rules: rulesOf({ abstractMaxWords: 100 }, false) }).abstract.max === 270);
+check("a short limit alone gives a range below it", (() => { const a = limitsFor(journal({ abstractMaxWords: 150 })).abstract; return a.max === 150 && a.min < 150 && a.hardMin < a.min; })());
+
+// ── Simulated data ───────────────────────────────────────────────────────────
+for (const t of ["seven of the eight measurements were simulated from group statistics", "a synthetic dataset of 35 records", "The data were simulated.", "35 modelled mice", "values were computer generated", "simulated biomarker measurements"]) check(`says simulated: ${t}`, saysSimulated(t));
+for (const t of ["the circuit was simulated in Proteus", "simulation software", "synthetic rubber was tested", "data were collected from 35 patients", "a simulated annealing search"]) check(`does not: ${t}`, !saysSimulated(t));
+
+// ── The plan and the paper ───────────────────────────────────────────────────
+const SOURCE = "The data were simulated for 35 mice. The accuracy was 82.9% against 85.7% for the group rule.\nREFERENCES\nPozar, D. M. (2012). Microwave engineering. Wiley.";
+const structured = `Purpose: ${words(40, "aim")} Methods: The data were simulated for 35 mice. ${words(50, "met")} Results: ${words(50, "res")} Conclusion: ${words(30, "con")}`;
+const sections = ["INTRODUCTION", "LITERATURE REVIEW", "METHODOLOGY", "RESULTS AND DISCUSSION", "CONCLUSION"];
+const REFS = [
+  { authors: "Pozar, D. M.", year: 2012, title: "Microwave engineering", venue: "Wiley", doi: null },
+  { authors: "Okafor, C.; Musa, A.; Eze, B.", year: 2020, title: "Mobile money adoption among Lagos traders", venue: "Journal of African Business, 7(1), 56-60", doi: "10.1000/xyz" },
+];
+const raw = { focus: "One question", title: "A short title for the paper", authors: ["Ada Obi"], affiliation: ["Dept", "University"], correspondingEmail: null, abstract: structured, keywords: ["one", "two", "three", "four"], highlights: ["First finding of the study", "Second finding of the study", "Third finding of the study"], sections: sections.map((title) => ({ title, covers: "what it covers", words: 800 })), figures: [], references: REFS, notes: [] };
+const planOf = (over: Record<string, unknown> = {}, j: PaperJournal | null = J) => validatePaperPlan({ ...raw, ...over }, { sections, sourceText: SOURCE, journal: j });
+const ok = planOf();
+check("a plan inside every limit is accepted", ok.problems.length === 0 && ok.soft.length === 0, [...ok.problems, ...ok.soft]);
+const faults = (over: Record<string, unknown>) => { const p = planOf(over); return [...p.problems, ...p.soft].join(" "); };
+check("a long title is refused, naming the journal", /The Test Journal allows 12/.test(faults({ title: words(13, "t") })));
+check("a long abstract is refused", /The abstract is/.test(faults({ abstract: `${structured} ${words(120)}` })));
+check("an abstract without its labels is refused", /must carry these labels/.test(faults({ abstract: `The data were simulated for 35 mice. ${words(180)}` })));
+check("an abstract silent on simulated data is refused", /must say so plainly/.test(faults({ abstract: structured.replace("The data were simulated for 35 mice.", "") })));
+check("a long highlight is refused", /the most is 85/.test(faults({ highlights: ["a", "b", "x".repeat(86)] })));
+check("too few highlights is refused", /2 highlights/.test(faults({ highlights: ["a finding", "b finding"] })));
+check("with no journal, highlights are not kept and the old limits stand", (() => { const p = planOf({}, null); return (p.plan.highlights ?? []).length === 0 && !/labels|simulated/.test([...p.problems, ...p.soft].join(" ")); })());
+
+const body = [
+  "[H2] INTRODUCTION",
+  `Microwave links need compact antennas (Pozar, 2012). Okafor et al. (2020) report the same (Okafor et al., 2020; Pozar, 2012). ${words(700, "intro")}`,
+  "",
+  "[H2] LITERATURE REVIEW",
+  "[H3] Earlier Work",
+  words(700, "review"),
+  "",
+  "[H2] METHODOLOGY",
+  `The data were simulated for 35 mice, as Eq. (1) sets out. The values are in Table 1. ${words(700, "method")}`,
+  "",
+  "[EQ] W = c / (2 f √((εr + 1) / 2)) | 1 [/EQ]",
+  "",
+  "Table 1: Accuracy of Each Rule",
+  "| Rule | Accuracy (%) | Source |",
+  "|---|---|---|",
+  "| Model | 82.9 | (Okafor et al., 2020) |",
+  "| Group | 85.7 | (Pozar, 2012) |",
+  "",
+  "[H2] RESULTS AND DISCUSSION",
+  words(700, "results"),
+  "",
+  "[H2] CONCLUSION",
+  words(300, "concl"),
+].join("\n");
+const judged = (over: Partial<PaperPlan> = {}, text = body, j: PaperJournal | null = J) => { const list = checkPaper({ plan: { ...ok.plan, ...over }, body: text, sourceText: SOURCE, journal: j }); return (id: string) => list.find((c) => c.id === id)?.status; };
+const good = judged();
+for (const id of ["PQ3", "PQ4", "JT", "JA", "JH", "SIM", "PQ12"]) check(`${id} passes`, good(id) === "PASS", good(id));
+check("the page limit is left to a person", good("JP") === "WARN");
+check("a statement still to fill in is a blank", good("BLANKS") === "WARN");
+check("each limit fails when broken", judged({ title: words(13, "t") })("JT") === "FAIL" && judged({ highlights: [] })("JH") === "FAIL" && judged({ abstract: words(300) })("PQ3") === "FAIL" && judged({ keywords: ["a", "b", "c", "d", "e", "f"] })("PQ4") === "FAIL");
+check("a paper silent on simulated data fails", judged({}, body.replace("The data were simulated for 35 mice, as", "As"))("SIM") === "FAIL");
+check("too many words fails for a journal with a limit", judged({}, `${body}\n\n${words(3000)}`)("PQ12") === "FAIL");
+check("an older paper gets none of the new checks", (() => { const o = judged({}, body, null); return !o("SIM") && !o("JT") && !o("JA") && !o("JH") && !o("JP"); })());
+
+// ── What Claude is told ──────────────────────────────────────────────────────
+const notes = journalNotes(J, L, true) ?? "";
+check("the notes carry the limits, the labels and the simulated-data rule", /150 to 250 words/.test(notes) && /Purpose: Methods: Results: Conclusion:/.test(notes) && /Never call simulated data collected/.test(notes) && /at most 85 characters/.test(notes));
+check("the notes forbid a stronger claim than the report's", /Never make a claim stronger/.test(notes) && /a simpler rule beats/.test(notes));
+check("a general manuscript still gets the honesty rules", /If any of the data/.test(journalNotes(GENERAL_MANUSCRIPT, house, false) ?? "") && !/The paper is for/.test(journalNotes(GENERAL_MANUSCRIPT, house, false) ?? ""));
+check("the plan instruction uses the journal's limits", /150-250 words and 3-5 keywords/.test(PAPER_TEXT.planInstruction({ focus: null, previous: [], target: 4000, limits: L })));
+
+// ── Release ──────────────────────────────────────────────────────────────────
+const approval = { author: "Ada Obi", how: "WhatsApp", at: "2027-01-10T10:00:00Z", recordedById: "u", recordedBy: "COO" };
+const file = `${structured} The data were simulated. ${AI_DECLARATION.heading}: ${AI_DECLARATION.text}`;
+const base = { paper: 1, journal: J, approval, sourceSimulated: true, fileText: file };
+check("a complete paper is released", paperReleaseProblems(base).length === 0, paperReleaseProblems(base));
+check("no approval stops it", /not approved paper 1/.test(paperReleaseProblems({ ...base, approval: null }).join()));
+check("a removed AI declaration stops it", /AI tool was used is missing/.test(paperReleaseProblems({ ...base, fileText: "The data were simulated." }).join()));
+check("a removed simulated-data statement stops it", /data were simulated/.test(paperReleaseProblems({ ...base, fileText: `${AI_DECLARATION.heading} ${AI_DECLARATION.text}` }).join()));
+check("unconfirmed rules stop it", /rules to confirm/.test(paperReleaseProblems({ ...base, journal: { ...J, rules: {} } }).join()));
+check("a PDF cannot be checked, so it stops", /Word file/.test(paperReleaseProblems({ ...base, fileText: null }).join()));
+check("a general manuscript needs the approval and the declaration, not journal rules", paperReleaseProblems({ ...base, journal: GENERAL_MANUSCRIPT }).length === 0 && paperReleaseProblems({ ...base, journal: GENERAL_MANUSCRIPT, approval: null }).length === 1);
+check("a paper from before this is untouched (EC-00035)", paperReleaseProblems({ ...base, journal: null, approval: null, fileText: null }).length === 0);
+check("the declaration is recognised", hasAiDeclaration(`${AI_DECLARATION.heading} ${AI_DECLARATION.text}`) && !hasAiDeclaration("We studied artificial intelligence in medicine."));
+check("a frozen journal reads back the same", JSON.stringify(readPaperJournal(JSON.parse(JSON.stringify(J)))?.rules) === JSON.stringify(readRules(J.rules)) && Object.keys(readRules(J.rules)).length === Object.keys(J.rules).length && readPaperJournal(null) === null);
+check("statements: what the journal asks for, then the AI declaration", paperStatements(J).map((s) => s.heading).join("|") === `Funding|Competing interests|${AI_DECLARATION.heading}` && paperStatements(null).length === 0);
+check("the structured abstract splits into its parts", abstractParts(structured, ["Purpose", "Methods", "Results", "Conclusion"])?.length === 4 && abstractParts("Results: x Purpose: y", ["Purpose", "Results"]) === null);
+
+// ── Citation styles ──────────────────────────────────────────────────────────
+const refs = REFS.map((r) => ({ title: r.title, proposedTitle: "", authors: r.authors, year: r.year, journal: r.venue, doi: r.doi }));
+const n = numberCitations(refs);
+check("numbered in the order they appear", n.cite("First (Okafor et al., 2020), then (Pozar, 2012).") === "First [1], then [2].");
+check("several in one bracket", n.cite("Both (Pozar, 2012; Okafor et al., 2020).") === "Both [2], [1].");
+check("a name in the sentence keeps its name", n.cite("Okafor et al. (2020) and Pozar (2012) agree.") === "Okafor et al. [1] and Pozar [2] agree.", n.cite("Okafor et al. (2020) and Pozar (2012) agree."));
+check("a page is kept", n.cite("As said (Pozar, 2012, p. 14).") === "As said [2, p. 14].", n.cite("As said (Pozar, 2012, p. 14)."));
+check("a work not on the list is left as written", n.cite("See (Smith, 2019).") === "See (Smith, 2019).");
+check("one unknown in a group leaves the whole group", n.cite("See (Pozar, 2012; Smith, 2019).") === "See (Pozar, 2012; Smith, 2019).");
+check("a bracket that is no citation is untouched", n.cite("The survey (in 2020) and Eq. (1) stand.") === "The survey (in 2020) and Eq. (1) stand.");
+check("an ambiguous citation is never guessed", (() => { const two = numberCitations([refs[0], { ...refs[0], title: "Another book" }]); return two.cite("See (Pozar, 2012).") === "See (Pozar, 2012)." && two.order().length === 0; })());
+check("the order holds each work once", n.order().length === 2 && n.order()[0].year === 2020);
+check("APA joins two names with & inside brackets only", apaCitations("As (Musa and Eze, 2020) and Musa & Eze (2020) say.") === "As (Musa & Eze, 2020) and Musa and Eze (2020) say.", apaCitations("As (Musa and Eze, 2020) and Musa & Eze (2020) say."));
+const line = (s: { text: string }[]) => s.map((x) => x.text).join("");
+check("IEEE entry", line(ieeeReference(refs[1])) === 'C. Okafor, A. Musa, and B. Eze, "Mobile money adoption among Lagos traders," Journal of African Business, vol. 7, no. 1, pp. 56-60, 2020, doi: 10.1000/xyz.', line(ieeeReference(refs[1])));
+check("numbered entry", line(vancouverReference(refs[1])) === "Okafor C, Musa A, Eze B. Mobile money adoption among Lagos traders. Journal of African Business. 2020;7(1):56-60. https://doi.org/10.1000/xyz", line(vancouverReference(refs[1])));
+check("APA entry", line(apaReference(refs[1])) === "Okafor, C., Musa, A., & Eze, B. (2020). Mobile money adoption among Lagos traders. Journal of African Business, 7(1), 56-60. https://doi.org/10.1000/xyz", line(apaReference(refs[1])));
+check("a venue that cannot be read is kept as written", readVenue("Proceedings of a Conference, pp. 3-9")?.rest === ", pp. 3-9" && readVenue(null) === null);
+
+// ── Starters ─────────────────────────────────────────────────────────────────
+check("no starter rule is confirmed for anyone", JOURNAL_STARTERS.every((j) => missingRules(rulesOf(j.rules, false)).length === 4));
+check("every starter value fits its rule", JOURNAL_STARTERS.every((j) => Object.entries(j.rules).every(([k, v]) => cleanRuleValue(k, v) !== null)), JOURNAL_STARTERS.filter((j) => Object.entries(j.rules).some(([k, v]) => cleanRuleValue(k, v) === null)).map((j) => j.name));
+
+// ── One paper per layout, built and judged ───────────────────────────────────
+const out = process.argv.includes("--out") ? process.argv[process.argv.indexOf("--out") + 1] : null;
+void (async () => {
+  for (const [name, j] of [
+    ["general", GENERAL_MANUSCRIPT],
+    ["single-numbered", J],
+    ["single-apa", journal({ ...Object.fromEntries(Object.entries(J.rules).map(([k, r]) => [k, r!.value])), referenceStyle: "APA_7TH" })],
+    ["ieee", journal({ layout: "IEEE", referenceStyle: "IEEE", abstractMaxWords: 250, aiDeclaration: "In the acknowledgements" })],
+  ] as const) {
+    const style = (j.rules.referenceStyle?.value as "APA_7TH" | "IEEE" | "VANCOUVER" | undefined) ?? null;
+    const layout = (j.rules.layout?.value as "SINGLE" | "IEEE" | undefined) ?? null;
+    const input: AssemblyInput = {
+      projectCode: "EC-JOURNAL-CHECK", title: ok.plan.title, student: { name: "Ada Obi", matric: null }, university: "University of Lagos", faculty: "", department: "Computer Science", supervisor: null, hod: null,
+      submission: new Date("2026-12-15T12:00:00Z"), dedication: { type: null, details: null }, acknowledgementNote: null, mode: null, section: null, documentFormat: "PUBLICATION",
+      paper: { authors: ok.plan.authors, affiliation: ok.plan.affiliation, correspondingEmail: null, abstract: structured, keywords: ok.plan.keywords, layout, references: style, abstractParts: abstractParts(structured, (j.rules.abstractHeadings?.value as string[]) ?? []), statements: paperStatements(j) },
+      referencingStyle: "APA_7TH", citationPlacement: "NOT_APPLICABLE", thematicTitles: { chapter3: null, chapter4: null }, chapters: [{ number: 1, text: body }], references: refs, includePrelims: false,
+    };
+    const profile = formatProfileFor(input);
+    const { doc, report } = buildPublicationDocument(input);
+    const buffer = await finalizeDocx(await Packer.toBuffer(doc), profile);
+    if (out) fs.writeFileSync(path.join(out, `paper-${name}.docx`), buffer);
+    const result = runFormattingChecks(await readDocxParts(buffer), { input, report, profile: profile.id, chapterScope: false });
+    const failed = result.filter((c) => c.status === "FAIL").map((c) => `${c.id}: ${c.issues[0]?.message ?? ""}`);
+    check(`${name}: fails no formatting rule`, failed.length === 0, failed);
+    const xml = await (await JSZip.loadAsync(buffer)).file("word/document.xml")!.async("string");
+    const text = xml.replace(/<\/w:p>/g, "\n").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&quot;/g, '"');
+    const columns = /<w:cols[^>]*w:num="2"/.test(xml);
+    check(`${name}: columns`, columns === (layout !== "SINGLE"));
+    check(`${name}: the AI declaration is before the references`, text.includes(AI_DECLARATION.heading) && text.indexOf(AI_DECLARATION.heading) < text.toUpperCase().lastIndexOf("REFERENCES"));
+    check(`${name}: both works are listed`, report.references.listed === 2, report.references.listed);
+    if (layout === "SINGLE") check(`${name}: numbered headings in sentence case`, text.includes("1. Introduction") && text.includes("2.1 Earlier work"), text.slice(0, 900));
+    if (layout === "IEEE") check(`${name}: Roman headings in capitals`, text.includes("I. INTRODUCTION"));
+    if (style === "IEEE" || style === "VANCOUVER") {
+      check(`${name}: no author-year citation is left`, citationsIn(text.slice(0, text.toUpperCase().lastIndexOf("REFERENCES"))).length === 0, citationsIn(text.slice(0, text.toUpperCase().lastIndexOf("REFERENCES"))));
+      check(`${name}: numbered through the text and the table`, text.includes("antennas [1].") && text.includes("Okafor et al. [2] report the same [2], [1]."));
+      check(`${name}: listed in the order cited`, text.indexOf("Microwave engineering") < text.lastIndexOf("Mobile money adoption"));
+    } else check(`${name}: author and year stay`, text.includes("2012)"));
+    if (j === J) check("a structured abstract keeps its labels", text.includes("Purpose: ") && text.includes("Conclusion: "));
+  }
+  if (failures.length) {
+    console.error(`check:journal-profile — ${failures.length} failed, ${passed} passed:`);
+    for (const f of failures) console.error(`  ✗ ${f}`);
+    process.exit(1);
+  }
+  console.log(`check:journal-profile — all ${passed} checks passed`);
+})();

@@ -90,7 +90,7 @@ import type { QuestionnaireContent } from "@/lib/questionnaire/types";
 import type { SecondaryEvidence } from "@/lib/generation/secondary-evidence";
 import {
   FYP_PROFILE,
-  PUBLICATION_COLUMN_WIDTH,
+  columnWidth,
   equationCellWidth,
   equationNumberCellWidth,
   formatProfileFor,
@@ -148,6 +148,14 @@ export interface AssemblyInput {
     correspondingEmail?: string | null;
     abstract: string;
     keywords: string[];
+    /** The journal's layout (journal-rules.ts); null or absent = the general manuscript. */
+    layout?: "SINGLE" | "IEEE" | null;
+    /** The journal's reference style; null or absent = the accepted papers' own form. */
+    references?: "APA_7TH" | "VANCOUVER" | "IEEE" | null;
+    /** A structured abstract, part by part. */
+    abstractParts?: { label: string; text: string }[] | null;
+    /** The AI-use declaration and the statements the journal asks for, set before the references. */
+    statements?: { heading: string; text: string }[];
   } | null;
   /** The approved style key (ReferencingStyleKey), e.g. "APA_7TH", "NALT". */
   referencingStyle: string;
@@ -777,12 +785,12 @@ function columnWidths(rows: string[][], columns: number, within: number): number
 }
 
 export function dataTable(block: Extract<Block, { kind: "table" }>, label: string, ctx: Ctx, chapterReport: ChapterReport): (Paragraph | Table)[] {
-  const journal = Boolean(ctx.format.columns);
+  const journal = ctx.format.journal;
   const caption = tableCaptionText(block.caption, label, "Table", journal);
   if (caption.generated) chapterReport.warnings.push(`Table ${label} had no caption; one was added.`);
   const threeLine = ctx.format.threeLineTables;
   const width = Math.max(1, block.header.length, ...block.rows.map((r) => r.length));
-  const within = ctx.format.columns ? PUBLICATION_COLUMN_WIDTH : ctx.format.textWidth;
+  const within = columnWidth(ctx.format);
   const colWidths = columnWidths([block.header, ...block.rows], width, within);
   // A report keeps a table of 40 rows or fewer on one page. A journal table may continue into the next
   // column under its repeated header row, as the accepted papers' tables do: held whole, a tall table
@@ -1433,12 +1441,12 @@ function abbreviationsTable(rows: { token: string; expansion: string }[]): Table
 
 // ─── The document ────────────────────────────────────────────────────────────
 
-export function profileFor(input: Pick<AssemblyInput, "section" | "documentFormat">): AssemblyProfile {
+export function profileFor(input: Pick<AssemblyInput, "section" | "documentFormat" | "paper">): AssemblyProfile {
   return formatProfileFor(input).id;
 }
 
 /** The figures that format is built to: page, margins, sizes, spacing, columns, equation numbers. */
-export function formatFor(input: Pick<AssemblyInput, "section" | "documentFormat">): FormatProfile {
+export function formatFor(input: Pick<AssemblyInput, "section" | "documentFormat" | "paper">): FormatProfile {
   return formatProfileFor(input);
 }
 
