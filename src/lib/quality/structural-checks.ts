@@ -15,7 +15,17 @@ import { countWords, missingHeadings } from "@/lib/generation/chapter-plan";
 import type { SectionKey } from "@/lib/generation/department-map";
 import type { CitationMatch } from "./citation-check";
 import { normaliseForMatch, plainText } from "./prose";
-import { CHAPTER_FIVE_FORBIDDEN, CHAPTER_FIVE_MAX_SECTIONS, forbidsDiscussionInChapterFour, houseChapterFiveRule, requiredSections, type SectionContext } from "./required-sections";
+import {
+  CHAPTER_FIVE_FORBIDDEN,
+  CHAPTER_FIVE_MAX_SECTIONS,
+  forbidsDiscussionInChapterFour,
+  houseChapterFiveRule,
+  isScreenFigure,
+  requiredSections,
+  SOFTWARE_CHAPTER_THREE_MAX_SCREENSHOTS,
+  SOFTWARE_DESIGN_DIAGRAMS,
+  type SectionContext,
+} from "./required-sections";
 import { result, shortQuote, type CheckResult, type QualityIssue, type Severity } from "./types";
 import { abstractBand } from "@/lib/generation/preliminary-pages-rules";
 import { collectFootnotes } from "@/lib/assembly/footnotes";
@@ -310,6 +320,18 @@ export function runStructuralChecks(input: StructuralInput): CheckResult[] {
     for (const r of req) {
       if (!headingTexts.some((h) => r.match.test(h))) {
         issues.push({ level: "FAIL", severity: r.critical ? "CRITICAL" : undefined, message: `Chapter ${WORDS[n]} has no "${r.label}" section.`, chapter: n, fix: `Add the ${r.label} section the chapter instructions require.` });
+      }
+    }
+    // A software project's Chapter Three is design: its diagrams are there, and the screens are in
+    // Chapter Four (founder, 15 Dec 2026). A supervisor's own table of contents was held to above.
+    if (n === 3 && input.section === "COMPUTER_SCIENCE" && input.mode === 3) {
+      const figures = c.blocks.flatMap((b) => (b.kind === "figure" ? [`${b.caption ?? ""} ${b.placeholder}`.trim()] : []));
+      for (const d of SOFTWARE_DESIGN_DIAGRAMS) {
+        if (!figures.some((f) => d.match.test(f))) issues.push({ level: "FAIL", message: `Chapter Three has no ${d.label}.`, chapter: 3, fix: `Add the ${d.label} with its caption, and explain it in the text.` });
+      }
+      const screens = figures.filter(isScreenFigure);
+      if (screens.length > SOFTWARE_CHAPTER_THREE_MAX_SCREENSHOTS) {
+        issues.push({ level: "FAIL", message: `Chapter Three shows ${screens.length} screens of the system; ${SOFTWARE_CHAPTER_THREE_MAX_SCREENSHOTS} at most belong in a design chapter.`, chapter: 3, quote: shortQuote(screens[SOFTWARE_CHAPTER_THREE_MAX_SCREENSHOTS], 160), fix: "Keep one or two in Input and Output Design and move the rest to Chapter Four." });
       }
     }
     if (n === 4 && forbidsDiscussionInChapterFour(input.section, sectionCtx)) {

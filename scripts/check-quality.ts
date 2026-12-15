@@ -417,6 +417,26 @@ const replaceOnce = (s: string, a: string | RegExp, b: string) => {
   };
   await st("ST2: a numbering gap (1.5 → 1.7) fails", "ST2", withChapter(1, (t) => t.replace("[H2] 1.6 Significance", "[H2] 1.7 Significance").replace("[H2] 1.7 Scope", "[H2] 1.8 Scope").replace("[H2] 1.8 Operational", "[H2] 1.9 Operational")));
   await st("ST3: no Statement of the Problem fails", "ST3", withChapter(1, (t) => t.replace("[H2] 1.2 Statement of the Problem", "[H2] 1.2 Context of the Traders")));
+  {
+    // Founder, 15 Dec 2026 (EC-00032): a software Chapter Three is requirements and explained design diagrams.
+    const software = { section: "COMPUTER_SCIENCE" as SectionKey, department: "Computer Science", mode: 3 } as Partial<AssemblyInput>;
+    const heads = ["Development Methodology", "Analysis of the Existing System", "Analysis of the Proposed System", "Functional Requirements", "Non-Functional Requirements", "System Architecture", "Use Case Diagram", "Activity Diagram", "Class Diagram", "Sequence Diagram", "Data Flow Diagram", "Entity-Relationship Diagram and Database Design", "Choice of Programming Language and Development Tools"];
+    const names = ["System architecture", "Use case diagram", "Activity diagram of registration", "Class diagram", "Sequence diagram for login", "Level 1 data flow diagram", "Entity-relationship diagram"];
+    const three = (figures: string[], sections = heads) => withChapter(3, () => ["[H1] CHAPTER THREE", "[H1] SYSTEM ANALYSIS AND DESIGN", ...sections.map((h, i) => `[H2] 3.${i + 1} ${h}\n\nThis section sets out the design.`), ...figures.map((f, i) => `[FIGURE PLACEHOLDER: ${f}]\nFigure 3.${i + 1}: ${f}`)].join("\n\n"));
+    const st5 = async (chs: FixtureChapter[]) => {
+      const { prepared: p3 } = await prepare(chs, software);
+      const r = byId(finish(p3, chs).checks, "ST5");
+      return `${r?.status} ${(r?.issues ?? []).map((i) => i.message).join(" ")}`;
+    };
+    const good = await st5(three([...names, "Screenshot of the registration page", "Screenshot of the result page"]));
+    check("ST5: a software Chapter Three with its requirements, diagrams and two screenshots passes", good.startsWith("PASS"), good);
+    const noUse = await st5(three(names.filter((n) => !/use case/i.test(n))));
+    check("ST5: …without its use case diagram it fails", noUse.startsWith("FAIL") && noUse.includes("no use case diagram"), noUse);
+    const tour = await st5(three([...names, "Login page", "Model results page with the comparison", "Screenshot of the report page"]));
+    check("ST5: …with three screens it fails", tour.startsWith("FAIL") && tour.includes("3 screens"), tour);
+    const noNfr = await st5(three(names, heads.filter((h) => h !== "Non-Functional Requirements")));
+    check("ST5: …without non-functional requirements it fails", noNfr.includes("Non-Functional Requirements") && !noNfr.includes('"Functional Requirements"'), noNfr);
+  }
   await st("ST5: no Population section fails", "ST5", withChapter(3, (t) => t.replace("[H2] 3.2 Population of the Study", "[H2] 3.2 Traders Covered")));
   {
     const nursing = fixtureChapters();
@@ -502,7 +522,7 @@ ${AIM}
           // section). Those chapters are held to NALT_SECTIONS below instead.
           if (isLawSection(s) && (n === 1 || n === 2 || n === 5)) continue;
           const block = (await extractDepartmentSection(n, s)) ?? "";
-          const headings = block.split("\n").filter((l) => new RegExp(`^${n}\\.\\d+\\s`).test(l.trim()));
+          const headings = block.split("\n").filter((l) => new RegExp(`^${n}\\.\\d+(?:\\.\\d+)?\\s`).test(l.trim()));
           // Law non-doctrinal Chapter 1 and the Template B conclusion have no numbered list: nothing to hold them to.
           if (!headings.length) continue;
           for (const r of req) {

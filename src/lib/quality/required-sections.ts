@@ -95,11 +95,36 @@ const IMPLEMENTATION_ENG = R("Design Implementation", /implementation|schematic|
 const WORKING_PRINCIPLE = R("Working Principle", /working principle|principle of operation|mode of operation/i);
 const BEME = R("Bill of Engineering Measurement and Evaluation", /bill of engineering|\bbeme\b|bill of materials/i);
 const TESTING = R("Testing and Measurements", /test|measurement/i);
-const SYSTEM_DESIGN = R("System Design", /system design|design of the (?:proposed )?system|architecture/i);
-const DATABASE = R("Database Design", /database/i);
+const DEVELOPMENT_METHOD = R("Development Methodology", /methodolog|development (?:method|model|approach|process)|process model/i);
+const EXISTING_SYSTEM = R("Analysis of the Existing System", /(?:existing|present|current) (?:system|procedure|process|practice)/i);
+const PROPOSED_SYSTEM = R("Analysis of the Proposed System", /(?:proposed|new) system/i);
+const FUNCTIONAL = R("Functional Requirements", /(?<!non[-\s]?)\bfunctional\b/i);
+const NON_FUNCTIONAL = R("Non-Functional Requirements", /non[-\s]?functional/i);
+const ARCHITECTURE = R("System Architecture", /architecture/i);
+const USE_CASE = R("Use Case Diagram", /use[-\s]case/i);
+const CLASS_DIAGRAM = R("Class Diagram", /\bclass(?:es)?\b/i);
+const BEHAVIOUR_DIAGRAM = R("Activity or Sequence Diagram", /activity|sequence/i);
+const DATA_FLOW = R("Data Flow Diagram", /data[-\s]?flow|\bdfd\b/i);
+const DATABASE = R("Entity-Relationship Diagram and Database Design", /database|entity|\berd?\b|data model|storage design/i);
 const LANGUAGE = R("Choice of Programming Language / Development Environment", /programming language|language|development environment|tools/i);
-const REQUIREMENTS = R("System Requirements", /requirement/i);
-const IMPLEMENTATION = R("System Implementation", /implementation/i);
+
+/**
+ * The design diagrams a software project's Chapter Three must show (founder, 15 Dec 2026): supervisors
+ * returned a chapter built on screenshots. Looked for in the figures' captions and placeholders.
+ */
+export const SOFTWARE_DESIGN_DIAGRAMS: RequiredSection[] = [
+  R("system architecture diagram", /architecture|architectural|deployment/i),
+  R("use case diagram", /use[-\s]case/i),
+  R("class diagram", /\bclass(?:es)? diagram|\bclass(?:es)? (?:model|structure)/i),
+  R("activity or sequence diagram", /activity|sequence/i),
+  R("data flow diagram", /data[-\s]?flow|context diagram|\bdfd\b/i),
+  R("entity-relationship diagram", /entity|\berd\b|\be-?r (?:diagram|model)/i),
+];
+export const SOFTWARE_CHAPTER_THREE_MAX_SCREENSHOTS = 2;
+const SCREEN_WORDS = /\b(?:screen ?shots?|screens?|interfaces?|web ?pages?|pages?|dashboards?|explorers?|log-?in|sign-?(?:in|up)|forms?)\b/i;
+const DESIGN_FIGURE = /\b(?:diagrams?|flow ?charts?|architecture|(?:data|entity|class|object|process|component|relational)[- ]models?|schema|erd|dfd|framework|wireframes?)\b/i;
+/** A figure that shows a screen of the finished system rather than its design. */
+export const isScreenFigure = (text: string) => /\bscreen ?shots?\b/i.test(text) || (SCREEN_WORDS.test(text) && !DESIGN_FIGURE.test(text));
 const THEORY_ECON = R("Theoretical Framework", /theoretical/i);
 const MODEL_SPEC = R("Model Specification", /model specification|specification of (?:the )?model/i);
 const DATA_SOURCE = R("Source of Data", /sources? of data|data sources?|nature and source/i);
@@ -262,7 +287,7 @@ export function requiredSectionsAsListed(section: SectionKey, chapter: number, c
         case "NURSING":
           return [RESEARCH_DESIGN, AREA, POPULATION, SAMPLE_SIZE, SAMPLING, INSTRUMENT, VALIDITY, RELIABILITY, DATA_COLLECTION, DATA_ANALYSIS, ETHICS_CRITICAL];
         case "COMPUTER_SCIENCE":
-          return [SYSTEM_DESIGN, DATABASE, LANGUAGE, REQUIREMENTS, IMPLEMENTATION];
+          return [DEVELOPMENT_METHOD, EXISTING_SYSTEM, PROPOSED_SYSTEM, FUNCTIONAL, NON_FUNCTIONAL, ARCHITECTURE, USE_CASE, BEHAVIOUR_DIAGRAM, CLASS_DIAGRAM, DATA_FLOW, DATABASE, LANGUAGE];
         case "BUSINESS":
           return [RESEARCH_DESIGN, POPULATION, SAMPLING, INSTRUMENT, VALIDITY_RELIABILITY, DATA_COLLECTION, DATA_ANALYSIS];
         case "ECONOMICS":
