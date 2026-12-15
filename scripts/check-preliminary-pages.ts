@@ -22,11 +22,23 @@ import {
   keepStoredPages,
   PreliminaryPagesError,
   promptHashFor,
+  readAcknowledgmentNote,
+  readParentReference,
   scanForInitialisms,
   sourceHashFor,
   topInitialisms,
 } from "../src/lib/services/preliminary-pages";
-import { isChapterBasedOrder, prelimIntakeGaps } from "../src/lib/assembly/assemble";
+import {
+  ACK_EXAMPLE,
+  STOCK_THANKS,
+  acknowledgementProblems,
+  composeAckNote,
+  copiedFromExample,
+  isThinNote,
+  stockThanks,
+} from "../src/lib/generation/acknowledgement-rules";
+import { joinNames, readSupervisors } from "../src/lib/supervisors";
+import { dedicationLine, isChapterBasedOrder, prelimIntakeGaps } from "../src/lib/assembly/assemble";
 import { writtenBlanks } from "../src/lib/assembly/text-rules";
 import { preliminaryPagesEditSchema } from "../src/lib/validations/preliminary-pages";
 import {
@@ -190,6 +202,7 @@ const values: PromptValues = {
   project_title: "The Effect of Mobile Money on Traders",
   supervisor_name: "Dr. Adeleke",
   supervisor_title: "Dr.",
+  co_supervisors: "Dr. Olaiya Folorunsho",
   hod_name: "Prof. Okonkwo",
   hod_title: "Prof.",
   parent_reference: "family and friends",
@@ -199,6 +212,7 @@ const values: PromptValues = {
   research_mode: "Mode 2",
   dedication_note: "",
   acknowledgment_note: "",
+  project_partners: "",
   extracted_aim: "The aim is X.",
   extracted_objectives: "1. To X\n2. To Y\n3. To Z",
   extracted_findings: "Result 1 was 42%.",
@@ -206,7 +220,7 @@ const values: PromptValues = {
   extracted_conclusion: "The study concludes Z.",
 };
 
-check("KNOWN_TOKENS has 23 entries", KNOWN_TOKENS.length === 23, KNOWN_TOKENS);
+check("KNOWN_TOKENS has 25 entries", KNOWN_TOKENS.length === 25, KNOWN_TOKENS);
 check("KNOWN_TOKENS covers every field on PromptValues", (Object.keys(values) as string[]).every((k) => (KNOWN_TOKENS as readonly string[]).includes(k)));
 
 await checkAsync("loader assembles the acknowledgement, abstract and abbreviations prompts without throwing", async () => {
@@ -356,6 +370,66 @@ check("List of Abbreviations precedes TOC", SECTION_ORDER.indexOf("list_of_abbre
   check("D7b: FYP-CH4 is chapter-based", isChapterBasedOrder("FYP-CH4", null));
   check("D7b: a full report is not", !isChapterBasedOrder("FYP-FULL", null));
 }
+
+  // ─── 15 Dec 2026: genuine, specific acknowledgements ───────────────────────
+  {
+    const old = "I wish to express gratitude to Dr. A for the patient guidance, constructive criticism, and scholarly direction. Her unwavering belief, invaluable insights and fostering of excellence helped.";
+    check("ack: every word the founder banned is found", stockThanks(old).length === STOCK_THANKS.length, stockThanks(old));
+    check("ack: patience, patiently and invaluable support are the same words", ["for their patience", "She patiently read it", "his invaluable support", "fostered my growth"].every((t) => stockThanks(t).length === 1));
+    check("ack: hospital patients, Mr Foster and a foster mother are not stock phrases", stockThanks("The patients of UBTH, Mr. Foster and my foster mother helped.").length === 0);
+    check("ack: the approved example passes the banned list itself", stockThanks(ACK_EXAMPLE).length === 0, stockThanks(ACK_EXAMPLE));
+    check("ack: a sentence lifted from the example is caught", copiedFromExample("I thank Dr. A for the relentless push he gave us to always attain perfection.") !== null);
+    check("ack: ... unless the client wrote it", copiedFromExample("the relentless push he gave us to always", "the relentless push he gave us to always") === null);
+    const good = "I thank Dr. A, who made me redo the sampling twice and was right both times.";
+    check("ack: a plain specific draft is kept", acknowledgementProblems(good).length === 0, acknowledgementProblems(good));
+    check("ack: the researcher, banned words and an empty page are sent back", acknowledgementProblems("The researcher thanks Dr. A.").length === 1 && acknowledgementProblems(old, "she").length === 1 && acknowledgementProblems(" ").length === 1);
+
+    check("ack: a guessed he or she is sent back; a known one, and God's He, are not", acknowledgementProblems("I thank Prof. A for her help.", "supervisor").length === 1 && acknowledgementProblems("I thank Prof. A for her help.", "She read my drafts").length === 0 && acknowledgementProblems("He heard our cry, and His grace kept us.").length === 0);
+
+    check("ack: the real notes that name people and nothing else are thin", ["supervisor, family, friends, colleagues", "God, family, friends and supervisor", null, ""].every(isThinNote));
+    const note = composeAckNote({ ackSupervisor: "He made me redo my design three times until it worked, and he always picked my calls.", ackStaff: " ", ackFamily: "My mother, Mrs. Grace Okafor, sold provisions to pay my fees." });
+    check("ack: the form's answers are stored person by person", note === "Supervisor: He made me redo my design three times until it worked, and he always picked my calls.\nFamily: My mother, Mrs. Grace Okafor, sold provisions to pay my fees.", note);
+    check("ack: ... and are not thin", !isThinNote(note));
+    check("ack: headings alone do not make a note long", isThinNote("Supervisor: yes\nHead of Department and lecturers: yes\nFamily: yes\nGod, friends and others: yes"));
+    check("ack: nothing answered stores nothing; an old draft's note is kept", composeAckNote({}) === null && composeAckNote({ ackOthers: "God" }, "My dad") === "My dad\nGod, friends and others: God");
+    check("ack: the note is read from where the form stores it", readAcknowledgmentNote({ details: "Mr Prince" }) === "Mr Prince" && readParentReference({ type: "Both", details: "Mr and Mrs Obi" }) === "Mr and Mrs Obi" && readParentReference({ type: "God", details: null }) === null);
+
+    const thin = await loadPreliminaryPagesPrompts(values);
+    const full = await loadPreliminaryPagesPrompts({ ...values, acknowledgment_note: note!, project_partners: "Uche Obi" });
+    check("ack prompt: the note, the co-supervisor and the partners reach the writer", full.ackUser.includes("redo my design three times") && full.ackUser.includes("Co-supervisor(s): Dr. Olaiya Folorunsho") && full.ackUser.includes("Uche Obi"));
+    check("ack prompt: the length follows what the client said", full.ackUser.includes("180 to 320") && thin.ackUser.includes("60 to 130"));
+    check("ack prompt: names every banned word, carries the example, and no longer hands over stock phrasing", STOCK_THANKS.every((s) => thin.ackUser.includes(s.label)) && thin.ackUser.includes(ACK_EXAMPLE) && !/patient guidance|love, prayers/.test(thin.ackUser));
+    check("ack prompt: no partners line for one student", !thin.ackUser.includes("Project partners"));
+  }
+
+  // ─── 15 Dec 2026: co-supervisors ───────────────────────────────────────────
+  {
+    const is = (name: string, sup: string | null, other: string | null, main: string | null, co: string[]) => {
+      const got = readSupervisors(sup, other);
+      check(`supervisors: ${name}`, got.main === main && JSON.stringify(got.co) === JSON.stringify(co), got);
+    };
+    is("EC-00032 as typed", "Dr. Mebawondu Josephine, Co-Supervisor: Dr Olaiya Folorunsho", null, "Dr. Mebawondu Josephine", ["Dr Olaiya Folorunsho"]);
+    is("one supervisor is untouched", "Engr .Dr. Daniel Aliu", null, "Engr .Dr. Daniel Aliu", []);
+    for (const one of ["DR O.S ANI", "Mrs Braimah s. Desire", "Dr Emokhai J uzualu Esq", "Adeyemi, Dr. John", "Prof. & Mrs. Bello", "Prof. (Mrs.) F. Andrew", "Dr. K. Anderson", "Dr. A. Bello, PhD, FNSE"]) is(`"${one}" is one person`, one, null, one, []);
+    is("the co-supervisor box", "Dr. K. Bello", "Dr. A. Musa; Engr. T. Obi", "Dr. K. Bello", ["Dr. A. Musa", "Engr. T. Obi"]);
+    is("and / & between two titled people", "Prof. A. Bello and Dr. C. Eze", null, "Prof. A. Bello", ["Dr. C. Eze"]);
+    is("roles in brackets", "Dr. A. Bello (Supervisor), Dr. C. Eze (Co-supervisor)", null, "Dr. A. Bello", ["Dr. C. Eze"]);
+    is("the same person in both boxes counts once", "Dr. K. Bello", "Dr K Bello", "Dr. K. Bello", []);
+    is("no main supervisor is still a gap", "", "Dr. C. Eze", null, ["Dr. C. Eze"]);
+    is("nothing typed", null, null, null, []);
+    check("supervisors: joined in a sentence", joinNames(["A", "B", "C"]) === "A, B and C" && joinNames(["A", "B"]) === "A and B");
+  }
+
+  // ─── 15 Dec 2026: the dedication prints the names the form asks for ────────
+  {
+    const line = (type: string | null, details: string | null) => dedicationLine({ type, details });
+    check("dedication: no names, the standard line without the banned word", line("Family", null) === "This project is dedicated to my family, whose support, encouragement and sacrifices made this achievement possible.", line("Family", null));
+    check("dedication: the names given replace 'my family'", line("Family", "My parents, Mr & Mrs Okafor") === "This project is dedicated to my parents, Mr & Mrs Okafor, whose support, encouragement and sacrifices made this achievement possible.", line("Family", "My parents, Mr & Mrs Okafor"));
+    check("dedication: God and the names (EC-00033)", Boolean(line("Both", "Dr Mbagwu Festus and Barr Gloria Mbagwu")?.includes("the Almighty God, for His grace and mercy, and to Dr Mbagwu Festus and Barr Gloria Mbagwu, whose")), line("Both", "Dr Mbagwu Festus and Barr Gloria Mbagwu"));
+    check("dedication: God typed among the names is not thanked twice (EC-00034)", line("Family", "To God almighty and to my father") === "This project is dedicated to God almighty and to my father.", line("Family", "To God almighty and to my father"));
+    check("dedication: a full sentence and a custom one are printed as typed", line("Family", "This work is dedicated to my late mother.") === "This work is dedicated to my late mother." && line("Custom", "To Ada.") === "To Ada.");
+    check("dedication: God alone ignores stray names; nothing chosen is a gap", line("God", "x")?.includes("Almighty God") === true && line(null, null) === null);
+  }
 
   if (failures.length > 0) {
     console.error(`${failures.length} check(s) failed:`);

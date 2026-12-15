@@ -6,7 +6,8 @@
  * missing here, so the two cannot drift apart. Pure.
  */
 
-import { normaliseForMatch, PRELIM_CHAPTER, splitSentences, type ProseParagraph } from "./prose";
+import { stockThanks } from "@/lib/generation/acknowledgement-rules";
+import { ACK_SECTION, normaliseForMatch, PRELIM_CHAPTER, splitSentences, type ProseParagraph } from "./prose";
 import { result, shortQuote, type CheckResult, type QualityIssue } from "./types";
 
 export type VoiceRule =
@@ -16,6 +17,7 @@ export type VoiceRule =
   | "meta"
   | "cross_reference"
   | "first_person"
+  | "stock_thanks"
   | "vague"
   | "weak_verb"
   | "thin"
@@ -46,6 +48,7 @@ export const VOICE_FIX: Record<VoiceRule, string> = {
   meta: "Delete the announcement and begin with the content itself.",
   cross_reference: "Explain the point here instead of pointing to other sections.",
   first_person: "Write in the third person (the researcher, the study).",
+  stock_thanks: "Say what this person actually did for the student, in plain words, or leave them out.",
   vague: "Give the actual value, or name the studies.",
   weak_verb: "Use the plain verb (use, consists of) or say what the thing actually does.",
   thin: "Develop the paragraph to four to seven sentences, or merge it with its neighbour.",
@@ -267,7 +270,11 @@ export function scanVoice(paragraphs: ProseParagraph[]): VoiceFinding[] {
         if (REMAINS_CLAIM.test(bare) || REMAINS_LINK.test(bare)) out.push(finding(p, s, "promotional", "MAJOR"));
         const meta = META_PHRASES.find((m) => m.pattern.test(bare));
         if (meta && !OUTLINE_SECTION.test(p.section ?? "")) out.push(finding(p, s, "meta", "MAJOR"));
-        if (FIRST_PERSON.test(bare)) out.push(finding(p, s, "first_person", "MAJOR"));
+        // The acknowledgement is the student speaking: first person is right there, and stock thanks are not.
+        if (p.section === ACK_SECTION) {
+          const stock = stockThanks(bare);
+          if (stock.length) out.push({ ...finding(p, s, "stock_thanks", "MAJOR"), fix: `Banned here: ${stock.join(", ")}. ${VOICE_FIX.stock_thanks}` });
+        } else if (FIRST_PERSON.test(bare)) out.push(finding(p, s, "first_person", "MAJOR"));
         const lower = bare.toLowerCase();
         const vague = VAGUE_QUALIFIERS.find((v) => lower.includes(v));
         if (vague) out.push(finding(p, s, "vague", "MINOR"));
@@ -461,6 +468,7 @@ export function voiceCheck(findings: VoiceFinding[], notes: { chapter: number; r
     meta: "Meta-commentary",
     cross_reference: "Section cross-references instead of explanation",
     first_person: "First person",
+    stock_thanks: "Banned stock phrase",
     vague: "Vague qualifier",
     weak_verb: "Weak verb",
     thin: "Thin paragraphs",

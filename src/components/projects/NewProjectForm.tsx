@@ -162,6 +162,7 @@ export function NewProjectForm({
       projectTitle: "",
       matricNumber: "",
       supervisorName: "",
+      otherSupervisors: "",
       hodName: "",
       referencingStyle: "",
       minimumPages: "",
@@ -194,6 +195,7 @@ export function NewProjectForm({
             ? ([
                 "matricNumber",
                 "supervisorName",
+                "otherSupervisors",
                 "hodName",
                 "referencingStyle",
                 "minimumPages",
@@ -983,6 +985,9 @@ function DetailsStep({ service }: { service: ServiceOption | null }) {
           <Field label="Supervisor" htmlFor="supervisorName">
             <Input id="supervisorName" {...register("supervisorName")} />
           </Field>
+          <Field label="Co-supervisor" htmlFor="otherSupervisors" hint="Each gets their own signature line. Separate two names with a semicolon">
+            <Input id="otherSupervisors" {...register("otherSupervisors")} />
+          </Field>
           <Field label="Head of department" htmlFor="hodName">
             <Input id="hodName" {...register("hodName")} />
           </Field>
@@ -1206,6 +1211,7 @@ function ReviewStep({
       <ReviewGroup title="Project">
         <ReviewRow label="Title" value={values.projectTitle || "—"} />
         {values.supervisorName ? <ReviewRow label="Supervisor" value={values.supervisorName} /> : null}
+        {values.otherSupervisors ? <ReviewRow label="Co-supervisor" value={values.otherSupervisors} /> : null}
         {values.courseCode ? <ReviewRow label="Course code" value={values.courseCode} /> : null}
         {values.clientDeadline ? <ReviewRow label="Client deadline" value={values.clientDeadline} /> : null}
         {values.specialInstructions ? (

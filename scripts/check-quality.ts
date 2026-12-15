@@ -65,7 +65,7 @@ const GOOD_ABSTRACT = [0, 1, 2]
   .join(" ")
   .replace(/[^.]*$/, "");
 const GOOD_ACK = [
-  "The researcher wishes to express gratitude to Dr. K. Bello for the patient guidance and careful reading of every chapter.",
+  "The researcher wishes to express gratitude to Dr. K. Bello for the guidance and careful reading of every chapter.",
   "Special appreciation goes to the parents of the researcher, whose support sustained the work through every stage of the programme.",
 ].join("\n\n");
 const pagesWith = (over: Partial<NonNullable<AssemblyInput["preliminary"]>> = {}): Partial<AssemblyInput> => ({
@@ -114,7 +114,13 @@ async function checkWrittenPrelims() {
 
   const firstPerson = await prepare(fixtureChapters(), pagesWith({ acknowledgement: "I wish to thank Dr. K. Bello for the guidance given throughout the work on this project and for reading every chapter." }));
   const fpIssues = byId(finish(firstPerson.prepared, firstPerson.chapters).checks, "VOICE").issues;
-  check("D7b: first person in the acknowledgement is found", fpIssues.some((i) => i.chapter == null && /First person in the acknowledgement/.test(i.message)), JSON.stringify(fpIssues.filter((i) => i.chapter == null)));
+  // 15 Dec 2026: the acknowledgement is the student speaking, so first person is right there (and still wrong in the abstract).
+  check("D7b: first person in the acknowledgement is left alone", !fpIssues.some((i) => i.chapter == null), JSON.stringify(fpIssues.filter((i) => i.chapter == null)));
+  const fpAbstract = await prepare(fixtureChapters(), pagesWith({ abstract: `We surveyed the traders. ${GOOD_ABSTRACT}` }));
+  check("D7b: first person in the abstract is found", byId(finish(fpAbstract.prepared, fpAbstract.chapters).checks, "VOICE").issues.some((i) => /First person in the abstract/.test(i.message)));
+  const stock = await prepare(fixtureChapters(), pagesWith({ acknowledgement: "I thank Dr. K. Bello for the patient guidance and constructive criticism given on every chapter of this project." }));
+  const stockIssues = byId(finish(stock.prepared, stock.chapters).checks, "VOICE").issues.filter((i) => i.chapter == null);
+  check("a banned stock phrase in the acknowledgement is named for the COO", stockIssues.length === 1 && /constructive criticism, patient/.test(stockIssues[0].fix ?? ""), JSON.stringify(stockIssues));
 
   const chapterBased = finish((await prepare(fixtureChapters(), { ...pagesWith({ abstract: OPENER + " " + GOOD_ABSTRACT }), includePrelims: false })).prepared, written.chapters);
   check("D7b: a chapter-based order scans no preliminary pages", !byId(chapterBased.checks, "VOICE").issues.some((i) => i.chapter == null));

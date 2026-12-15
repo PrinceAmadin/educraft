@@ -40,7 +40,7 @@ export function RequirementsTab({ project }: { project: ProjectDetail }) {
     { label: "Project title", value: project.projectTitle },
     { label: "Matric number", value: project.matricNumber },
     { label: "Supervisor", value: project.supervisorName },
-    { label: "Other supervisors", value: project.otherSupervisors },
+    { label: "Co-supervisor", value: project.otherSupervisors },
     { label: "HOD", value: project.hodName },
     {
       label: "Referencing style",

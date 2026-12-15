@@ -542,6 +542,27 @@ function endnotesInput(over: Partial<AssemblyInput>): AssemblyInput {
   };
 }
 
+/** 15 Dec 2026: every co-supervisor has their own signature line (EC-00032 printed two names on one). */
+async function checkCoSupervisors(outDir: string | null) {
+  for (const co of [["Dr Olaiya Folorunsho"], ["Dr Olaiya Folorunsho", "Engr. Tunde Obi"]]) {
+    const label = `${String(co.length)} co-supervisor${co.length === 1 ? "" : "s"}:`;
+    const { buffer } = await packReport({ ...assemblyInput(false), supervisor: "Dr. Mebawondu Josephine", coSupervisors: co, hod: "Prof. Olubunmi Oluwatoyin Abiola" });
+    if (outDir) writeFileSync(join(outDir, `co-supervisors-${String(co.length)}.docx`), buffer);
+    const xml = await (await JSZip.loadAsync(buffer)).file("word/document.xml")!.async("string");
+    const all = paragraphs(xml).map(textOf);
+    const from = all.indexOf("CERTIFICATION");
+    const page = all.slice(from, all.indexOf("DEDICATION", from));
+    const people = ["Dr. Mebawondu Josephine", ...co, "Prof. Olubunmi Oluwatoyin Abiola", "External Examiner"];
+    const rows = page.filter((t) => /Date$/.test(t)).map((t) => t.replace(/\s*Date$/, "").trim());
+    eq(`${label} one signature row each, in order`, rows, people);
+    eq(`${label} a line above every name`, page.filter((t) => t.startsWith("____")).length, people.length);
+    eq(`${label} each called Co-Supervisor`, page.filter((t) => t === "Co-Supervisor").length, co.length);
+    check(`${label} "under our supervision"`, page.some((t) => t.includes("under our supervision")) && !page.some((t) => t.includes("under my supervision")));
+    check(`${label} the title page names each on their own line`, all.includes("SUPERVISED BY: DR. MEBAWONDU JOSEPHINE") && co.every((c) => all.includes(`CO-SUPERVISOR: ${c.toUpperCase()}`)));
+    check(`${label} the declaration names everyone`, all.some((t) => t.includes(`under the supervision of ${["Dr. Mebawondu Josephine", ...co].join(", ").replace(/, ([^,]*)$/, " and $1")}.`)));
+  }
+}
+
 /** finalizeDocx's styles.xml rule: a default paragraph style is added once, never twice, and a Word file's own is kept. */
 function checkDefaultStyle() {
   const bare = '<w:styles xmlns:w="x"><w:docDefaults><w:rPrDefault/></w:docDefaults><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style></w:styles>';
@@ -573,6 +594,7 @@ async function documentXml(input: AssemblyInput): Promise<string> {
     return;
   }
   await checkEndnotes(outDir);
+  await checkCoSupervisors(outDir);
   checkDefaultStyle();
   if (failures.length) {
     console.error(`check:assembly — ${failures.length} failed, ${passed} passed:`);

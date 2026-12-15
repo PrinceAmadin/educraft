@@ -1,3 +1,4 @@
+import { composeAckNote } from "@/lib/generation/acknowledgement-rules";
 import { Prisma } from "@prisma/client";
 import { isPerPageService, isPostgraduateFormatting } from "@/lib/formatting/rules";
 import { countOrderManuscript } from "@/lib/formatting/manuscript";
@@ -416,9 +417,8 @@ export async function submitIntake(
     input.dedicationType || input.dedicationDetails
       ? { type: input.dedicationType || null, details: input.dedicationDetails || null }
       : Prisma.JsonNull;
-  const acknowledgmentDetails = input.acknowledgmentDetails
-    ? { details: input.acknowledgmentDetails }
-    : Prisma.JsonNull;
+  const ackNote = composeAckNote(input, input.acknowledgmentDetails);
+  const acknowledgmentDetails = ackNote ? { details: ackNote } : Prisma.JsonNull;
 
   // One client ID per person (Sept 2026): a returning client's order joins their
   // existing record, matched by email. The public form never overwrites what is
@@ -567,6 +567,7 @@ export async function submitIntake(
           projectTitle,
           matricNumber: input.matricNumber || null,
           supervisorName: input.supervisorName || null,
+          otherSupervisors: input.otherSupervisors || null,
           hodName: input.hodName || null,
           projectType: input.projectType ? input.projectType : "NOT_APPLICABLE",
       // The service says what level the work is, so the form asks no extra question.

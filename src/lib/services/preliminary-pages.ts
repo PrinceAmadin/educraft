@@ -30,9 +30,11 @@
 import crypto from "crypto";
 import { SUPERVISOR_FACING_MODEL, callClaudeForJson, AnthropicError } from "@/lib/anthropic";
 import { db } from "@/lib/db";
+import { acknowledgementProblems, isThinNote, stockThanks } from "@/lib/generation/acknowledgement-rules";
 import { countWords } from "@/lib/generation/chapter-plan";
+import { joinNames, readSupervisors } from "@/lib/supervisors";
 import { fixMechanicalVoice } from "@/lib/quality/voice-scan";
-import { loadPreliminaryPagesPrompts, PreliminaryPagesPromptError, type PromptValues } from "@/lib/generation/preliminary-pages-loader";
+import { loadPreliminaryPagesPrompts, LOADER_TEXT, PreliminaryPagesPromptError, type PromptValues } from "@/lib/generation/preliminary-pages-loader";
 import { parseChapter } from "@/lib/assembly/parse-chapter";
 import { writtenBlanks } from "@/lib/assembly/text-rules";
 import { ABSTRACT_MAX_WORDS, ABSTRACT_MIN_WORDS, ABSTRACT_TARGET_HI, ABSTRACT_TARGET_LO, abstractBand, type AbstractBand } from "@/lib/generation/preliminary-pages-rules";
@@ -210,21 +212,44 @@ export function extractChapterInputs(chapters: { number: number; text: string }[
 
 const ACK_TOOL_SCHEMA = {
   type: "object" as const,
-  properties: { acknowledgement: { type: "string", description: "The full Acknowledgement page body, 150–250 words." } },
+  properties: { acknowledgement: { type: "string", description: "The full Acknowledgement page body, paragraphs separated by a blank line." } },
   required: ["acknowledgement"],
 };
 
-async function callAcknowledgement(system: string, user: string, projectDbId: string): Promise<string> {
+async function callAcknowledgement(system: string, user: string, projectDbId: string, step = "acknowledgement"): Promise<string> {
   const reply = await callClaudeForJson<{ acknowledgement?: string }>({
     system,
     user,
     toolName: "record_acknowledgement",
     toolDescription: "Record the Acknowledgement page for one final-year project.",
     inputSchema: ACK_TOOL_SCHEMA,
-    maxTokens: 1200,
-    usage: { subsystem: SUBSYSTEM, step: "acknowledgement", projectId: projectDbId },
+    maxTokens: 1600,
+    usage: { subsystem: SUBSYSTEM, step, projectId: projectDbId },
   });
   return reply.acknowledgement ?? "";
+}
+
+/** A banned word or a line lifted from the example is asked about again, at most twice; the cleanest draft is kept. */
+const ACK_RETRIES = 2;
+
+export async function writeAcknowledgement(system: string, user: string, note: string, projectDbId: string): Promise<string> {
+  let best = await callAcknowledgement(system, user, projectDbId);
+  let problems = acknowledgementProblems(best, note);
+  for (let i = 0; i < ACK_RETRIES && problems.length > 0; i++) {
+    console.info(`${TAG} ${projectDbId}: acknowledgement asked again: ${problems.join(" ")}`);
+    try {
+      const next = await callAcknowledgement(system, `${user}\n\n${LOADER_TEXT.ackRetry(best, problems)}`, projectDbId, "acknowledgement_retry");
+      const left = acknowledgementProblems(next, note);
+      if (left.length + stockThanks(next).length < problems.length + stockThanks(best).length) {
+        best = next;
+        problems = left;
+      }
+    } catch (error) {
+      console.warn(`${TAG} acknowledgement retry threw`, error instanceof Error ? error.message : error);
+      break;
+    }
+  }
+  return best;
 }
 
 // ── Call A2: the Abstract (Claude Opus 5.5) ────────────────────
@@ -329,7 +354,9 @@ export async function readContext(projectDbId: string): Promise<PreliminaryPages
       projectTitle: true,
       matricNumber: true,
       supervisorName: true,
+      otherSupervisors: true,
       hodName: true,
+      projectPartners: true,
       degreeLevel: true,
       dedicationDetails: true,
       acknowledgmentDetails: true,
@@ -360,9 +387,10 @@ export async function readContext(projectDbId: string): Promise<PreliminaryPages
     .then((t) => t.chapters.map((c) => ({ number: c.number, text: c.text.replace(/^\[IMAGE:[^\]]*\]$/gm, "") })))
     .catch(() => aiChapters);
   const extracted = extractChapterInputs(chapters);
-  const parentReference = readParentReference(project.dedicationDetails) ?? "family and friends";
+  const parentReference = readParentReference(project.dedicationDetails) ?? "";
   const acknowledgmentNote = readAcknowledgmentNote(project.acknowledgmentDetails) ?? "";
-  const supervisor = project.supervisorName?.trim() || "";
+  const supervisors = readSupervisors(project.supervisorName, project.otherSupervisors);
+  const supervisor = supervisors.main ?? "";
   const hod = project.hodName?.trim() || "";
   const now = new Date();
   const values: PromptValues = {
@@ -374,9 +402,10 @@ export async function readContext(projectDbId: string): Promise<PreliminaryPages
     university: project.client?.university?.name ?? "[UNIVERSITY]",
     project_title: project.projectTitle ?? "[PROJECT_TITLE]",
     supervisor_name: stripTitle(supervisor) || "[SUPERVISOR_NAME]",
-    supervisor_title: extractTitle(supervisor) ?? "Dr.",
+    supervisor_title: extractTitle(supervisor) ?? "", // never a guessed "Dr."
+    co_supervisors: joinNames(supervisors.co),
     hod_name: stripTitle(hod) || "[HOD_NAME]",
-    hod_title: extractTitle(hod) ?? "Dr.",
+    hod_title: extractTitle(hod) ?? "",
     parent_reference: parentReference,
     // Was hard-coded "Bachelor of Science", so every engineering, law and nursing report got the
     // wrong award from the AI page writer while the document assembly had it right all along. The
@@ -393,6 +422,7 @@ export async function readContext(projectDbId: string): Promise<PreliminaryPages
     research_mode: `Mode ${project.researchMode?.modeNumber ?? 1}`,
     dedication_note: "",
     acknowledgment_note: acknowledgmentNote,
+    project_partners: project.projectPartners?.trim() ?? "",
     // The approved aim when the report has one (every report since 30 Sept 2026); else read from Chapter One.
     extracted_aim: project.brief?.aim?.trim() || extracted.aim,
     extracted_objectives: extracted.objectives,
@@ -417,19 +447,22 @@ function sectionOfApprovedMode(mode: { modeNumber: number; department: string; s
   }
 }
 
-/** Reads acknowledgment names from Project.acknowledgmentDetails, when present. */
-function readAcknowledgmentNote(data: unknown): string | null {
+/**
+ * The client's own words about who to thank, from Project.acknowledgmentDetails. The order form stores
+ * them under `details`; this read `note` until 15 Dec 2026, so no client's note ever reached the writer.
+ */
+export function readAcknowledgmentNote(data: unknown): string | null {
   if (!data || typeof data !== "object") return null;
   const rec = data as Record<string, unknown>;
-  const raw = rec.note ?? rec.names ?? rec.text ?? null;
+  const raw = rec.details ?? rec.note ?? rec.names ?? rec.text ?? null;
   return typeof raw === "string" && raw.trim() ? raw.trim() : null;
 }
 
-/** Reads the parent reference from Project.dedicationDetails JSON, when present. */
-function readParentReference(data: unknown): string | null {
+/** Reads the parent reference from Project.dedicationDetails JSON, when present (`details`, as the form stores it). */
+export function readParentReference(data: unknown): string | null {
   if (!data || typeof data !== "object") return null;
   const rec = data as Record<string, unknown>;
-  const raw = rec.parentReference ?? rec.parent_reference ?? rec.dedication ?? rec.note ?? rec.text ?? null;
+  const raw = rec.details ?? rec.parentReference ?? rec.parent_reference ?? rec.dedication ?? rec.note ?? rec.text ?? null;
   return typeof raw === "string" && raw.trim() ? raw.trim() : null;
 }
 
@@ -472,7 +505,7 @@ export async function runPreliminaryPages(context: PreliminaryPagesContext): Pro
 
   // The acknowledgement (Sonnet) and the abstract (Opus) side by side; one retry of the abstract alone when it is out of band.
   const [acknowledgement, firstAbstract] = await Promise.all([
-    callAcknowledgement(prompts.ackSystem, prompts.ackUser, context.projectDbId),
+    writeAcknowledgement(prompts.ackSystem, prompts.ackUser, context.values.acknowledgment_note, context.projectDbId),
     callAbstract(prompts.abstractSystem, prompts.abstractUser, context.projectDbId, "abstract"),
   ]);
   let abstract = firstAbstract;
@@ -650,6 +683,10 @@ export interface PreliminaryPagesView {
   intakeGaps: string[];
   /** [BRACKETED] blanks left in the acknowledgement or abstract. */
   blanks: string[];
+  /** Banned stock thanks standing in the acknowledgement ("unwavering"). */
+  stockPhrases: string[];
+  /** The client listed people without saying what they did, so the acknowledgement can only be general. */
+  ackNoteThin: boolean;
   /** The copy already in QA was built before the pages last changed (ISO time of that copy), else null. */
   qaCopyOlder: string | null;
 }
@@ -664,6 +701,7 @@ export async function getPreliminaryPagesView(projectDbId: string): Promise<Prel
       hodName: true,
       dedicationType: true,
       dedicationDetails: true,
+      acknowledgmentDetails: true,
       degreeLevel: true,
       additionalData: true,
       chapterCount: true,
@@ -675,7 +713,7 @@ export async function getPreliminaryPagesView(projectDbId: string): Promise<Prel
   // A law report is written and judged against NALT’s band (26 Nov 2026).
   const band = abstractBand({ section: sectionOfApprovedMode(project.researchMode), referencingStyle: project.researchMode?.referencingStyle ?? null, degreeLevel: project.degreeLevel });
   if (isChapterBasedOrder(project.service.serviceCode, project.additionalData)) {
-    return { applies: false, chaptersReady: false, band, pages: null, intakeGaps: [], blanks: [], qaCopyOlder: null };
+    return { applies: false, chaptersReady: false, band, pages: null, intakeGaps: [], blanks: [], stockPhrases: [], ackNoteThin: false, qaCopyOlder: null };
   }
   const expected = expectedChapters({ serviceCode: project.service.serviceCode, additionalData: project.additionalData, chapterCount: project.chapterCount });
   const dedication = (project.dedicationDetails ?? null) as { type?: string | null; details?: string | null } | null;
@@ -725,6 +763,8 @@ export async function getPreliminaryPagesView(projectDbId: string): Promise<Prel
     pages,
     intakeGaps,
     blanks: row ? writtenBlanks(row.acknowledgement, row.abstract) : [],
+    stockPhrases: row ? stockThanks(row.acknowledgement) : [],
+    ackNoteThin: !row?.editedByHand && isThinNote(readAcknowledgmentNote(project.acknowledgmentDetails)),
     qaCopyOlder: row && qaCopy && qaCopy.createdAt < row.updatedAt ? qaCopy.createdAt.toISOString() : null,
   };
 }

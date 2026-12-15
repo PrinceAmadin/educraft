@@ -1743,6 +1743,7 @@ export async function createProjectManual(
         projectTitle: input.projectTitle,
         matricNumber: input.matricNumber || null,
         supervisorName: input.supervisorName || null,
+        otherSupervisors: input.otherSupervisors || null,
         hodName: input.hodName || null,
         referencingStyle: input.referencingStyle ? input.referencingStyle : null,
         minimumPages: input.minimumPages || null,

@@ -35,6 +35,8 @@ const pageRequirement = z
   .or(z.literal(""))
   .refine((v) => !v || parsePageRequirement(v) !== null, PAGE_REQUIREMENT_MESSAGE);
 
+/** One person's answer on the acknowledgement step; four of them stay inside the 6,000 characters Edit intake allows. */
+const ackAnswer = z.string().trim().max(1400, "Keep this under 1,400 characters").optional().or(z.literal(""));
 const longText = z.string().trim().max(6000).optional().or(z.literal(""));
 
 const optionalPositiveInt = (max: number, tooMany?: string) =>
@@ -179,6 +181,7 @@ export const intakeSubmitSchema = z
     // Topic / project
     projectTitle: z.string().trim().max(300).optional().or(z.literal("")),
     supervisorName: text,
+    otherSupervisors: text,
     hodName: text,
     projectType: z.enum(projectTypeValues).optional().or(z.literal("")),
     chapterCount: optionalPositiveInt(MAX_REPORT_CHAPTERS, CHAPTER_LIMIT_MESSAGE),
@@ -276,6 +279,11 @@ export const intakeSubmitSchema = z
     dedicationType: z.enum(["God", "Family", "Both", "Custom", ""]).optional(),
     dedicationDetails: longText,
     acknowledgmentDetails: longText,
+    // 15 Dec 2026: asked person by person, so the client says what each one did (joined into acknowledgmentDetails).
+    ackSupervisor: ackAnswer,
+    ackStaff: ackAnswer,
+    ackFamily: ackAnswer,
+    ackOthers: ackAnswer,
 
     agreeTerms: z.literal(true, {
       errorMap: () => ({ message: "Please accept the terms to continue" }),

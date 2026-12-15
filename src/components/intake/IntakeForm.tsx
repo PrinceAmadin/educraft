@@ -45,6 +45,7 @@ import { ModeAnswerField } from "@/components/intake/ModeAnswerField";
 import { cn, formatNaira } from "@/lib/utils";
 import { AccountFields, AccountStateContext, type AccountState } from "@/components/intake/AccountFields";
 import { NamePartsFields } from "@/components/forms/NamePartsFields";
+import { ACK_QUESTIONS } from "@/lib/generation/acknowledgement-rules";
 import { composeFullName } from "@/lib/call-name";
 import { INTAKE_ACCOUNT_TEXT, INTAKE_PASSWORD_MIN } from "@/lib/intake-account";
 import { TOPIC_TEXT, topicModeForService, topicTextFor } from "@/lib/topics/rules";
@@ -173,9 +174,9 @@ const DATA_OPTIONS = [
 const STEP_FIELDS: Record<IntakeTemplate, Record<string, (keyof IntakeSubmitInput)[]>> = {
   academic_fyp: {
     personal: ["surname", "firstName", "middleName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
-    project: ["projectTitle", "intakeModeAnswer", "supervisorName", "hodName", "projectType", "chapterCount", "referencingStyle", "dataRequirements", "minimumPages"],
+    project: ["projectTitle", "intakeModeAnswer", "supervisorName", "otherSupervisors", "hodName", "projectType", "chapterCount", "referencingStyle", "dataRequirements", "minimumPages"],
     requirements: ["departmentOutline", "proposalNotes", "specialInstructions", "isExpressDelivery", "expressDays"],
-    prelims: ["dedicationType", "dedicationDetails", "acknowledgmentDetails"],
+    prelims: ["dedicationType", "dedicationDetails", "acknowledgmentDetails", ...ACK_QUESTIONS.map((q) => q.key)],
     review: ["agreeTerms"],
   },
   academic_termpaper: {
@@ -193,7 +194,7 @@ const STEP_FIELDS: Record<IntakeTemplate, Record<string, (keyof IntakeSubmitInpu
   },
   academic_seminar: {
     personal: ["surname", "firstName", "middleName", "phone", "email", "password", "passwordConfirm", "universityId", "faculty", "department", "level", "matricNumber", "referralCode"],
-    seminar: ["projectTitle", "supervisorName", "referencingStyle"],
+    seminar: ["projectTitle", "supervisorName", "otherSupervisors", "referencingStyle"],
     requirements: ["departmentOutline", "specialInstructions", "isExpressDelivery", "expressDays"],
     review: ["agreeTerms"],
   },
@@ -311,6 +312,7 @@ export function IntakeForm({
       planToken: plan?.token ?? "",
       projectTitle: "",
       supervisorName: "",
+      otherSupervisors: "",
       hodName: "",
       projectType: "",
       intakeModeAnswer: "",
@@ -346,6 +348,10 @@ export function IntakeForm({
       dedicationType: "",
       dedicationDetails: "",
       acknowledgmentDetails: "",
+      ackSupervisor: "",
+      ackStaff: "",
+      ackFamily: "",
+      ackOthers: "",
       // In a cart: the details typed on the first line, this line's own answers
       // if the client came back, and the terms, agreed once on the order review.
       ...(registration
@@ -1451,6 +1457,9 @@ function FypProjectStep() {
         <Field label="Supervisor" htmlFor="supervisorName">
           <Input id="supervisorName" {...register("supervisorName")} />
         </Field>
+        <Field label="Co-supervisor" htmlFor="otherSupervisors" hint="Only if you have one. Each gets their own signature line. Separate two names with a semicolon">
+          <Input id="otherSupervisors" {...register("otherSupervisors")} />
+        </Field>
         <Field label="Head of department" htmlFor="hodName">
           <Input id="hodName" {...register("hodName")} />
         </Field>
@@ -1539,7 +1548,7 @@ function FypPrelimsStep() {
     <div className="space-y-5">
       <h2 className="text-lg font-semibold tracking-tight text-foreground">Preliminary pages</h2>
       <p className="text-sm text-muted-foreground">
-        Optional now — these help us prepare your dedication and acknowledgment pages.
+        Optional now — these help us prepare your dedication and acknowledgement pages.
       </p>
       <fieldset className="space-y-2">
         <legend className="text-[13px] font-medium text-foreground">Dedication</legend>
@@ -1560,9 +1569,19 @@ function FypPrelimsStep() {
           <Input id="dedicationDetails" placeholder="e.g. My parents, Mr & Mrs Okafor" {...register("dedicationDetails")} />
         </Field>
       ) : null}
-      <Field label="Acknowledgment" htmlFor="acknowledgmentDetails" hint="People to thank — supervisor, family, friends, sponsors">
-        <Textarea id="acknowledgmentDetails" rows={3} {...register("acknowledgmentDetails")} />
-      </Field>
+      <div className="space-y-5 pt-2">
+        <div className="space-y-1">
+          <h3 className="text-[15px] font-semibold text-foreground">Acknowledgement</h3>
+          <p className="text-sm text-muted-foreground">
+            Supervisors read this page first. Tell us what each person really did for you, in your own words, so it sounds like you.
+          </p>
+        </div>
+        {ACK_QUESTIONS.map((q) => (
+          <Field key={q.key} label={q.label} htmlFor={q.key} hint={q.hint}>
+            <Textarea id={q.key} rows={2} placeholder={q.placeholder} {...register(q.key)} />
+          </Field>
+        ))}
+      </div>
     </div>
   );
 }
@@ -1588,6 +1607,9 @@ function SeminarStep() {
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label="Supervisor" htmlFor="supervisorName">
           <Input id="supervisorName" {...register("supervisorName")} />
+        </Field>
+        <Field label="Co-supervisor" htmlFor="otherSupervisors" hint="Only if you have one. Each gets their own signature line. Separate two names with a semicolon">
+          <Input id="otherSupervisors" {...register("otherSupervisors")} />
         </Field>
         <ReferencingField />
       </div>

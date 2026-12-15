@@ -713,3 +713,24 @@ How each kind of input is read:
 - **EC-00063, live.** 12 companies chosen (banks + 2 insurers); first pass found and read 29 reports from 7 websites (33 of 120 company-years). Genuine reports were first refused because the check was given every company's name; it now asks about the one company only. A connection reset on one download stopped the whole step; one report's error now fails only that report.
 - **Consent letter to NGX:** `docs/letters/ngx-consent-request.md`, for the founder to send.
 - Migration `20261214120000_company_report_library` (additive, applied). `check:secondary` covers the new rules (names across projects, the company-domain check, private addresses, robots.txt, the best copy, the years to read, the client request, the links on a page). Production takes the EC-00063 collection on after this deploy.
+
+### Co-supervisors and genuine acknowledgements (15 Dec 2026; founder)
+
+**Co-supervisors.** EC-00032's certification printed "Dr. Mebawondu Josephine, Co-Supervisor: Dr Olaiya Folorunsho" on one signature line. Now each has their own block (line, date, name, "Co-Supervisor"), the statement says "under our supervision", the declaration and title page name everyone, and the page stays one page. `readSupervisors()` in `src/lib/supervisors.ts` reads the Supervisor box and `Project.otherSupervisors` (an existing column nothing printed), so orders with both names typed in one box are right without editing. Co-supervisor box added to the order form (project and seminar), New project and Edit intake. No migration.
+
+**Why the acknowledgements all read the same:**
+- The prompt's own example was "patient guidance, constructive criticism, and scholarly direction"; it stood word for word in EC-00033 and EC-00034.
+- The client's note never reached the writer: the form saves `details`, the writer read `note`. The same for the dedication names.
+- The form asked for "people to thank", so clients typed "supervisor, family, friends".
+
+**What changed:**
+- `src/lib/generation/acknowledgement-rules.ts` holds the rules. Banned in any form: unwavering, constructive criticism/feedback, invaluable, patient/patience, scholarly, fostering ("patients", "Foster" and "foster mother" are allowed). Also sent back: a run of 7 words copied from the founder's approved example, "the researcher", and a guessed he/she. Up to 2 rewrites, step `acknowledgement_retry`.
+- The founder's approved acknowledgement (names removed) is in the prompt as the standard. Length follows what the client said: 180-320 words, or 60-130 when the note is under 20 words.
+- The order form asks person by person what each one did; the answers are stored as one labelled note in `acknowledgmentDetails`.
+- The Report tab card names banned words (hand edits too) and says when the client gave no details. The quality gate warns on banned words and no longer warns about first person in the acknowledgement.
+- No more guessed "Dr." for a supervisor or HOD typed without a title.
+- Dedication: "unwavering" removed from the standard lines, and the names the client gave are printed in place of "my family".
+
+**Effect on stored pages:** the writer's input changed, so untouched pages are written again at the next quality check (about ₦100 each). Hand-edited pages are kept.
+
+**Tested:** check:prelim 125, check:assembly 278, check:quality 172. Certification with 1 and 2 co-supervisors rendered in Word. Live runs on EC-00032's order, nothing saved: its own thin note gave 116 plain words; a detailed test note gave 272 words using every detail. Order form walked at 390 px, not submitted.

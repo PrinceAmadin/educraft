@@ -12,6 +12,7 @@
 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { ACK_EXAMPLE, ackLength, isThinNote, STOCK_THANKS } from "./acknowledgement-rules";
 import { abstractBand, type AbstractBand } from "./preliminary-pages-rules";
 
 const PROMPT_REL = "prompts/preliminary-pages/preliminary_pages_prompt.md";
@@ -80,8 +81,18 @@ export const LOADER_TEXT = {
   abbreviationsHeading: "ABBREVIATIONS — the tokens the scanner found in the completed chapters",
   abstractBand: (band: AbstractBand) =>
     `Aim for ${String(Math.round((band.targetLo + band.targetHi) / 2))} words. Anything under ${String(band.min)} or over ${String(band.max)} is rejected and the run is asked again. Do not include citations, abbreviations without a first expansion, bullet points, or the phrases 'In conclusion' or 'To summarise'. Third person, past tense throughout. Write it as one un-paragraphed block. This replaces the word count the ABSTRACT section above states.`,
-  ackBand:
-    "Aim for 200 words. 150–250 is acceptable. First person, in the student's own voice ('I wish to express my gratitude …'), never 'the researcher' or 'the author'; 'we' and 'our' only when the acknowledgement note shows joint work by a group. Do not name anyone the context does not already give.",
+  ackExampleHeading:
+    "EXAMPLE — an approved acknowledgement by two other students who worked as partners, with the names taken out. Read it for how specific and honest it is: each person is thanked for something that person did. Never reuse its sentences, its images or what it says happened. They are another student's life.",
+  /** What the client told us decides the length and how much may be said. */
+  ackBand: (note: string) => {
+    const { lo, hi } = ackLength(note);
+    const length = isThinNote(note)
+      ? `The client told us almost nothing about what these people did, so keep it short: ${String(lo)} to ${String(hi)} words. A short honest page is right here; do not pad it and do not imagine details to fill it. Where the client gave only a role (family, friends, colleagues), thank them all together in one closing sentence of at most 20 words, without saying how they helped.`
+      : `Write ${String(lo)} to ${String(hi)} words, using every detail the client gave.`;
+    return `${length} BANNED WORDS, in any form: ${STOCK_THANKS.map((s) => s.label).join(", ")}. Do not replace them with a synonym; say what the person did. Do not name anyone, or claim that anyone did anything, that the context does not give. Add no consequence, feeling or comment of your own to a detail the client gave, and do not mention the defence: it has not happened yet. End with the last person thanked: no closing paragraph that sums up. Separate paragraphs with a blank line.`;
+  },
+  ackRetry: (draft: string, problems: string[]) =>
+    `Your previous draft was returned:\n\n${draft}\n\nWhat is wrong with it:\n${problems.map((p) => `- ${p}`).join("\n")}\n\nWrite the whole acknowledgement again with these put right, keeping every rule above.`,
 } as const;
 
 /** All tokens the founder's prompt template understands. Any {TOKEN} outside this set throws. */
@@ -95,6 +106,7 @@ export const KNOWN_TOKENS = [
   "project_title",
   "supervisor_name",
   "supervisor_title",
+  "co_supervisors",
   "hod_name",
   "hod_title",
   "parent_reference",
@@ -104,6 +116,7 @@ export const KNOWN_TOKENS = [
   "research_mode",
   "dedication_note",
   "acknowledgment_note",
+  "project_partners",
   "extracted_aim",
   "extracted_objectives",
   "extracted_findings",
@@ -161,8 +174,10 @@ export async function loadPreliminaryPagesPrompts(values: PromptValues, band: Ab
     `Degree: ${values.degree_programme}`,
     `Project title: ${values.project_title}`,
     `Supervisor: ${values.supervisor_title} ${values.supervisor_name}`.trim(),
+    values.co_supervisors ? `Co-supervisor(s): ${values.co_supervisors}` : "",
     `HOD: ${values.hod_title} ${values.hod_name}`.trim(),
-    `Parent reference: ${values.parent_reference}`,
+    values.parent_reference ? `Family named by the client: ${values.parent_reference}` : "",
+    values.project_partners ? `Project partners (joint work, so write "we" and "our"): ${values.project_partners}` : "",
     `Submission: ${values.submission_month} ${values.submission_year}`,
     `Research Mode: ${values.research_mode}`,
     values.dedication_note ? `DEDICATION_NOTE from the client: ${values.dedication_note}` : "",
@@ -177,7 +192,7 @@ export async function loadPreliminaryPagesPrompts(values: PromptValues, band: Ab
     .filter((s) => s !== "")
     .join("\n");
 
-  const ackUser = [fill(context, values), "", LOADER_TEXT.ackHeading, fill(ackRules, values), "", LOADER_TEXT.ackBand].join("\n");
+  const ackUser = [fill(context, values), "", LOADER_TEXT.ackHeading, fill(ackRules, values), "", LOADER_TEXT.ackExampleHeading, "", ACK_EXAMPLE, "", LOADER_TEXT.ackBand(values.acknowledgment_note)].join("\n");
 
   const abstractUser = [fill(context, values), "", LOADER_TEXT.abstractHeading, fill(abstractRules, values), "", LOADER_TEXT.abstractBand(band)].join("\n");
 

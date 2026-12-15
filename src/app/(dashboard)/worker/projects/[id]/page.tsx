@@ -239,6 +239,7 @@ export default async function WorkerAssignmentPage({
           {project.supervisorName ? (
             <Field label="Supervisor">{project.supervisorName}</Field>
           ) : null}
+          {project.otherSupervisors ? <Field label="Co-supervisor">{project.otherSupervisors}</Field> : null}
         </dl>
       </div>
 
