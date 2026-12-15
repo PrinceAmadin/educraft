@@ -199,6 +199,9 @@ eq("regression β subscripts", lin("GDP = β0 + β1(INF) + β2(EXR) + ε"), "GDP
 eq("engineering subscripts and fraction", lin("P_panel = (P_load × t × SF) / η_charge"), "P_{panel} = (P_{load} × t × SF)/(η_{charge})");
 eq("sqrt and power", lin("σ = √(Σ(x − μ)² / N)"), "σ = √((∑(x − μ)^{2})/(N))");
 eq("braced script", lin("Y_{it} = α + βX_{it}"), "Y_{it} = α + βX_{it}");
+eq("set braces and |N| sizes", lin("φ_{j} = ∑_{S ⊆ N∖{j}} [|S|! (|N| − |S| − 1)! / |N|!] [f(S ∪ {j}) − f(S)]").includes("{j}") && parseEquation("φ_{j} = ∑_{S ⊆ N∖{j}} [|S|! (|N| − |S| − 1)! / |N|!] [f(S ∪ {j}) − f(S)]").structured, true);
+eq("a condition keeps its bar", parseEquation("P(A | B) = x / y").structured, true);
+eq("words in a rule", lin("y = 1 if k ≥ 2, otherwise y = 0"), "y = 1 if k ≥ 2, otherwise y = 0");
 eq("function upright", parseEquation("y = ln(x)").nodes.some((n) => n.t === "run" && n.text === "ln" && !n.italic), true);
 eq("unreadable falls back to runs", parseEquation("a = (b").structured, false);
 eq("words keep their space", lin("Total cost = Unit cost × Quantity"), "Total cost = Unit cost × Quantity");

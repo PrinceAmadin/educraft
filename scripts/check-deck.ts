@@ -8,9 +8,14 @@
  *   npm run check:deck -- --out <dir>   also writes the fixture in two themes
  */
 
+import { buildTemplateDeck, SAMPLE } from "../src/lib/presentation/template/build";
+import { all, NS, parseXml, PptxPackage } from "../src/lib/presentation/template/package";
+import { TEMPLATES } from "../src/lib/presentation/template/registry";
+import { SlideShapes } from "../src/lib/presentation/template/shapes";
 import fs from "node:fs";
 import path from "node:path";
 import JSZip from "jszip";
+import sharp from "sharp";
 import {
   ACCENT_MIN_CONTRAST,
   ACCENT_MIN_PANEL_CONTRAST,
@@ -113,7 +118,7 @@ async function main() {
   check("a paper or a CV does not", !hasDeckTab("PUB", "academic_publication", null) && !hasDeckTab("CV-STD", "career_cv", null));
 
   // ── Slide limits ──
-  check("fixture uses every slide kind", SLIDE_KINDS.every((k) => DECK_FIXTURE.some((s) => s.kind === k)));
+  check("fixture uses every slide kind", SLIDE_KINDS.every((k) => k === "method" || k === "diagram" || DECK_FIXTURE.some((s) => s.kind === k)));
   const shapeIssues = DECK_FIXTURE.flatMap((s, i) => slideShapeProblems(s, i + 1));
   check("fixture slides are within the limits", shapeIssues.length === 0, shapeIssues);
   check(
@@ -278,8 +283,53 @@ async function main() {
     console.log(`wrote ${file}`);
   }
 
+  await templateChecks(media, outDir);
+
   console.log(`\ncheck:deck — ${passed} passed, ${failed} failed`);
   if (failed) process.exit(1);
+}
+
+/** EduCraft's own templates: every slot exists, and a filled deck keeps none of the template's samples. */
+async function templateChecks(media: ReadonlyMap<string, { data: Uint8Array; mime: string; width: number; height: number }>, outDir: string | null): Promise<void> {
+  for (const tpl of Object.values(TEMPLATES)) {
+    const base = await PptxPackage.open(fs.readFileSync(path.join("assets", "deck-templates", tpl.file)));
+    const slides = base.slides();
+    const missing: string[] = [];
+    for (const l of tpl.layouts) {
+      const s = new SlideShapes(parseXml(base.text(slides[tpl.index[l.slide] - 1])));
+      const ids = [l.title?.id, ...l.photos, ...(l.drop ?? []), ...Object.keys(l.move ?? {}).map(Number), ...Object.values(l.region?.proto ?? {}), l.para?.text, l.para?.head, l.frame?.pic, l.table?.id, l.chart?.id];
+      for (const id of ids) {
+        if (!id) continue;
+        try {
+          s.get(id);
+        } catch {
+          missing.push(`${l.id}:${id}`);
+        }
+      }
+    }
+    check(`${tpl.key}: every slot is in the prepared file`, !missing.length, missing);
+
+    const grey = { data: new Uint8Array(await sharp({ create: { width: 1600, height: 1000, channels: 3, background: "#8899aa" } }).jpeg().toBuffer()), mime: "image/jpeg", width: 1600, height: 1000 };
+    const extra: SlideSpec[] = [
+      { kind: "method", kicker: "x", title: "Random forest", points: [{ heading: "How it works", text: "Many trees vote." }, { heading: "Settings", text: "300 trees, depth three." }], flow: { layers: [{ name: "", boxes: [{ id: "a", label: "Data" }] }, { name: "", boxes: [{ id: "b", label: "Tree 1" }, { id: "c", label: "Tree 2" }] }, { name: "", boxes: [{ id: "d", label: "Vote" }] }], links: [{ from: "a", to: "b" }, { from: "a", to: "c" }, { from: "b", to: "d" }, { from: "c", to: "d" }] } },
+      { kind: "method", kicker: "x", title: "Validation", points: [{ heading: "How it works", text: "Train on all but one case." }, { heading: "Why", text: "The sample is small." }], equation: "LOOCV = (1/n)∑_{i = 1}^{n}s_{i}", source: "Collins et al. (2024)" },
+      { kind: "diagram", kicker: "x", title: "System architecture", layers: [{ name: "Client", boxes: [{ id: "u", label: "User" }, { id: "w", label: "Web page" }] }, { name: "Server", boxes: [{ id: "s", label: "Service" }] }], links: [{ from: "u", to: "w" }, { from: "w", to: "s" }], caption: "Two layers" },
+    ];
+    const specs = [...DECK_FIXTURE.slice(0, -1), ...extra, ...DECK_FIXTURE.slice(-1)];
+    for (const [how, photos] of [["with photographs", new Map([["*", [grey]], ["work", [grey, grey, grey, grey]]])], ["without photographs", new Map([["*", [grey]]])]] as const) {
+      const deck = await buildTemplateDeck({ template: tpl, slides: specs, media, photos, logo: grey, accent: "1F5FA8", title: "Fixture", author: "EduCraft" });
+      const out = await PptxPackage.open(deck.buffer);
+      const parts = out.slides();
+      const words = parts.flatMap((p) => all(parseXml(out.text(p)), NS.p, "sp").map((sp) => ({ name: all(sp, NS.p, "cNvPr")[0].getAttribute("name") ?? "", text: all(sp, NS.a, "t").map((t) => t.textContent).join("").trim() })));
+      check(`${tpl.key} ${how}: no sample words left`, !words.some((w) => SAMPLE.test(w.text) && !/^(Number|Heading|Slide number)/.test(w.name)), words.filter((w) => SAMPLE.test(w.text)));
+      check(`${tpl.key} ${how}: no speaker notes`, !out.names().some((n) => n.includes("notesSlide")));
+      check(`${tpl.key} ${how}: every link in the file leads somewhere`, parts.every((p) => out.relsOf(p).every((r) => r.external || out.has(r.target))));
+      const close = deck.slides.filter((s, i) => ["points", "statement"].includes(s.content.role) && s.family !== "plain" && deck.slides.slice(Math.max(0, i - 3), i).some((b) => b.family === s.family));
+      check(`${tpl.key} ${how}: no look comes back within three slides`, !close.length, close.map((s) => s.title));
+      check(`${tpl.key} ${how}: nothing set below the reading size`, !deck.notes.some((n) => /below/.test(n)), deck.notes);
+      if (outDir) fs.writeFileSync(path.join(outDir, `template-${tpl.key}-${how.replace(/ /g, "-")}.pptx`), deck.buffer);
+    }
+  }
 }
 
 main().catch((e) => {

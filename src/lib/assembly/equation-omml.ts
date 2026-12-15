@@ -23,9 +23,11 @@ export type MathNode =
 const SUPERSCRIPTS: Record<string, string> = { "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4", "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9", "⁺": "+", "⁻": "−", "⁽": "(", "⁾": ")", ⁿ: "n", ⁱ: "i" };
 const SUBSCRIPTS: Record<string, string> = { "₀": "0", "₁": "1", "₂": "2", "₃": "3", "₄": "4", "₅": "5", "₆": "6", "₇": "7", "₈": "8", "₉": "9", "₊": "+", "₋": "−", "₍": "(", "₎": ")", ₐ: "a", ₑ: "e", ₒ: "o", ₓ: "x", ᵢ: "i", ⱼ: "j", ₜ: "t", ₙ: "n" };
 
-const FUNCTIONS = new Set(["sin", "cos", "tan", "cot", "sec", "csc", "sinh", "cosh", "tanh", "ln", "log", "exp", "lim", "max", "min", "det", "arg", "mod"]);
+const FUNCTIONS = new Set(["sin", "cos", "tan", "cot", "sec", "csc", "sinh", "cosh", "tanh", "ln", "log", "exp", "lim", "max", "min", "det", "arg", "mod", "if", "otherwise"]);
 /** Binary operators get a space either side (normal-text math is not spaced by Word). */
-const BINARY = new Set(["=", "+", "−", "×", "÷", "·", "≠", "≈", "≤", "≥", "<", ">", "±", "∓", "≡", "∝", "→"]);
+const BINARY = new Set(["=", "+", "−", "×", "÷", "·", "≠", "≈", "≤", "≥", "<", ">", "±", "∓", "≡", "∝", "→", "∪", "∩", "∖", "⊆", "⊂", "∈"]);
+/** After one of these, {j} is a set with one member, not a typing group. */
+const SET_OPERATOR = /^\s*[∪∩∖⊆⊂∈]\s*$/;
 const LETTER = /[A-Za-zΑ-Ωα-ωϑϕϵ∂]/;
 const GREEK = /[Α-Ωα-ωϑϕϵ]/;
 
@@ -60,7 +62,8 @@ function tokenize(src: string): Tok[] {
     }
     if (c === " ") {
       // Words written with a space between them ("Unit cost") keep it; other spaces are layout only.
-      if (toks[toks.length - 1]?.k === "id" && LETTER.test(s[i + 1] ?? "")) toks.push({ k: "op", v: " " });
+      const before = toks[toks.length - 1]?.k;
+      if ((before === "id" && LETTER.test(s[i + 1] ?? "")) || (before === "num" && /^(if|otherwise)\b/.test(s.slice(i + 1)))) toks.push({ k: "op", v: " " });
       i++;
       continue;
     }
@@ -112,6 +115,8 @@ class ParseError extends Error {}
 /** Recursive descent over the tokens. Fractions bind tighter than + and −, as in Word's own linear format. */
 class Parser {
   private i = 0;
+  /** Inside |…|: the next bar closes it. */
+  private bars = false;
   constructor(private readonly toks: Tok[]) {}
 
   parseAll(): MathNode[] {
@@ -135,9 +140,22 @@ class Parser {
         items.push("/");
         continue;
       }
+      if (tok.k === "op" && tok.v === "|") {
+        if (this.bars) break;
+        const size = this.barred();
+        if (size) {
+          items.push(size);
+          continue;
+        }
+      }
       if (tok.k === "op") {
         this.i++;
         const prev = items[items.length - 1];
+        // A factorial belongs to what stands before it.
+        if (tok.v === "!" && prev && prev !== "/" && !isOperator(prev)) {
+          prev.push(runOf("!"));
+          continue;
+        }
         const unary = (tok.v === "−" || tok.v === "+") && (!prev || prev === "/" || isOperator(prev));
         items.push([op(tok.v, unary)]);
         continue;
@@ -159,6 +177,27 @@ class Parser {
       out.push(it);
     }
     return out.flat();
+  }
+
+  /** |N|: the size of a set or an absolute value; null when the bar stands alone (a condition, P(A | B)). */
+  private barred(): MathNode[] | null {
+    const start = this.i;
+    this.i++;
+    this.bars = true;
+    try {
+      const inner = this.sequence(() => false);
+      const close = this.peek();
+      if (inner.length && close?.k === "op" && close.v === "|") {
+        this.i++;
+        return [runOf("|"), ...inner, runOf("|")];
+      }
+    } catch (e) {
+      if (!(e instanceof ParseError)) throw e;
+    } finally {
+      this.bars = false;
+    }
+    this.i = start;
+    return null;
   }
 
   /** One primary with any scripts after it. */
@@ -228,10 +267,12 @@ class Parser {
         return [runOf(tok.v), ...inner, runOf(close.v)];
       }
       case "lbrace": {
+        const open = this.i - 1;
         const inner = this.sequence(() => false);
         if (this.peek()?.k !== "rbrace") throw new ParseError("unclosed brace");
         this.i++;
-        return inner;
+        const before = this.toks[open - 1];
+        return before?.k === "op" && SET_OPERATOR.test(before.v) ? [runOf("{"), ...inner, runOf("}")] : inner;
       }
       case "sqrt": {
         const next = this.peek();
@@ -267,7 +308,7 @@ function op(v: string, unary: boolean): MathNode {
 }
 
 function isOperator(nodes: MathNode[]): boolean {
-  return nodes.length === 1 && nodes[0].t === "run" && !nodes[0].italic && /^\s*[=+−×÷·≠≈≤≥<>±∓≡∝→,;:|]\s*$/.test(nodes[0].text);
+  return nodes.length === 1 && nodes[0].t === "run" && !nodes[0].italic && /^\s*[=+−×÷·≠≈≤≥<>±∓≡∝→∪∩∖⊆⊂∈,;:|]\s*$/.test(nodes[0].text);
 }
 
 function runOf(text: string): MathNode {

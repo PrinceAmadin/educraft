@@ -812,6 +812,13 @@ export function layoutDeck(specs: readonly SlideSpec[], theme: DeckTheme, media:
       case "process":
         boxes = [...ch(s.kicker, s.title), ...processBoxes(t, s)];
         break;
+      // Drawn on EduCraft's templates only (template/build.ts); this older design shows their words.
+      case "method":
+        boxes = [...ch(s.kicker, s.title), ...cardsBoxes(t, { ...s, kind: "cards", cards: s.points })];
+        break;
+      case "diagram":
+        boxes = [...ch(s.kicker, s.title), ...bulletsBoxes(t, { ...s, kind: "bullets", bullets: s.layers.map((l) => `${l.name}: ${l.boxes.map((b) => b.label).join(", ")}`) })];
+        break;
     }
     // References at the foot of the slide (founder: always required where the slide cites work).
     if ("source" in s && s.source) {
