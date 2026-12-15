@@ -7,6 +7,7 @@ import { getCreditBalance } from "@/lib/services/ai-usage";
 import { db } from "@/lib/db";
 import { resolveGenerationProject } from "@/lib/generation/generate-chapter";
 import { projectNotFound } from "@/lib/generation/route-helpers";
+import { paperHandInStates } from "@/lib/services/hand-in-state";
 import { PaperRunError, paperViews, refreshPaperChecks, startPaper } from "@/lib/publication/paper-run";
 
 export const dynamic = "force-dynamic";
@@ -34,8 +35,9 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     const credit = balance?.configured
       ? { remainingUsd: balance.remainingUsd, remainingNaira: balance.remainingNaira, percentRemaining: balance.percentRemaining, level: balance.level }
       : null;
+    const handIn = await paperHandInStates(project.id, views.papers);
     return NextResponse.json(
-      { ...views, papers: showCost ? views.papers : views.papers.map((p) => ({ ...p, costNaira: 0 })), showCost, credit },
+      { ...views, handIn, papers: showCost ? views.papers : views.papers.map((p) => ({ ...p, costNaira: 0 })), showCost, credit },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {

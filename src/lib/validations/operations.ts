@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ProjectStatus } from "@prisma/client";
 import { STAGE_KEYS } from "@/lib/operations/pipeline-stages";
-import { DELIVERY_CHECKLIST } from "@/lib/operations/qa-delivery-checklist";
+import { DELIVERY_CHECK_IDS } from "@/lib/operations/qa-delivery-checklist";
 
 /** Request bodies for the Phase 4 operations routes. */
 
@@ -110,7 +110,7 @@ export const qaAssignBodySchema = z.object({
   reviewerId: z.string().trim().min(1).max(60),
 });
 
-const deliveryIds = DELIVERY_CHECKLIST.map((i) => i.id) as [string, ...string[]];
+const deliveryIds = [...DELIVERY_CHECK_IDS] as [string, ...string[]];
 
 export const deliveryChecklistSchema = z.record(z.enum(deliveryIds), z.boolean());
 

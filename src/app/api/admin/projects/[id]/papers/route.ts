@@ -4,6 +4,7 @@ import { badRequest, requireAdminRoles, serverError } from "@/lib/api";
 import { db } from "@/lib/db";
 import { resolveGenerationProject } from "@/lib/generation/generate-chapter";
 import { projectNotFound } from "@/lib/generation/route-helpers";
+import { paperHandInStates } from "@/lib/services/hand-in-state";
 import { PaperRunError, approvePaper, paperViews, refreshPaperChecks, startPaper } from "@/lib/publication/paper-run";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,8 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
   try {
     const project = await resolveGenerationProject(params.id);
     if (!project) return projectNotFound();
-    return NextResponse.json(await paperViews(project.id, { restartStalled: true }), { headers: { "Cache-Control": "no-store" } });
+    const views = await paperViews(project.id, { restartStalled: true });
+    return NextResponse.json({ ...views, handIn: await paperHandInStates(project.id, views.papers) }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof PaperRunError) return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
     return serverError("GET /api/admin/projects/[id]/papers", error);

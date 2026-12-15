@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { LuArrowLeft, LuDownload, LuFile } from "react-icons/lu";
+import { LuArrowLeft, LuCircleAlert, LuCircleCheck, LuDownload, LuFile, LuTriangleAlert } from "react-icons/lu";
 import { auth } from "@/lib/auth";
 import { getQaReviewDetail } from "@/lib/services/operations/qa-reviews";
 import { QaDecisionPanel } from "@/components/operations/QaDecisionPanel";
 import { QaStartReview } from "@/components/qa/QaStartReview";
 import { StatusBadge } from "@/components/projects/StatusBadge";
+import { buttonVariants } from "@/components/ui/button";
 import { cn, deadlineInfo, formatDate, formatDateTime } from "@/lib/utils";
 import { fileHref } from "@/lib/files/links";
 
@@ -28,19 +29,19 @@ const REFERENCING_LABELS: Record<string, string> = {
 };
 
 /**
- * The inline QA review: the automated gate results the project arrived
- * with, the files to download, the two checklists and the decision.
+ * The inline QA review: the exact version under review, what HQ checked
+ * itself, the project's other files, the two checklists and the decision.
  */
 export default async function QaReviewPage({ params }: { params: { id: string } }) {
   const [data, session] = await Promise.all([getQaReviewDetail(params.id), auth()]);
   if (!data) notFound();
 
-  const { project, checklist, checked, delivery, deliveryDone, deliveryTotal, submittedAt } = data;
+  const { project, checklist, checked, delivery, deliveryItems, underReview, draftChecks, deliversOnApproval, deliveryDone, deliveryTotal, submittedAt } = data;
   const review = project.qaReview;
   const deadline = project.internalDeadline ?? project.clientDeadline;
   const info = deadlineInfo(deadline);
-  const workerFiles = project.files.filter((f) => f.category === "from_worker");
-  const otherFiles = project.files.filter((f) => f.category !== "from_worker");
+  const reviewed = new Set(underReview.map((u) => u.file.id));
+  const otherFiles = project.files.filter((f) => !reviewed.has(f.id));
   const routeBase = `/api/admin/projects/${encodeURIComponent(project.projectId)}`;
   const inReview = project.status === "IN_QA_REVIEW";
   const submitted = project.status === "SUBMITTED";
@@ -106,8 +107,13 @@ export default async function QaReviewPage({ params }: { params: { id: string } 
 
       <div className="grid gap-8 lg:grid-cols-[300px_1fr]">
         <aside className="space-y-6 lg:sticky lg:top-20 lg:self-start">
+          {underReview.length || project.status === "SUBMITTED" || project.status === "IN_QA_REVIEW" ? <UnderReview items={underReview} routeBase={routeBase} /> : null}
+
           <section>
-            <h2 className="text-sm font-semibold text-foreground">Automated quality gates</h2>
+            <h2 className="text-sm font-semibold text-foreground">What HQ checked</h2>
+            {draftChecks.map((c) => (
+              <DraftChecks key={c.title} title={c.title} items={c.items} />
+            ))}
             {gatesRan && review ? (
               <ul className="mt-2 space-y-1 text-[13px]">
                 {review.qualityScore != null ? (
@@ -132,20 +138,24 @@ export default async function QaReviewPage({ params }: { params: { id: string } 
                   </li>
                 ) : null}
               </ul>
-            ) : (
+            ) : draftChecks.length ? null : (
               <p className="mt-2 text-[13px] text-muted-foreground">
-                Not run on this project{project.supervisorHighRisk ? " — the supervisor is marked high risk, so check the references with extra care" : ""}. The gates arrive with the report production system; the human checklist below is the standard.
+                HQ has no checks of its own for this work, so it rests on your review.{project.supervisorHighRisk ? " The supervisor is marked high risk: check the references with extra care." : ""}
               </p>
             )}
           </section>
 
-          <FileGroup title="Download for review" files={workerFiles} routeBase={routeBase} emptyHint="No worker files uploaded." />
-          {otherFiles.length > 0 ? <FileGroup title="Other files" files={otherFiles} routeBase={routeBase} /> : null}
+          {otherFiles.length > 0 ? (
+            <details>
+              <summary className="cursor-pointer text-sm font-semibold text-foreground">Other files on this project ({otherFiles.length})</summary>
+              <FileList files={otherFiles} routeBase={routeBase} />
+            </details>
+          ) : null}
         </aside>
 
         <section>
           {inReview ? (
-            <QaDecisionPanel projectCode={project.projectId} def={checklist} initialChecked={checked} initialDelivery={delivery} initialNotes={project.qaNotes} />
+            <QaDecisionPanel projectCode={project.projectId} def={checklist} items={deliveryItems} delivers={deliversOnApproval} initialChecked={checked} initialDelivery={delivery} initialNotes={project.qaNotes} />
           ) : submitted ? (
             <div className="space-y-4">
               <QaStartReview projectCode={project.projectId} />
@@ -156,7 +166,7 @@ export default async function QaReviewPage({ params }: { params: { id: string } 
             </div>
           ) : (
             <div className="rounded-2xl bg-zone p-4 text-sm">
-              <p className="font-medium text-foreground">This project is {project.status.replace(/_/g, " ").toLowerCase()} — not in QA.</p>
+              <p className="font-medium text-foreground">This project is not in QA: it is {project.status.replace(/_/g, " ").toLowerCase()}.</p>
               {review?.decision ? (
                 <p className="mt-1 text-muted-foreground">
                   Last decision: {review.decision.replace(/_/g, " ").toLowerCase()}
@@ -195,23 +205,75 @@ function Gate({ label, value }: { label: string; value: string | null }) {
   );
 }
 
-function FileGroup({
-  title,
-  files,
-  routeBase,
-  emptyHint,
-}: {
-  title: string;
-  files: { id: string; fileName: string; fileUrl: string; storage: string; createdAt: Date }[];
-  routeBase: string;
-  emptyHint?: string;
-}) {
+type ListedFile = { id: string; fileName: string; fileUrl: string; storage: string; createdAt: Date };
+
+const BY_LABEL = { specialist: "the specialist", office: "the office", HQ: "HQ, after its quality check" } as const;
+
+/** Exactly what the decision is about: the newest version of each finished part. */
+function UnderReview({ items, routeBase }: { items: { title: string; version: number; by: keyof typeof BY_LABEL; note: string | null; file: ListedFile }[]; routeBase: string }) {
   return (
     <section>
-      <h2 className="text-sm font-semibold text-foreground">{title}</h2>
-      {files.length === 0 ? (
-        <p className="mt-2 text-xs text-muted-foreground">{emptyHint ?? "None."}</p>
+      <h2 className="text-sm font-semibold text-foreground">Read this</h2>
+      {items.length === 0 ? (
+        <p className="mt-2 text-[13px] text-muted-foreground">No finished document is waiting here. Send the work back with a note, or upload it on the project&apos;s Documents tab.</p>
       ) : (
+        <ul className="mt-2 space-y-4">
+          {items.map((u) => {
+            const href = fileHref(u.file, routeBase);
+            return (
+              <li key={u.file.id} className="text-sm">
+                <p className="font-medium text-foreground">{u.title}</p>
+                <p className="mt-0.5 text-[13px] text-muted-foreground">
+                  Version {u.version}, sent by {BY_LABEL[u.by]} on {formatDateTime(u.file.createdAt)}
+                </p>
+                {u.note ? <p className="mt-1 whitespace-pre-wrap text-[13px] text-foreground">{u.note}</p> : null}
+                {href ? (
+                  <a href={href} target={u.file.storage === "PRIVATE_BLOB" ? undefined : "_blank"} rel="noopener noreferrer" className={cn(buttonVariants({ size: "sm" }), "mt-2")}>
+                    <LuDownload className="size-4" aria-hidden />
+                    Download {u.title}
+                  </a>
+                ) : (
+                  <p className="mt-1 text-xs text-danger">Unsafe link hidden</p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function DraftChecks({ title, items }: { title: string; items: { title: string; status: string; summary: string }[] }) {
+  const failed = items.filter((i) => i.status === "FAIL").length;
+  return (
+    <details className="mt-2 text-[13px]" open={failed > 0}>
+      <summary className="cursor-pointer text-foreground">
+        {title} as HQ wrote it: {failed ? `${failed} of ${items.length} checks failed` : `all ${items.length} checks passed`}
+      </summary>
+      <ul className="mt-2 space-y-2">
+        {items.map((i) => (
+          <li key={i.title} className="flex items-start gap-2">
+            {i.status === "FAIL" ? (
+              <LuCircleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-label="Failed" />
+            ) : i.status === "WARN" ? (
+              <LuTriangleAlert className="mt-0.5 size-4 shrink-0 text-gold" aria-label="To look at" />
+            ) : (
+              <LuCircleCheck className="mt-0.5 size-4 shrink-0 text-success" aria-label="Passed" />
+            )}
+            <span className="min-w-0">
+              <span className="text-foreground">{i.title}</span>
+              <span className="block text-muted-foreground">{i.summary}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function FileList({ files, routeBase }: { files: ListedFile[]; routeBase: string }) {
+  return (
         <ul className="mt-2 space-y-1.5">
           {files.map((f) => (
             <li key={f.id}>
@@ -237,7 +299,5 @@ function FileGroup({
             </li>
           ))}
         </ul>
-      )}
-    </section>
   );
 }

@@ -256,7 +256,7 @@ export async function updateProjectIntake(
       title: "Project details updated",
       message: `${project.projectId}: the client's details changed (${changed.join(", ")}). Check the brief.`,
       type: "warning",
-      link: "/worker/projects",
+      link: `/worker/projects/${encodeURIComponent(project.projectId)}?tab=brief`,
     });
   }
 

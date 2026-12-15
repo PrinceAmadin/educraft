@@ -30,7 +30,7 @@ export function QaStartReview({ projectCode }: { projectCode: string }) {
     <div className="rounded-2xl bg-gold/10 p-4">
       <p className="text-sm font-medium text-foreground">This project is waiting for QA</p>
       <p className="mt-1 text-sm text-muted-foreground">
-        Starting the review moves it to IN QA REVIEW and assigns it to you.
+        Starting the review assigns it to you.
       </p>
       {error ? <p className="mt-2 text-xs text-danger">{error}</p> : null}
       <Button size="sm" className="mt-3" onClick={start} disabled={busy}>

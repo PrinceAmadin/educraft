@@ -38,6 +38,7 @@ import { PUBLICATION_SERVICE_CODE, isPublicationService, normalizePaperCount } f
 import { PAPERS_ORDER_TEXT, reportReadyForPapers } from "./papers-order-rules";
 import { orderedPapers } from "@/lib/deliverables";
 import { notifyUsers } from "@/lib/services/notifications";
+import { projectLinkFor } from "@/lib/services/project-links";
 import {
   PAPER_PLAN_TOOL,
   PAPER_TEXT,
@@ -348,7 +349,7 @@ async function partStep(run: PaperRun, project: PaperProject, lease: Lease, dead
       type: "info",
       title: `Paper ${run.paperNumber} is written: ${project.projectId}`,
       message: `"${plan.title}" is ready to check and download on the Papers tab.`,
-      link: `/admin/projects/${project.id}?tab=papers`,
+      link: await projectLinkFor(run.startedById, project.projectId, "papers"),
     }).catch(() => undefined);
   }
 }

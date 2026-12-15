@@ -26,6 +26,7 @@ import { selfBaseUrl } from "@/lib/self-base-url";
 import { includesSlides } from "@/lib/deliverables";
 import { degreeLevelLabel } from "@/lib/degree-level";
 import { notifyUsers } from "@/lib/services/notifications";
+import { projectLinkFor } from "@/lib/services/project-links";
 import { scanChapterVoice } from "@/lib/screening/final-practical";
 import { AssemblyError } from "@/lib/assembly/errors";
 import {
@@ -360,7 +361,7 @@ export async function runDeckStep(runId: string, ctx: { invokedAt: number; hop: 
             type: "info",
             title: `Deck ${run.deckNumber} is ready: ${info.code}`,
             message: `The slides on ${rangeLabel(rangeOf(run))} are ready to check and download on the Presentation tab.`,
-            link: `/admin/projects/${info.id}?tab=presentation`,
+            link: await projectLinkFor(run.startedById, info.code, "presentation"),
           }).catch(() => undefined);
         }
       }

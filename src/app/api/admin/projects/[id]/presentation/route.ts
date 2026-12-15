@@ -4,6 +4,7 @@ import { badRequest, requireAdminRoles, serverError } from "@/lib/api";
 import { db } from "@/lib/db";
 import { resolveGenerationProject } from "@/lib/generation/generate-chapter";
 import { projectNotFound } from "@/lib/generation/route-helpers";
+import { deckHandInStates } from "@/lib/services/hand-in-state";
 import { presentationState, refreshDeckChecks, setDeckTheme, startDeck } from "@/lib/presentation/deck-run";
 import { deckError, deckScope } from "@/lib/presentation/deck-respond";
 import { isThemeKey } from "@/lib/presentation/themes";
@@ -28,7 +29,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     await reconcileSubOrders({ reportProjectDbId: scope.reportId }).catch((e) => console.error("[slides] reconcile failed", e));
     const [state, offer] = await Promise.all([presentationState(scope.reportId, { restartStalled: true }), scope.onlyOrderId ? null : slidesOffer(scope.reportId)]);
     const can = { addOrder: !scope.onlyOrderId, giveFree: !scope.onlyOrderId && guard.session.role === "SUPER_ADMIN", requestFree: !scope.onlyOrderId && guard.session.role !== "SUPER_ADMIN" };
-    const body = { ...state, offer, can };
+    const body = { ...state, offer, can, handIn: await deckHandInStates(scope.reportId, state.decks) };
     return NextResponse.json(scope.onlyOrderId ? { ...body, decks: state.decks.filter((d) => d.order?.id === scope.onlyOrderId) } : body, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return deckError(error) ?? serverError("GET /api/admin/projects/[id]/presentation", error);

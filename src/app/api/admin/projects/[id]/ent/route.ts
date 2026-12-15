@@ -4,6 +4,7 @@ import { badRequest, requireAdminRoles, serverError } from "@/lib/api";
 import { db } from "@/lib/db";
 import { resolveGenerationProject } from "@/lib/generation/generate-chapter";
 import { projectNotFound } from "@/lib/generation/route-helpers";
+import { handInStates } from "@/lib/services/hand-in-state";
 import { getCreditBalance } from "@/lib/services/ai-usage";
 import { EntRunError, entView, refreshEntChecks, saveEntBrief, startEntReport } from "@/lib/ent/ent-run";
 
@@ -21,7 +22,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     if (!project) return projectNotFound();
     const [view, balance] = await Promise.all([entView(project.id, { restartStalled: true }), getCreditBalance().catch(() => null)]);
     const credit = balance?.configured ? { remainingUsd: balance.remainingUsd, remainingNaira: balance.remainingNaira, percentRemaining: balance.percentRemaining, level: balance.level } : null;
-    return NextResponse.json({ ...view, credit, canWrite: true }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ ...view, handIn: (await handInStates(project.id, [{ key: "final", writtenAt: view.completedAt }])).final, credit, canWrite: true }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof EntRunError) return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
     return serverError("GET /api/admin/projects/[id]/ent", error);

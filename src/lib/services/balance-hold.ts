@@ -51,8 +51,9 @@ export async function remindersSent(projectDbId: string): Promise<number> {
 
 /**
  * Releases each part of the finished work (the complete document, or a
- * publication order's papers) that has nothing released yet: its newest upload
- * still waiting for review, which passed QA with the project. Goes through
+ * publication order's papers) that has nothing released yet, or a newer version
+ * than the released one: its newest upload still waiting for review, which passed
+ * QA with the project. Goes through
  * `reviewVersion`, so its own refusals hold (a complete document built from
  * chapters approved again since is never released). Returns what could not be
  * released, in words for staff.
@@ -60,14 +61,16 @@ export async function remindersSent(projectDbId: string): Promise<number> {
 export async function releaseFinishedWork(projectDbId: string, actorUserId: string | null): Promise<{ released: number; missing: string[] }> {
   const parts = await db.projectDeliverable.findMany({
     where: { projectId: projectDbId, ...FINISHED_WORK_WHERE, archivedAt: null },
-    select: { title: true, versions: { orderBy: { version: "desc" }, select: { id: true, status: true, releaseNo: true } } },
+    select: { title: true, versions: { orderBy: { version: "desc" }, select: { id: true, version: true, status: true, releaseNo: true } } },
   });
   const { reviewVersion, DeliverableError } = await import("@/lib/services/deliverables");
   let released = 0;
   const missing: string[] = [];
   for (const part of parts) {
-    if (part.versions.some((v) => v.releaseNo != null)) continue;
+    const delivered = part.versions.find((v) => v.releaseNo != null);
     const waiting = part.versions.find((v) => v.status === "SUBMITTED");
+    // Already with the client, and nothing newer passed QA since.
+    if (delivered && !(waiting && waiting.version > delivered.version)) continue;
     if (!waiting) {
       if (part.versions.length) missing.push(`${part.title}: no upload is waiting to be released`);
       continue;
@@ -89,15 +92,17 @@ export async function releaseFinishedWork(projectDbId: string, actorUserId: stri
  * Called once a balance is verified and the project moved to BALANCE_VERIFIED
  * (finance's Verify, or Paystack). If it came out of the hold the clock starts
  * again with the waiting days added back; then the finished work is released
- * and the project delivered. Never throws: the payment itself already stands.
+ * and the project delivered. Also called at QA's approval when nothing is left
+ * to pay (paid early, or pro bono). Operations are told whenever it could not be
+ * delivered, and why. Never throws: the payment, or the approval, already stands.
  */
-export async function afterBalanceCleared(projectDbId: string, actorUserId: string | null): Promise<void> {
+export async function afterBalanceCleared(projectDbId: string, actorUserId: string | null): Promise<boolean> {
   try {
     const project = await db.project.findUnique({
       where: { id: projectDbId },
       select: { status: true, balanceHoldSince: true, deadlinePausedAt: true, internalDeadline: true, expectedDeliveryAt: true, expressDueAt: true, _count: { select: { pauses: { where: { status: { in: ["OPEN", "SUBMITTED"] } } } } } },
     });
-    if (!project || project.status !== "BALANCE_VERIFIED") return;
+    if (!project || project.status !== "BALANCE_VERIFIED") return false;
     // The hold's waiting days are added back, so the delivery is never counted late for them.
     // An open data request keeps its own clock and releases it itself.
     if (project.balanceHoldSince && project.deadlinePausedAt && project._count.pauses === 0) {
@@ -107,19 +112,23 @@ export async function afterBalanceCleared(projectDbId: string, actorUserId: stri
       });
     }
     const { missing } = await releaseFinishedWork(projectDbId, actorUserId);
-    const delivered = await deliverIfFinalReleased(projectDbId);
-    if (!delivered && project.balanceHoldSince && missing.length) {
-      const code = await db.project.findUnique({ where: { id: projectDbId }, select: { projectId: true } });
+    await deliverIfFinalReleased(projectDbId);
+    // Releasing the last part delivers by itself, so the status is the answer, not that call.
+    const code = await db.project.findUnique({ where: { id: projectDbId }, select: { projectId: true, status: true } });
+    const delivered = code?.status !== "BALANCE_VERIFIED";
+    if (!delivered) {
       const { notifyOperations } = await import("@/lib/services/notifications");
       await notifyOperations({
-        title: "Balance paid: deliver by hand",
-        message: `${code?.projectId ?? "A project"} has its balance paid but could not be delivered on its own. ${missing.join(" ")}`,
+        title: "Ready to deliver, but something is missing",
+        message: `${code?.projectId ?? "A project"} is approved and fully paid but could not be delivered on its own. ${missing.length ? missing.join(" ") : "No finished document has been uploaded on its Documents tab."}`,
         type: "urgent",
         link: `/admin/projects/${code?.projectId ?? ""}?tab=documents`,
       });
     }
+    return delivered;
   } catch (error) {
     console.error("[balance-hold] afterBalanceCleared", error);
+    return false;
   }
 }
 

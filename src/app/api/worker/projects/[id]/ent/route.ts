@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { showsAiBalance } from "@/lib/rbac";
 import { resolveGenerationProject } from "@/lib/generation/generate-chapter";
 import { projectNotFound } from "@/lib/generation/route-helpers";
+import { handInStates } from "@/lib/services/hand-in-state";
 import { EntRunError, entView } from "@/lib/ent/ent-run";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +24,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     const session = await auth();
     const showCost = showsAiBalance(session?.user?.role);
     const view = await entView(project.id);
-    return NextResponse.json({ ...view, costNaira: showCost ? view.costNaira : 0, costCapNaira: showCost ? view.costCapNaira : null, canWrite: false }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ ...view, handIn: (await handInStates(project.id, [{ key: "final", writtenAt: view.completedAt }])).final, costNaira: showCost ? view.costNaira : 0, costCapNaira: showCost ? view.costCapNaira : null, canWrite: false }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof EntRunError) return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
     return serverError("GET /api/worker/projects/[id]/ent", error);

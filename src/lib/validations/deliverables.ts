@@ -57,3 +57,13 @@ export const ACCESS_LABELS: Record<(typeof DELIVERABLE_ACCESS)[number], string> 
   ALWAYS: "Now (super admin)",
   WITHHELD: "Withheld",
 };
+
+/** HQ's own draft, sent on as it is after someone read it. */
+export const hqDraftSchema = z.object({
+  draft: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("paper"), number: z.number().int().min(1).max(20) }),
+    z.object({ kind: z.literal("ent") }),
+    z.object({ kind: z.literal("deck"), number: z.number().int().min(1).max(50) }),
+  ]),
+  read: z.boolean(),
+});

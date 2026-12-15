@@ -118,6 +118,8 @@ export function DeliverableReviewCard({
   const [returning, setReturning] = React.useState(false);
   const [returnNote, setReturnNote] = React.useState("");
   const [waUrl, setWaUrl] = React.useState<string | null>(null);
+  /** What happened to an upload that was not simply released, and what comes next. */
+  const [told, setTold] = React.useState<string | null>(null);
   const [panel, setPanel] = React.useState<"none" | "upload" | "settings">("none");
 
   const readyText = contact.waNumber
@@ -149,6 +151,11 @@ export function DeliverableReviewCard({
     } finally {
       setBusy(null);
     }
+  }
+
+  async function sendToQa() {
+    const data = await call("qa", `/api/admin/projects/${code}/transition`, { method: "POST", body: JSON.stringify({ to: "SUBMITTED" }) });
+    if (data) setTold("Sent to QA. Approve it there and it can go to the client.");
   }
 
   async function review(v: VersionView, decision: "release" | "return") {
@@ -194,22 +201,24 @@ export function DeliverableReviewCard({
           <Button
             type="button"
             variant="ghost"
-            size="icon-sm"
+            size="sm"
             aria-label={`Upload EduCraft's copy of ${d.title}`}
             aria-pressed={panel === "upload"}
             onClick={() => setPanel(panel === "upload" ? "none" : "upload")}
           >
             <LuUpload aria-hidden />
+            Upload
           </Button>
           <Button
             type="button"
             variant="ghost"
-            size="icon-sm"
+            size="sm"
             aria-label={`Settings for ${d.title}`}
             aria-pressed={panel === "settings"}
             onClick={() => setPanel(panel === "settings" ? "none" : "settings")}
           >
             <LuSettings2 aria-hidden />
+            Settings
           </Button>
         </div>
       </header>
@@ -293,6 +302,10 @@ export function DeliverableReviewCard({
                 <Link href={`/admin/qa/${code}`} className="inline-flex min-h-9 items-center font-medium text-primary hover:underline">
                   {qaWait.action}
                 </Link>
+              ) : projectStatus === "IN_PROGRESS" || projectStatus === "REVISION_NEEDED" ? (
+                <button type="button" disabled={busy !== null} onClick={() => void sendToQa()} className="inline-flex min-h-9 items-center font-medium text-primary hover:underline disabled:opacity-60">
+                  {busy === "qa" ? "Sending" : "Send to QA"}
+                </button>
               ) : null}
             </p>
           ) : null}
@@ -313,6 +326,13 @@ export function DeliverableReviewCard({
           <LuMessageCircle className="size-4" aria-hidden />
           Released. Tell {greetingName(contact.fullName)} on WhatsApp
         </a>
+      ) : null}
+
+      {told ? (
+        <p className="flex items-start gap-2 text-sm text-foreground" role="status">
+          <LuCircleCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
+          {told}
+        </p>
       ) : null}
 
       {released.length > 0 ? (
@@ -371,9 +391,13 @@ export function DeliverableReviewCard({
             deliverableId={d.id}
             title={d.title}
             releaseBlocked={releaseBlocked}
+            goesToQa={qaWait != null}
             reviewed={d.review != null}
             onReleased={(url) => setWaUrl(url ?? readyText)}
-            onDone={() => setPanel("none")}
+            onDone={(message) => {
+              setTold(message ?? null);
+              setPanel("none");
+            }}
           />
         )
       ) : null}
@@ -402,6 +426,7 @@ function AdminUploadForm({
   deliverableId,
   title,
   releaseBlocked,
+  goesToQa,
   reviewed,
   onReleased,
   onDone,
@@ -410,10 +435,12 @@ function AdminUploadForm({
   deliverableId: string;
   title: string;
   releaseBlocked: boolean;
+  /** Finished work QA has not approved yet: uploading it sends it to QA. */
+  goesToQa: boolean;
   /** A chapter under review: a .docx, and "release" is the approval. */
   reviewed: boolean;
   onReleased: (whatsappUrl: string | null) => void;
-  onDone: () => void;
+  onDone: (message?: string | null) => void;
 }) {
   const router = useRouter();
   const code = encodeURIComponent(projectCode);
@@ -438,7 +465,7 @@ function AdminUploadForm({
           release: release && !releaseBlocked,
         }),
       });
-      const data = (await res.json().catch(() => null)) as { error?: string; refusals?: string[]; released?: boolean; whatsappUrl?: string | null } | null;
+      const data = (await res.json().catch(() => null)) as { error?: string; refusals?: string[]; released?: boolean; whatsappUrl?: string | null; message?: string | null } | null;
       if (!res.ok) {
         // The upload itself is kept when approving it was refused: the card shows what to fix.
         if (data?.refusals?.length) router.refresh();
@@ -446,7 +473,7 @@ function AdminUploadForm({
       }
       if (data?.released) onReleased(data.whatsappUrl ?? null);
       router.refresh();
-      onDone();
+      onDone(data?.message);
     } catch (err) {
       setError(err instanceof Error ? err.message : "That didn't go through. Try again.");
     } finally {
@@ -471,7 +498,8 @@ function AdminUploadForm({
         {...(reviewed ? { accept: ".docx", hint: "Word (.docx), up to 50 MB" } : {})}
       />
       <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} placeholder="Note (optional, staff only)" aria-label="Note" />
-      <label className="flex min-h-11 items-center gap-2.5 text-sm text-foreground">
+      {goesToQa ? <p className="text-sm text-muted-foreground">It goes to QA next. Once QA approves it, it can go to the client.</p> : null}
+      <label className={goesToQa ? "hidden" : "flex min-h-11 items-center gap-2.5 text-sm text-foreground"}>
         <input
           type="checkbox"
           className="size-4 accent-primary"
@@ -480,7 +508,7 @@ function AdminUploadForm({
           onChange={(e) => setRelease(e.target.checked)}
         />
         {reviewed ? "Approve it now (if it reads back cleanly)" : "Release it to the client now"}
-        {releaseBlocked ? <span className="text-xs text-muted-foreground">(after the QA review)</span> : null}
+        {releaseBlocked ? <span className="text-xs text-muted-foreground">(not yet)</span> : null}
       </label>
       {error ? (
         <p className="flex items-start gap-2 text-sm text-danger" role="alert">
@@ -491,9 +519,9 @@ function AdminUploadForm({
       <div className="flex gap-2">
         <Button type="button" size="sm" onClick={submit} disabled={!file || uploading || busy}>
           {busy ? <LuLoaderCircle className="animate-spin" aria-hidden /> : null}
-          {release && !releaseBlocked ? (reviewed ? "Upload and approve" : "Upload and release") : "Upload"}
+          {release && !releaseBlocked ? (reviewed ? "Upload and approve" : "Upload and release") : goesToQa ? "Upload and send to QA" : "Upload"}
         </Button>
-        <Button type="button" variant="ghost" size="sm" onClick={onDone} disabled={busy}>
+        <Button type="button" variant="ghost" size="sm" onClick={() => onDone()} disabled={busy}>
           Cancel
         </Button>
       </div>

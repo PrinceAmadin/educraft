@@ -4,6 +4,7 @@ import { badRequest, requireWorker, serverError } from "@/lib/api";
 import { db } from "@/lib/db";
 import { resolveGenerationProject } from "@/lib/generation/generate-chapter";
 import { projectNotFound } from "@/lib/generation/route-helpers";
+import { deckHandInStates } from "@/lib/services/hand-in-state";
 import { presentationState, refreshDeckChecks, setDeckTheme, startDeck } from "@/lib/presentation/deck-run";
 import { deckError, deckScope } from "@/lib/presentation/deck-respond";
 import { isThemeKey } from "@/lib/presentation/themes";
@@ -29,7 +30,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     await reconcileSubOrders({ reportProjectDbId: scope.reportId }).catch((e) => console.error("[slides] reconcile failed", e));
     const state = await presentationState(scope.reportId, { restartStalled: true });
     const decks = state.decks.filter((d) => !scope.onlyOrderId || d.order?.id === scope.onlyOrderId).map((d) => ({ ...d, costNaira: 0 }));
-    return NextResponse.json({ ...state, decks }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ ...state, decks, handIn: await deckHandInStates(scope.reportId, decks) }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return deckError(error) ?? serverError("GET /api/worker/projects/[id]/presentation", error);
   }

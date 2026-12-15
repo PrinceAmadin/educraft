@@ -46,7 +46,7 @@ export const JOURNAL_RULES = [
   { key: "maxWords", label: "Paper, most words", hint: "", kind: "number", min: 1500, max: 20000 },
   { key: "maxPages", label: "Paper, most pages", hint: "Checked by a person in Word: HQ cannot count typeset pages.", kind: "number", min: 2, max: 60 },
   { key: "declarations", label: "Statements it must carry", hint: "Funding, Competing interests, Data availability, Ethics approval, Author contributions.", kind: "list" },
-  { key: "reviewType", label: "Peer review", hint: "Single or double anonymous. Double anonymous: the authors' names come off the manuscript.", kind: "text" },
+  { key: "reviewType", label: "Peer review", hint: "Single or double anonymous. Double anonymous: take the authors' names off in Word before it is sent.", kind: "text" },
   { key: "fees", label: "Fees", hint: "What the authors pay the journal. Never part of EduCraft's price.", kind: "text" },
 ] as const satisfies readonly RuleDef[];
 

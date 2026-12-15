@@ -7,6 +7,8 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { SendDraft } from "@/components/projects/handoff/SendDraft";
+import { stopsSending, type HandInState } from "@/lib/operations/hand-in";
 import { useConfirm } from "@/components/ui/confirm";
 import { formatDateTime } from "@/lib/utils";
 import type { EntView } from "@/lib/ent/ent-run";
@@ -19,7 +21,7 @@ export const ENT_CARD_TEXT = {
   heading: "ENT report",
   intro:
     "The business proposal or feasibility report is written from the order's brief in the founder's template. Claude proposes the business's figures (what it buys, prices, sales, staff, costs); HQ computes every table from them, so every total adds up and the capital matches the student's. Then the sections are written and checked: the template's headings, every table placed, every naira figure traced to a table, amounts in words, nothing cited, the voice and the formatting.",
-  specialistIntro: "EduCraft drafts this report from the order's brief. When it is written, download it, read it against the brief, correct it in Word and upload your version under Documents.",
+  specialistIntro: "EduCraft drafts this report from the order's brief. When it is written, read it against the brief: send it to QA from here if it is right, or correct it in Word and upload your version.",
   missingHeading: "The order is missing",
   missingHint: "Fill these in from the student's own words (ask them on WhatsApp). A name or a matric number is never guessed.",
   clientRecord: "The student's name, department and university come from the client's record: ask the founder to complete it.",
@@ -74,7 +76,7 @@ export const ENT_CARD_TEXT = {
 } as const;
 
 type Credit = { remainingNaira: number; percentRemaining: number; level: "ok" | "low" | "critical" };
-type Response = EntView & { credit?: Credit | null; canWrite: boolean };
+type Response = EntView & { handIn?: HandInState; credit?: Credit | null; canWrite: boolean };
 
 const ACTIVE = new Set(["PENDING", "MODELLING", "WRITING"]);
 
@@ -264,7 +266,7 @@ function BriefForm({ view, endpoint, onSaved }: { view: Response; endpoint: stri
 }
 
 /** The ENT report tab: fill in the brief, write, follow, check and download the report. */
-export function EntReportCard({ endpoint, specialist = false }: { endpoint: string; specialist?: boolean }) {
+export function EntReportCard({ endpoint, projectCode, specialist = false }: { endpoint: string; projectCode: string; specialist?: boolean }) {
   const confirm = useConfirm();
   const [data, setData] = React.useState<Response | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -443,6 +445,19 @@ export function EntReportCard({ endpoint, specialist = false }: { endpoint: stri
                 </Button>
               ) : null}
             </div>
+          ) : null}
+
+          {data.status === "COMPLETED" && data.checks ? (
+            <SendDraft
+              side={specialist ? "worker" : "admin"}
+              projectCode={projectCode}
+              draft={{ kind: "ent" }}
+              handIn={data.handIn}
+              failed={data.checks.items.filter(stopsSending).length}
+              toQa
+              against="the client's brief"
+              onSent={() => void load()}
+            />
           ) : null}
 
           {data.checks && data.summary ? (

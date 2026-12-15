@@ -287,7 +287,7 @@ export default async function ProjectDetailPage({
       : []),
     // The publication arm: each paper of a PUB order is written, checked and downloaded here.
     ...(isPublicationService(project.service.serviceCode)
-      ? [{ id: "papers", label: "Papers", content: <PapersCard endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/papers`} /> }]
+      ? [{ id: "papers", label: "Papers", content: <PapersCard projectCode={project.projectId} endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/papers`} /> }]
       : []),
     // The formatting arm, both tiers (12 Dec 2026): the client's own file edited, formatted, checked and finished here.
     ...(formatTierFor(project.service.serviceCode)
@@ -295,12 +295,12 @@ export default async function ProjectDetailPage({
       : []),
     // The ENT arm: a business proposal or feasibility report is written, checked and downloaded here.
     ...(isEntService(project.service.serviceCode)
-      ? [{ id: "ent", label: "ENT report", content: <EntReportCard endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/ent`} /> }]
+      ? [{ id: "ent", label: "ENT report", content: <EntReportCard projectCode={project.projectId} endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/ent`} /> }]
       : []),
     // The Presentation arm: every report can have defence decks built from its chapters; a linked
     // slides order shows the deck it pays for.
     ...(hasDeckTab(project.service.serviceCode, project.service.intakeFormTemplate, project.parentProjectId)
-      ? [{ id: "presentation", label: "Presentation", content: <PresentationCard endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/presentation`} /> }]
+      ? [{ id: "presentation", label: "Presentation", content: <PresentationCard projectCode={project.projectId} endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/presentation`} /> }]
       : []),
     // Topic and scope changes the supervisor asks for (10 Dec 2026): written reports, not a topic package.
     ...(reportProject && !project.topicStage
