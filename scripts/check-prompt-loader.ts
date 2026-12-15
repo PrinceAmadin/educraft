@@ -356,7 +356,15 @@ async function main() {
   // and a build project's Chapter Three shows the current build while its Chapter Four is evidence only.
   has("every non-law Chapter 5 gets the four-section note", chem5.text, LOADER_TEXT.chapterFiveFourSections);
   has("…a computing Chapter 5 as well", (await loadChapterPrompt(input({ chapter: 5, department: "Computer Science", mode: 3 }))).text, LOADER_TEXT.chapterFiveFourSections);
-  has("Chapter 1 is told where limitations go", (await loadChapterPrompt(input({ chapter: 1, department: "Marketing", mode: 2 }))).text, LOADER_TEXT.chapterOneLimitations);
+  {
+    // An external departmental guideline wins over the house rule: NALT's law Chapter Five keeps Areas for Further Studies.
+    const law5 = (await loadChapterPrompt(input({ chapter: 5, department: "Law", mode: 1 }))).text;
+    lacks("a NALT law Chapter 5 does not get the four-section note", law5, LOADER_TEXT.chapterFiveFourSections);
+    has("…and keeps its five sections with Areas for Further Studies", law5, "5.4 AREAS FOR FURTHER STUDIES");
+    const { houseChapterFiveRule } = await import("../src/lib/quality/required-sections");
+    expect("the house rule covers computing but not NALT law", [houseChapterFiveRule("COMPUTER_SCIENCE"), houseChapterFiveRule("LAW_DOCTRINAL"), houseChapterFiveRule("LAW_NON_DOCTRINAL")].join(), "true,false,false");
+  }
+  has("Chapter 1 is told where limitations go",(await loadChapterPrompt(input({ chapter: 1, department: "Marketing", mode: 2 }))).text, LOADER_TEXT.chapterOneLimitations);
   has("a build project's Chapter 3 shows the current build", (await loadChapterPrompt(input({ chapter: 3, department: "Computer Science", mode: 3 }))).text, LOADER_TEXT.buildChapterThree);
   const cs4 = (await loadChapterPrompt(input({ chapter: 4, department: "Computer Science", mode: 3 }))).text;
   has("a build project's Chapter 4 is evidence only", cs4, LOADER_TEXT.buildChapterFour);

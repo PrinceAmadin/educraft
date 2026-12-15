@@ -145,14 +145,23 @@ const SUMMARY = R("Summary of Findings", /summary/i);
 const CONCLUSION = R("Conclusion", /conclusion/i);
 const RECOMMENDATIONS = R("Recommendations", /recommendation/i);
 /**
- * Chapter Five closes the report in at most four numbered sections, for every department (founder,
- * 15 Dec 2026, after the EC-00032 supervisor review). Limitations of the study and suggestions for
- * further study or future work are not Chapter Five sections any more: a limitation that matters is
- * stated in Chapter One (Scope and Limitations of the Study), and further study is not written at all.
+ * Chapter Five closes the report in at most four numbered sections (founder, 15 Dec 2026, after the
+ * EC-00032 supervisor review). Limitations of the study and suggestions for further study or future
+ * work are not Chapter Five sections: a limitation that matters is stated in Chapter One (Scope and
+ * Limitations of the Study), and further study is not written at all.
+ *
+ * An external departmental guideline that says otherwise wins over this house rule: NALT's law
+ * Chapter Five keeps its five sections, Areas for Further Studies included (founder, same day).
  */
 export const CHAPTER_FIVE_MAX_SECTIONS = 4;
 /** A Chapter Five heading that is no longer allowed: limitations, further study, future work. */
 export const CHAPTER_FIVE_FORBIDDEN = /limitation|further (?:study|studies|research|work|investigation)|future (?:work|research|studies|direction)|areas for further/i;
+/** Whether the four-section house rule applies, or an external guideline (NALT, for law) sets Chapter Five. */
+export function houseChapterFiveRule(section: SectionKey | null | undefined): boolean {
+  return section !== "LAW_DOCTRINAL" && section !== "LAW_NON_DOCTRINAL";
+}
+/** NALT's Areas for Further Studies, kept only where that guideline governs. */
+const FURTHER = R("Areas for Further Studies", /further (?:study|studies|research|work|investigation)|future (?:work|research|studies)/i);
 const IMPLICATIONS = R("Educational Implications", /implication/i);
 /** NALT's Chapter Five: "Contributions to Knowledge", a numbered section of its own. */
 const CONTRIBUTION = R("Contributions to Knowledge", /contribution/i);
@@ -308,11 +317,11 @@ export function requiredSectionsAsListed(section: SectionKey, chapter: number, c
           return [CONCLUSION, RECOMMENDATIONS];
         // NALT's final chapter, the same under both approaches ("the final chapters either under
         // doctrinal or non-doctrinal approaches are prepared in similar manner"), with the conclusion
-        // LAST. NALT also lists Areas for Further Studies; the four-section rule above drops it
-        // (founder, 15 Dec 2026), leaving four numbered sections.
+        // LAST, Areas for Further Studies included: an external guideline, so the four-section
+        // house rule above does not apply here (founder, 15 Dec 2026).
         case "LAW_DOCTRINAL":
         case "LAW_NON_DOCTRINAL":
-          return [SUMMARY, RECOMMENDATIONS, CONTRIBUTION, CONCLUSION];
+          return [SUMMARY, RECOMMENDATIONS, CONTRIBUTION, FURTHER, CONCLUSION];
         default:
           return [SUMMARY, CONCLUSION, RECOMMENDATIONS];
       }
