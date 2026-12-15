@@ -54,7 +54,7 @@ export const TIER_COPY: Record<FormatTier, TierCopy> = {
     summary: [
       "Everything in Formatting, and we also work on the words.",
       "We correct grammar and flow, rewrite text that reads as machine-written or copied so it reads like your own careful writing, and check every citation against your reference list and against real published sources.",
-      "Your work must pass our full quality check before it comes back to you, the same check every project we write ourselves must pass.",
+      "Your work must pass our full quality check before it comes back to you: the layout, the writing and the references.",
     ],
     changes: [
       "Everything listed under Formatting",

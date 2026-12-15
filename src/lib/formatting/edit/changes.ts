@@ -124,9 +124,10 @@ const isInside = (p: Piece, theirs: Set<string>): boolean => {
 
 const LABEL = /\b(?:tables?|figures?|figs?|plates?|sections?|sub-?sections?|chapters?|appendi(?:x|ces)|equations?|eqn?s?)\.?\s+\d+(?:[.\-]\d+)*(?:\s*(?:,|and|&|to|-|–)\s*\d+(?:[.\-]\d+)*)*/gi;
 
-function facts(pieces: Piece[], of: (text: string) => string[]): Map<string, { n: number; where: string }> {
+/** `touched` first, so the sentence quoted beside a figure is the one that changed, not another that has the same figure. */
+function facts(pieces: Piece[], touched: ReadonlySet<Piece>, of: (text: string) => string[]): Map<string, { n: number; where: string }> {
   const m = new Map<string, { n: number; where: string }>();
-  for (const p of pieces) {
+  for (const p of [...pieces.filter((x) => touched.has(x)), ...pieces.filter((x) => !touched.has(x))]) {
     for (const v of of(p.text)) {
       const at = Math.max(0, p.text.indexOf(v.split(",")[0]));
       const hit = m.get(v) ?? { n: 0, where: cut(p.text.slice(Math.max(0, at - 60), at + 90).replace(at > 60 ? /^\S*\s/ : /^/, ""), 160) };
@@ -155,6 +156,8 @@ export async function changeReport(original: Uint8Array, finished: Uint8Array): 
   const leftA: Piece[] = [];
   for (const p of a.pieces) if (!spare.get(p.key)?.shift()) leftA.push(p);
   const leftB = new Set([...spare.values()].flat());
+  const touchedA = new Set(leftA);
+  const touchedB = new Set(leftB);
 
   const changed: ChangedParagraph[] = [];
   const alone: Piece[] = [];
@@ -178,6 +181,14 @@ export async function changeReport(original: Uint8Array, finished: Uint8Array): 
   const inB = new Set(b.pieces.flatMap((p) => trigrams(p.key)));
   const plain = (p: Piece): PlainParagraph => ({ chapter: p.chapter, text: cut(p.text, 400) });
   const words = (d: Doc) => d.pieces.reduce((n, p) => n + p.key.split(" ").length, 0);
+  // A paragraph listed whole is not listed again figure by figure.
+  const removed = alone.filter((p) => !isInside(p, inB)).slice(0, MAX_LIST);
+  const added = [...leftB].filter((p) => !p.cell && !isInside(p, inA)).slice(0, MAX_LIST);
+  const ofA = a.pieces.filter((p) => !removed.includes(p));
+  const ofB = b.pieces.filter((p) => !added.includes(p));
+  const inEach = (of: (text: string) => string[]) => [facts(ofA, touchedA, of), facts(ofB, touchedB, of)] as const;
+  const [numbersA, numbersB] = inEach(digits);
+  const [citesA, citesB] = inEach(citationKeys);
   const lost = (Object.keys(a.counts) as (keyof Doc["counts"])[]).flatMap((k) => {
     const n = a.counts[k] - b.counts[k];
     return n > 0 ? [`${n} ${k}${n === 1 ? "" : "s"}`] : [];
@@ -187,12 +198,12 @@ export async function changeReport(original: Uint8Array, finished: Uint8Array): 
     wordsAfter: words(b),
     changedCount: changed.length,
     changed: changed.slice(0, MAX_CHANGED),
-    removed: alone.filter((p) => !isInside(p, inB)).map(plain).slice(0, MAX_LIST),
-    added: [...leftB].filter((p) => !p.cell && !isInside(p, inA)).map(plain).slice(0, MAX_LIST),
-    numbersLost: fewer(facts(a.pieces, digits), facts(b.pieces, digits)),
-    numbersAdded: fewer(facts(b.pieces, digits), facts(a.pieces, digits)),
-    citationsLost: fewer(facts(a.pieces, citationKeys), facts(b.pieces, citationKeys)),
-    citationsAdded: fewer(facts(b.pieces, citationKeys), facts(a.pieces, citationKeys)),
+    removed: removed.map(plain),
+    added: added.map(plain),
+    numbersLost: fewer(numbersA, numbersB),
+    numbersAdded: fewer(numbersB, numbersA),
+    citationsLost: fewer(citesA, citesB),
+    citationsAdded: fewer(citesB, citesA),
     lost,
   };
 }

@@ -202,6 +202,9 @@ async function main() {
   await lost("a figure changed in a table", (x) => x.replace(">9.7<", ">9.9<"), (c) => c.numbersLost.some((f) => f.value === "9.7"));
   const inWords = await changeReport(original, await altered(Buffer.from(plain), (x) => x.replace("after six months", "after 6 months")));
   check("six written as 6 is no lost figure", !needsALook(inWords), inWords.numbersLost);
+  // One place to look at, not the same thing again figure by figure, each beside another sentence.
+  await lost("an added paragraph is listed once, not again for its figures", (x) => x.replace(/(<w:p[ >](?:(?!<w:p[ >])[\s\S])*?The yield of yam was higher)/, "<w:p><w:r><w:t>Solar dryers were tested on 14 other farms in 2018 (Danjuma, 2017) and they dried the grain well.</w:t></w:r></w:p>$1"), (c) => c.added.some((r) => /Solar dryers/.test(r.text)) && !c.numbersAdded.length && !c.citationsAdded.length);
+  await lost("a second 2018 is shown in the sentence that gained it", (x) => x.replace("The yield of yam was higher", "In 2018 the yield of yam was higher"), (c) => c.numbersAdded.some((f) => f.value === "2018" && /yam/.test(f.where)));
   await lost("a citation gone", (x) => x.replace(" (Adeyemi, 2019)", ""), (c) => c.citationsLost.some((f) => /Adeyemi/.test(f.value)));
   await lost("the picture gone", (x) => x.replace(/<w:drawing>[\s\S]*?<\/w:drawing>/, ""), (c) => c.lost.some((l) => /picture/.test(l)));
   await lost("the table gone", (x) => x.replace(/<w:tbl>[\s\S]*?<\/w:tbl>/, ""), (c) => c.lost.some((l) => /table/.test(l)));

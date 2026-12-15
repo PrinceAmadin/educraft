@@ -210,10 +210,13 @@ export function FormattingCard({ endpoint }: { endpoint: string }) {
 
   return (
     <div className="space-y-8">
-      <div>
-        <h2 className="text-[15px] font-semibold text-foreground">{editing ? TEXT.editHeading : TEXT.heading}</h2>
-        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{editing ? TEXT.editIntro : TEXT.intro}</p>
-      </div>
+      {/* Which service this is comes with the data: the other one's text would be wrong. */}
+      {data ? (
+        <div>
+          <h2 className="text-[15px] font-semibold text-foreground">{editing ? TEXT.editHeading : TEXT.heading}</h2>
+          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{editing ? TEXT.editIntro : TEXT.intro}</p>
+        </div>
+      ) : null}
 
       {error ? (
         <p role="alert" className="flex items-start gap-2 text-sm text-danger">
