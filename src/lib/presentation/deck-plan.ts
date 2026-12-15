@@ -25,6 +25,7 @@ import {
   slideShapeProblems,
   slideText,
   type ChartType,
+  type DiagramSlide,
   type SlideKind,
   type SlideSpec,
 } from "./slide-types";
@@ -235,7 +236,7 @@ export const DECK_PLAN_TOOL = {
         items: {
           type: "object",
           properties: {
-            kind: { type: "string", enum: SLIDE_KINDS.filter((k) => k !== "cover" && k !== "closing") },
+            kind: { type: "string", enum: SLIDE_KINDS.filter((k) => !["cover", "closing", "method", "diagram"].includes(k)) },
             kicker: { ...STR, description: "Short uppercase label above the title (the part of the talk), up to 32 characters." },
             title: { ...STR, description: "The slide title, up to 70 characters." },
             number: { ...STR, description: "section: '01', '02', ..." },
@@ -361,7 +362,31 @@ export function toSlideSpec(raw: unknown): SlideSpec | string {
         }),
         notes,
       };
+    case "method":
+      return {
+        kind,
+        kicker,
+        title,
+        points: (Array.isArray(r.points) ? r.points : []).map((x) => {
+          const o = (x ?? {}) as Record<string, unknown>;
+          return { heading: voice(str(o.heading)), text: voice(str(o.text)) };
+        }),
+        equation: str(r.equation) || undefined,
+        flow: r.flow && typeof r.flow === "object" ? drawing(r.flow as Record<string, unknown>) : undefined,
+        notes,
+      };
+    case "diagram":
+      return { kind, kicker, title, ...drawing(r), caption: str(r.caption) || undefined, notes };
   }
+}
+
+/** The layers of boxes and the arrows between them, as the plan gives them. */
+function drawing(r: Record<string, unknown>): Pick<DiagramSlide, "layers" | "links"> {
+  const rows = (v: unknown) => (Array.isArray(v) ? v : []).map((x) => (x ?? {}) as Record<string, unknown>);
+  return {
+    layers: rows(r.layers).map((l) => ({ name: str(l.name), boxes: rows(l.boxes).map((b) => ({ id: str(b.id), label: str(b.label), detail: str(b.detail) || undefined })) })),
+    links: rows(r.links).map((k) => ({ from: str(k.from), to: str(k.to), label: str(k.label) || undefined })),
+  };
 }
 
 export interface DeckPlanCheck {

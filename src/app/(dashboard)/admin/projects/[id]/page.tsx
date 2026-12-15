@@ -289,9 +289,9 @@ export default async function ProjectDetailPage({
     ...(isPublicationService(project.service.serviceCode)
       ? [{ id: "papers", label: "Papers", content: <PapersCard endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/papers`} /> }]
       : []),
-    // The Formatting arm (12 Dec 2026): the client's own file formatted, checked and finished here.
-    ...(formatTierFor(project.service.serviceCode) === "FORMAT_ONLY"
-      ? [{ id: "formatting", label: "Formatting", content: <FormattingCard endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/formatting`} /> }]
+    // The formatting arm, both tiers (12 Dec 2026): the client's own file edited, formatted, checked and finished here.
+    ...(formatTierFor(project.service.serviceCode)
+      ? [{ id: "formatting", label: formatTierFor(project.service.serviceCode) === "FORMAT_ONLY" ? "Formatting" : "Editing & formatting", content: <FormattingCard endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/formatting`} /> }]
       : []),
     // The ENT arm: a business proposal or feasibility report is written, checked and downloaded here.
     ...(isEntService(project.service.serviceCode)

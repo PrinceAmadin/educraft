@@ -207,8 +207,8 @@ async function ProgressTab({ view, basePath, preview }: { view: ClientProjectVie
       }),
     // Mode 2: the questionnaire for their supervisor (nothing until it is sent).
     getClientQuestionnaire(view.id).catch(() => null),
-    // Formatting delivered: the writing problems we noticed, free.
-    formatTierFor(view.serviceCode) === "FORMAT_ONLY"
+    // A formatted (or edited) document delivered: what we noticed in the writing and left alone.
+    formatTierFor(view.serviceCode)
       ? Promise.all([clientFormattingReport(view.id), getHqContact()])
           .then(([report, hq]) => (report ? { report, whatsapp: hq.whatsapp } : null))
           .catch(() => null)

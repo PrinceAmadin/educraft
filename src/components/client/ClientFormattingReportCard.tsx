@@ -6,14 +6,21 @@ import type { ClientFormattingReport } from "@/lib/formatting/run";
 import { formatNaira } from "@/lib/utils";
 import { educraftWaLink } from "@/lib/whatsapp";
 
+const EDITED = {
+  heading: "Before you submit",
+  clear: "Nothing is left to point out. Read your work through once before you submit it, so you can answer for every part of it.",
+  body: "We edited and formatted your work. These few points are yours to decide, so we left them for you.",
+} as const;
+
 /** Formatting delivered: the writing problems we noticed, free, and the way up to Editing & Formatting. */
 export function ClientFormattingReportCard({ report, projectCode, whatsapp }: { report: ClientFormattingReport; projectCode: string; whatsapp: string }) {
-  const heading = <h2 className="text-base font-semibold text-foreground">What we noticed in your writing</h2>;
+  const edited = report.tier === "EDIT_AND_FORMAT";
+  const heading = <h2 className="text-base font-semibold text-foreground">{edited ? EDITED.heading : "What we noticed in your writing"}</h2>;
   if (report.issues.length === 0) {
     return (
       <section className="rounded-2xl bg-success/10 p-5">
         {heading}
-        <p className="mt-1 text-sm text-muted-foreground">Nothing to point out: no missing references, blanks or stock phrases that we could see.</p>
+        <p className="mt-1 text-sm text-muted-foreground">{edited ? EDITED.clear : "Nothing to point out: no missing references, blanks or stock phrases that we could see."}</p>
       </section>
     );
   }
@@ -22,7 +29,7 @@ export function ClientFormattingReportCard({ report, projectCode, whatsapp }: { 
     <section className="space-y-3">
       <div>
         {heading}
-        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">We did not change your words. These are for you to look at before you submit, free of charge.</p>
+        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{edited ? EDITED.body : "We did not change your words. These are for you to look at before you submit, free of charge."}</p>
       </div>
       <IssueList issues={report.issues} />
       {report.upgrade ? (

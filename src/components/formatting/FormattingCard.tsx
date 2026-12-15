@@ -10,12 +10,16 @@ import { Textarea } from "@/components/ui/textarea";
 import { useConfirm } from "@/components/ui/confirm";
 import { IssueList } from "@/components/formatting/IssueList";
 import { formatDateTime } from "@/lib/utils";
+import { ChangesPanel, ReferencesPanel, WritingPanel } from "@/components/formatting/EditingPanel";
 import type { FormattingView, ResultView, RuleLine } from "@/lib/formatting/run";
 
 const TEXT = {
   heading: "Formatting",
   intro:
     "HQ formats the client's own Word file: the layout only, never the words. Download the copy, finish what is listed in Word, and upload it under Documents. An upload is taken only when every required rule passes and the client's words are unchanged.",
+  editHeading: "Editing & formatting",
+  editIntro:
+    "Work on the client's own Word file in this order: format it, let HQ correct the writing, look up the references, then download the copy, finish what is listed in Word and upload it under Documents. The words may change on this service, so every upload is compared with the client's file and you are shown what changed.",
   file: "The client's file",
   noFile: "There is no Word file (.docx) from the client on this order. Ask them for it.",
   format: "Format the file",
@@ -31,6 +35,7 @@ const TEXT = {
   upload: "The last finished file checked",
   accepted: "Accepted.",
   refused: "Not taken: correct the rules below and upload again.",
+  editPass: "Every required rule passes: the layout, the writing and the references.",
   allPass: (n: number) => `Every required rule passes. ${n.toLocaleString("en-NG")} words compared with the client's file, none changed.`,
   allLetThrough: "Nothing stops this file: every required rule passes or was let through.",
   uploadAgain: "Nothing stops this file now: upload it again under Documents.",
@@ -39,6 +44,9 @@ const TEXT = {
   advisoryHint: "These do not stop the order: only the client can settle them, or the founder has let them through.",
   todo: "To finish by hand",
   done: "What HQ did",
+  editCopy: "HQ's edited and formatted copy",
+  editDownload: "Download the copy",
+  editIssues: "What the client will be told",
   issues: "What the client will be told, free",
   noIssues: "Nothing to tell the client about the writing.",
   more: (n: number) => `and ${n} more place${n === 1 ? "" : "s"}`,
@@ -100,14 +108,14 @@ function Rule({ rule, blocking = false, onWaive }: { rule: RuleLine; blocking?: 
   );
 }
 
-function Result({ result, onWaive }: { result: ResultView; onWaive?: Waive }) {
+function Result({ result, onWaive, editing, letThrough }: { result: ResultView; onWaive?: Waive; editing: boolean; letThrough: FormattingView["waived"] }) {
   const [more, setMore] = React.useState(false);
   return (
     <div className="max-w-3xl space-y-3">
       {result.blocking.length === 0 ? (
         <p className="flex items-start gap-2 text-sm text-foreground">
           <LuCircleCheck className="mt-0.5 size-4 shrink-0 text-success" aria-hidden />
-          {result.advisory.some((r) => r.id === "W1") ? TEXT.allLetThrough : TEXT.allPass(result.words)}
+          {letThrough.some((w) => result.advisory.some((r) => r.id === w.id)) ? TEXT.allLetThrough : editing ? TEXT.editPass : TEXT.allPass(result.words)}
         </p>
       ) : (
         <div>
@@ -141,7 +149,7 @@ function Result({ result, onWaive }: { result: ResultView; onWaive?: Waive }) {
   );
 }
 
-/** The Formatting tab: HQ's copy of the client's file, what is left to do, and the check of the finished one. */
+/** The formatting tab, for both services: HQ's copy of the client's file, what is left to do, and the check of the finished one. */
 export function FormattingCard({ endpoint }: { endpoint: string }) {
   const confirm = useConfirm();
   const router = useRouter();
@@ -165,6 +173,19 @@ export function FormattingCard({ endpoint }: { endpoint: string }) {
     };
   }, [endpoint]);
 
+  // While the writing is being edited, the tab follows it.
+  const running = data?.edit?.status === "RUNNING";
+  React.useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => {
+      if (document.hidden) return;
+      fetch(endpoint, { cache: "no-store" })
+        .then(async (res) => (res.ok ? setData((await res.json()) as Response) : undefined))
+        .catch(() => undefined);
+    }, 5000);
+    return () => clearInterval(t);
+  }, [endpoint, running]);
+
   async function post(body: Record<string, unknown>, label: string) {
     setBusy(label);
     setError(null);
@@ -183,15 +204,19 @@ export function FormattingCard({ endpoint }: { endpoint: string }) {
 
   const spin = (label: string, icon: React.ReactNode) => (busy === label ? <LuLoaderCircle className="size-4 animate-spin" aria-hidden /> : icon);
   const waive: Waive | undefined = data?.founder ? (ruleId, reason) => post({ action: "waive", ruleId, reason }, "waive") : undefined;
+  const editing = data?.tier === "EDIT_AND_FORMAT";
   const picked = file || data?.sourceFileId || data?.files[0]?.id || "";
   const issues = (data?.upload ?? data?.draft)?.issues ?? [];
 
   return (
     <div className="space-y-8">
-      <div>
-        <h2 className="text-[15px] font-semibold text-foreground">{TEXT.heading}</h2>
-        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{TEXT.intro}</p>
-      </div>
+      {/* Which service this is comes with the data: the other one's text would be wrong. */}
+      {data ? (
+        <div>
+          <h2 className="text-[15px] font-semibold text-foreground">{editing ? TEXT.editHeading : TEXT.heading}</h2>
+          <p className="mt-1 max-w-3xl text-sm text-muted-foreground">{editing ? TEXT.editIntro : TEXT.intro}</p>
+        </div>
+      ) : null}
 
       {error ? (
         <p role="alert" className="flex items-start gap-2 text-sm text-danger">
@@ -230,14 +255,14 @@ export function FormattingCard({ endpoint }: { endpoint: string }) {
               {data.draft ? (
                 <DownloadLink href={`${endpoint}/docx`} className={buttonVariants({ className: "min-h-11" })}>
                   <LuDownload className="size-4" aria-hidden />
-                  {TEXT.download}
+                  {editing ? TEXT.editDownload : TEXT.download}
                 </DownloadLink>
               ) : null}
               <Button
                 type="button"
                 variant={data.draft ? "outline" : "default"}
                 className="min-h-11"
-                disabled={busy !== null}
+                disabled={busy !== null || running}
                 onClick={() => void post({ action: "format", fileId: picked }, "format")}
               >
                 {spin("format", data.draft ? <LuRefreshCw className="size-4" aria-hidden /> : <LuWandSparkles className="size-4" aria-hidden />)}
@@ -245,6 +270,8 @@ export function FormattingCard({ endpoint }: { endpoint: string }) {
               </Button>
             </div>
           </section>
+
+          {data.edit && data.draft ? <WritingPanel edit={data.edit} busy={busy} founder={data.founder} post={post} /> : null}
 
           {data.upload ? (
             <section className="space-y-3">
@@ -254,17 +281,19 @@ export function FormattingCard({ endpoint }: { endpoint: string }) {
                   {data.upload.fileName}, {formatDateTime(data.upload.at)}. {data.upload.accepted ? TEXT.accepted : data.upload.blocking.length ? TEXT.refused : TEXT.uploadAgain}
                 </p>
               </div>
-              <Result result={data.upload} onWaive={waive} />
+              <Result result={data.upload} onWaive={waive} editing={editing} letThrough={data.waived} />
+              {data.upload.changes ? <ChangesPanel changes={data.upload.changes} paragraphs /> : null}
             </section>
           ) : null}
 
           {data.draft ? (
             <section className="space-y-4">
               <div>
-                <h3 className="text-[15px] font-semibold text-foreground">{TEXT.copy}</h3>
+                <h3 className="text-[15px] font-semibold text-foreground">{editing ? TEXT.editCopy : TEXT.copy}</h3>
                 <p className="text-sm text-muted-foreground">{formatDateTime(data.draft.at)}</p>
               </div>
-              <Result result={data.draft} onWaive={waive} />
+              <Result result={data.draft} onWaive={waive} editing={editing} letThrough={data.waived} />
+              {data.draft.changes && data.edit?.edits.length ? <ChangesPanel changes={data.draft.changes} paragraphs={false} /> : null}
               {data.draft.todo.length ? (
                 <div className="max-w-3xl rounded-2xl bg-gold/10 p-4">
                   <p className="text-sm font-semibold text-foreground">{TEXT.todo}</p>
@@ -308,6 +337,8 @@ export function FormattingCard({ endpoint }: { endpoint: string }) {
             </section>
           ) : null}
 
+          {data.edit && data.draft ? <ReferencesPanel edit={data.edit} busy={busy} post={post} /> : null}
+
           {data.waived.length ? (
             <section>
               <h3 className="text-[15px] font-semibold text-foreground">{TEXT.waived}</h3>
@@ -331,7 +362,7 @@ export function FormattingCard({ endpoint }: { endpoint: string }) {
 
           {data.draft ? (
             <section className="max-w-3xl space-y-3">
-              <h3 className="text-[15px] font-semibold text-foreground">{TEXT.issues}</h3>
+              <h3 className="text-[15px] font-semibold text-foreground">{editing ? TEXT.editIssues : TEXT.issues}</h3>
               {issues.length ? <IssueList issues={issues} /> : <p className="text-sm text-muted-foreground">{TEXT.noIssues}</p>}
             </section>
           ) : null}

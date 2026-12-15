@@ -3958,6 +3958,13 @@ model FormattingRun {
   versionId    String?
   /// Rules the founder let through on this order: { ruleId: { reason, by, at } }.
   waived       Json?
+  /// Editing & Formatting: the edits to the client's words (replayed on their own file, never a
+  /// stored copy), the notes for the specialist and the reference checks. See formatting/edit/edit-run.ts.
+  edit         Json?
+  /// RUNNING, DONE or STOPPED; null when the writing was never edited here.
+  editStatus   String?
+  /// The editing job's lease while it runs.
+  editUntil    DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 }

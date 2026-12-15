@@ -804,3 +804,39 @@ The client of a report wants papers drawn from it, paid for separately. Founder'
 - **Verified** on a private local Postgres, nothing on the live database: 34 steps through the real services (both payment terms, online and by finance, two confirmations at once, a lost settling call), the payment provider's answer stubbed. No real payment was made. Ten screens clicked through in a browser (phone width, one desktop), from the Add papers dialog to the client's locked papers; nothing scrolls sideways.
 
 **Next (Phase 2, before any of these papers is written):** journal profiles. Journals do not share one format (IEEE J-BHI, the Elsevier and the Springer titles differ), and HQ builds every paper to one layout.
+
+## Formatting arm, Phase 3: production for Editing & Formatting orders (15 Dec 2026)
+
+Started 12 Dec in a parallel session (stopped 13 Dec), finished here. `EDFMT-UG` / `EDFMT-PG` orders now have an **Editing & formatting** tab on the admin and worker project pages. EC-00065, the order that showed the gap, was finished by hand and delivered before this shipped; it was not touched.
+
+**The line, in order:** format the client's own .docx -> HQ corrects the writing -> references looked up -> the specialist downloads the copy, finishes it in Word, uploads it under Documents -> the gate -> QA.
+- **Editing** (`src/lib/formatting/edit/`): free mechanical fixes first, then Claude (Sonnet) proposes small find-and-replace edits, then what the free scan still finds goes back at most twice. **Code decides every edit** (`editRefusal`): it is refused if a figure, citation, quotation, name, "not", or a word that widens or narrows a claim would appear or disappear. Edits are kept as a list, replayed on the client's original on every build, so pictures, equations, notes, fields and bold stay put and any paragraph can be put back.
+- **Cost:** every call is in `AiUsageLog` (subsystem `editing`); the job stops at ₦30 a page, never under ₦600, over everything ever spent on the order. The founder can change it per order. A three-page test document cost about ₦30.
+- **Runs in the background** under a lease (`FormattingRun.edit/editStatus/editUntil`, migration `20261213090000_formatting_edit`, applied 12 Dec). The scheduler's tick (`arm-resume.ts`) carries a quiet job on.
+- **References** are looked up by DOI or title in OpenAlex (no Claude, except to read an entry the parser cannot). What is not confirmed must be opened and ticked by a person; who ticked it and when is kept. Nothing is ever invented.
+- **What changed:** every upload is compared with the client's file. Lost paragraphs, figures, citations, tables and pictures come first, then every paragraph that reads differently. It informs; it does not block.
+
+**The gate: 76 rules must pass** (71 on layout and numbering, 5 on the writing). Which of HQ's report checks apply to a client's own document:
+- **Apply:** the formatting rules of Phase 2 except "the words are unchanged" (the point of the service); captions, mentions of tables and figures, a missing reference list and duplicate references, which the specialist can now put right; and five writing checks: nothing reads as machine-written (VOICE), every citation is in the list (CITES), every reference was checked against a source (SRC), no blank left to fill in (BLANKS), no diagram showing as code (DIAG).
+- **Told, never block:** a chapter with no title, an outside figure with no source (both need the student), a reference never cited.
+- **Do not apply:** ST1-ST13, ST15, ST17-ST19 (the sections, length, balance, objectives and reference count EduCraft would have written). A client may send a proposal, one chapter or a whole project, so failing it for what it was never meant to contain would be unfair.
+- The founder's switches on Settings > Services > Formatting rules count on both tiers; the five writing checks can only be let through one order at a time, with a reason.
+
+**Verified:** `check:formatting` (99 + 130 + 110; each check is made to fail on a broken file), eleven other check suites, type-check, production build. The whole line in a browser at 375 px and 1280 px on a made-up order (deleted after): edit with real Claude calls (12 Dec), a careless upload refused with its lost paragraph shown, a good upload refused until every reference was ticked and then accepted, put back, Stop, three failed calls in a row, the founder's limit, release, the client's page. The edited copies opened in real Word.
+- **Fixed on the way:** an added paragraph was listed again figure by figure, each beside another sentence; the tab showed the Formatting text while an editing order was loading; the client's text said the check is "the same check every project we write ourselves must pass", which is not true for a client's own document, so it now says what is checked.
+- **Not tested:** a real client's Editing & Formatting order through this line, a long document (cost and time on 100+ pages), numbered [1] citations in real files, dark mode. The QA pass in the browser test was set directly. The last two text fixes were checked by type-check, not in the browser.
+
+## Presentation arm on EduCraft's own templates, step 1: the engine (15 Dec 2026)
+
+**Why:** EC-00032's deck (Chapters 1 to 3) was rejected by the supervisor and the co-supervisor separately as "purely AI generated", and for leaving out the methods and the architecture and showing application screens. HQ drew every slide itself, so every slide carried the same pattern. Founder's decisions: fill his real templates instead; General, Modern, Information Technology, AI and the EaTemp designs (EaTemp only if its licence allows); report pictures first, then real free-licence photographs on the topic; a missing architecture diagram is drawn from the report for the slides and for the report.
+
+**What exists now (not yet wired into the Presentation tab: the live tab still builds the old design):**
+- `scripts/prepare-deck-template.ts` turns an original into `assets/deck-templates/<key>.pptx` (sample photographs, notes, tags and author names removed). `template/general.ts` is the slot map: which shape is the title, the photograph, the number, the text.
+- `template/package.ts` (the .pptx as parts), `shapes.ts` (words in the template's own formatting, photographs cropped into its masks, native equations), `measure.ts` (Calibri's own letter widths), `fit.ts` (largest size from 22 to 18 pt, else the slide is carried on), `choose.ts` (which look for which slide: spread across six slides, sides alternate, at most two numbered in a row), `diagram.ts` (one geometry drawn as editable shapes for the deck and as SVG for the report), `chart.ts` (native chart with its workbook), `build.ts` (`buildTemplateDeck`).
+- Two new slide kinds: `method` (points, an equation, or a `flow` drawn left to right) and `diagram` (layers of boxes). The planner is not offered them yet.
+- The theme's accent colours are moved to the deck's colour; the template's shapes are not touched. A slide with no photograph to show uses a plain layout, never a sample picture.
+- **Shared fix:** `equation-omml.ts` could not read `|S|!` or `N∖{j}`, so a Shapley equation printed its raw braces in reports as well. It now reads sizes, factorials, sets with one member and "1 if k".
+
+**Checks:** `check:deck` 862 (template slots, no sample words, no notes, links, spread of looks, reading size, with and without photographs), `check:assembly` 260, `check:chapterdocx` 256. EC-00032 rebuilt (30 slides) and both fixtures opened in real PowerPoint 16: no overflow; every EC-00032 slide looked at.
+
+**Open:** EC-00032's slide text was written by hand from the report to prove the design; the planner's new standard for Chapters 1 to 3 (method list first, every method on a slide, no application screens) and the photograph search come next, after the founder approves the look.

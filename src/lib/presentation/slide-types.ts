@@ -25,6 +25,8 @@ export const SLIDE_KINDS = [
   "cards",
   "comparison",
   "process",
+  "method",
+  "diagram",
   "closing",
 ] as const;
 export type SlideKind = (typeof SLIDE_KINDS)[number];
@@ -44,6 +46,10 @@ interface Titled extends Base {
   source?: string;
   /** A continuation slide carries on the numbering (03, 04 after 01, 02). */
   startAt?: number;
+  /** What a photograph for this slide would show, in a few general words ("laboratory mouse"). */
+  photo?: string;
+  /** Ids from the method list that this slide explains. */
+  covers?: string[];
 }
 
 export interface CoverSlide extends Base {
@@ -97,6 +103,8 @@ export interface TableSlide extends Titled {
   header: string[];
   rows: string[][];
   caption: string;
+  /** One sentence: what the audience should take from it. */
+  takeaway?: string;
   sourceTable?: string;
 }
 export interface FigureSlide extends Titled {
@@ -134,6 +142,22 @@ export interface ProcessSlide extends Titled {
   kind: "process";
   steps: { label: string; detail?: string }[];
 }
+/** One method, model or calculation explained: how it works, why it was chosen, how it was set up. */
+export interface MethodSlide extends Titled {
+  kind: "method";
+  points: { heading: string; text: string }[];
+  /** The report's own equation, as written between [EQ] and the bar. */
+  equation?: string;
+  /** The method drawn as it runs, from left to right: columns of boxes joined by arrows. */
+  flow?: Pick<DiagramSlide, "layers" | "links">;
+}
+/** A system or process drawn as layers of boxes joined by arrows: editable shapes, not a picture. */
+export interface DiagramSlide extends Titled {
+  kind: "diagram";
+  layers: { name: string; boxes: { id: string; label: string; detail?: string }[] }[];
+  links: { from: string; to: string; label?: string }[];
+  caption?: string;
+}
 export interface ClosingSlide extends Base {
   kind: "closing";
   title: string;
@@ -155,6 +179,8 @@ export type SlideSpec =
   | CardsSlide
   | ComparisonSlide
   | ProcessSlide
+  | MethodSlide
+  | DiagramSlide
   | ClosingSlide;
 
 /** How many plan attempts a deck run gets before it stops for a person (shown on the card). */
@@ -182,6 +208,10 @@ export const SLIDE_LIMITS = {
   statementWords: 40,
   comparisonPoints: 4,
   steps: { min: 3, max: 6 },
+  methodPoints: { min: 2, max: 4 },
+  methodWords: 34,
+  layers: { min: 1, max: 4 },
+  layerBoxes: 6,
   notesWords: 160,
 } as const;
 
@@ -229,6 +259,10 @@ export function slideText(s: SlideSpec): string[] {
       return [s.title, s.left.heading, ...s.left.points, s.right.heading, ...s.right.points];
     case "process":
       return [s.title, ...s.steps.flatMap((x) => [x.label, x.detail ?? ""])].filter(Boolean);
+    case "method":
+      return [s.title, ...s.points.flatMap((x) => [x.heading, x.text])].filter(Boolean);
+    case "diagram":
+      return [s.title, ...s.layers.flatMap((l) => [l.name, ...l.boxes.flatMap((b) => [b.label, b.detail ?? ""])]), ...s.links.map((l) => l.label ?? ""), s.caption ?? ""].filter(Boolean);
     case "closing":
       return [s.title, s.line ?? ""].filter(Boolean);
   }
@@ -312,6 +346,18 @@ export function slideShapeProblems(s: SlideSpec, n: number): string[] {
     case "process":
       if (s.steps.length < L.steps.min || s.steps.length > L.steps.max) out.push(`${at}: use ${L.steps.min} to ${L.steps.max} steps.`);
       break;
+    case "method":
+      if (s.points.length < L.methodPoints.min || s.points.length > L.methodPoints.max) out.push(`${at}: explain the method in ${L.methodPoints.min} to ${L.methodPoints.max} points.`);
+      break;
+    case "diagram": {
+      if (s.layers.length < L.layers.min || s.layers.length > L.layers.max) out.push(`${at}: use ${L.layers.min} to ${L.layers.max} layers.`);
+      const ids = s.layers.flatMap((l) => l.boxes.map((b) => b.id));
+      if (ids.length < 3) out.push(`${at}: a diagram needs at least 3 boxes.`);
+      if (new Set(ids).size !== ids.length) out.push(`${at}: two boxes share an id.`);
+      if (s.layers.some((l) => !l.boxes.length || l.boxes.length > L.layerBoxes)) out.push(`${at}: keep each layer to ${L.layerBoxes} boxes.`);
+      for (const k of s.links) if (!ids.includes(k.from) || !ids.includes(k.to)) out.push(`${at}: an arrow joins a box that is not there ("${k.from}" to "${k.to}").`);
+      break;
+    }
     default:
       break;
   }
@@ -403,6 +449,9 @@ export function repairSlide(s: SlideSpec): { slide: SlideSpec; repairs: string[]
       break;
     case "process":
       x.steps = fix("steps cut to the limit", x.steps, x.steps.slice(0, L.steps.max));
+      break;
+    case "method":
+      x.points = fix("method points tidied", x.points, x.points.slice(0, L.methodPoints.max).map((p) => ({ heading: clipChars(p.heading, 44), text: clipWords(p.text, L.methodWords) })));
       break;
     default:
       break;
