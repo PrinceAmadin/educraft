@@ -48,7 +48,7 @@ export interface TemplateDeckInput {
 
 export interface TemplateDeck {
   buffer: Buffer;
-  slides: { layout: string; family: string; title: string; content: Content }[];
+  slides: { layout: string; family: string; title: string; content: Content; photos: string[] }[];
   /** What a person should look at: text set below the normal size, a title too long. */
   notes: string[];
 }
@@ -75,19 +75,22 @@ export async function buildTemplateDeck(input: TemplateDeckInput): Promise<Templ
   const { template: tpl, media } = input;
   const notes: string[] = [];
 
-  // A slide's own photograph first, then ones found for its words, then whichever topic photograph was shown least.
+  // A slide's own photograph first, then the ones found for its words. Each is shown once in a deck.
   const named = new Map([...input.photos].map(([words, list]) => [words, list.map((pic, i) => ({ key: `photo:${words}:${i}`, pic }))]));
-  // The cover and closing photographs are kept for those two slides.
-  const pool = [...named].filter(([words]) => words !== "*").flatMap(([, list]) => list);
-  const taken = new Map<string, number>();
-  const photosFor = (c: Content): { key: string; pic: DeckPicture }[] => {
-    const own = c.ownPhoto ? media.get(c.ownPhoto.key) : undefined;
-    const words = "photo" in c.spec ? c.spec.photo : c.spec.kind === "cover" || c.spec.kind === "closing" ? "*" : undefined;
-    const mine = (words && named.get(words)) || [];
-    const least = (a: { key: string }, b: { key: string }) => (taken.get(a.key) ?? 0) - (taken.get(b.key) ?? 0);
-    return [...(own ? [{ key: c.ownPhoto!.key, pic: own }] : []), ...[...mine].sort(least), ...pool.filter((p) => !mine.includes(p)).sort(least)];
+  const picOf = new Map([...named.values()].flat().map((p) => [p.key, p.pic]));
+  const taken = new Set<string>();
+  const front = ["cover", "contents", "closing"];
+  const photosFor = (c: Content): string[] => {
+    const words = front.includes(c.spec.kind) ? "*" : "photo" in c.spec ? c.spec.photo : undefined;
+    const found = ((words && named.get(words)) || []).map((p) => p.key);
+    const unused = found.filter((k) => !taken.has(k));
+    // With only one to go round, the closing slide returns to the cover's photograph.
+    const mine = c.spec.kind === "closing" && !unused.length ? found.slice(0, 1) : unused;
+    // Enough is left for the closing slide: an outline without a photograph still reads well, a closing one does not.
+    const free = c.spec.kind === "contents" ? mine.slice(1) : mine;
+    return [...(c.ownPhoto && media.has(c.ownPhoto.key) && !taken.has(c.ownPhoto.key) ? [c.ownPhoto.key] : []), ...free];
   };
-  const chosen = chooseLayouts(tpl, input.slides, { photosFor: (c) => (c.ownPhoto ? 1 : photosFor(c).length), sizes: media });
+  const chosen = chooseLayouts(tpl, input.slides, { photosFor, take: (keys) => keys.forEach((k) => taken.add(k)), sizes: media });
 
   const pkg = await PptxPackage.open(fs.readFileSync(fileFor(tpl)));
   if (input.accent) recolour(pkg, input.accent);
@@ -116,10 +119,13 @@ export async function buildTemplateDeck(input: TemplateDeckInput): Promise<Templ
     const originals = children(s.tree);
 
     const credits: string[] = [];
-    const own = photosFor(c);
     for (let k = 0; k < l.photos.length; k++) {
-      const p = own[k];
-      taken.set(p.key, (taken.get(p.key) ?? 0) + 1);
+      const key = chosen[i].photos[k];
+      if (!key) {
+        s.colourIn(s.get(l.photos[k]));
+        continue;
+      }
+      const p = { key, pic: (picOf.get(key) ?? media.get(key))! };
       const shape = s.get(l.photos[k]);
       // A flipped template shape would show the photograph back to front, so the photograph is flipped to meet it.
       const mirrored = all(shape, NS.a, "xfrm")[0]?.getAttribute("flipH") === "1";
@@ -150,7 +156,7 @@ export async function buildTemplateDeck(input: TemplateDeckInput): Promise<Templ
           await wide(s, c, media, rel, notes);
           break;
         case "table":
-          table(s, l, c);
+          table(s, l, c, notes);
           break;
         case "chart":
           await chart(s, l, c, pkg, part);
@@ -176,7 +182,7 @@ export async function buildTemplateDeck(input: TemplateDeckInput): Promise<Templ
   );
   return {
     buffer: await pkg.save(),
-    slides: chosen.map((x) => ({ layout: x.layout.id, family: x.layout.family, title: x.content.title, content: x.content })),
+    slides: chosen.map((x) => ({ layout: x.layout.id, family: x.layout.family, title: x.content.title, content: x.content, photos: x.photos })),
     notes,
   };
 }
@@ -226,8 +232,13 @@ function under(s: SlideShapes, shapes: readonly Element[], [x, y, w, h]: Rect): 
 
 type Role = "num" | "head" | "text" | "card";
 
-function points(s: SlideShapes, l: TemplateLayout, c: Content, notes: string[], originals: readonly Element[]): void {
+function points(s: SlideShapes, l: TemplateLayout, given: Content, notes: string[], originals: readonly Element[]): void {
   const r = l.region!;
+  // Steps and objectives keep their numbers on a layout that has no number shapes.
+  const c =
+    given.ordered && r.proto.num === undefined
+      ? { ...given, items: given.items.map((it, i) => (it.head ? { ...it, head: `${given.startAt + i}. ${it.head}` } : { ...it, text: it.text.map((t, k) => (k ? t : `${given.startAt + i}. ${t}`)) })) }
+      : given;
   const { box, leadH } = pointsBox(l, c);
   let fit = fitRegion(r, c.items, box, { stats: c.stats });
   if (!fit) {
@@ -300,7 +311,7 @@ function points(s: SlideShapes, l: TemplateLayout, c: Content, notes: string[], 
     }
   });
   clearSamples(s, l, proto, originals);
-  if (c.equation) s.equation([r.box[0], Math.min(fit.bottom + 0.25, box[1] + box[3] + 0.1), Math.min(r.box[2], Math.max(eqNeeds(c.equation), 4.2)), EQ_H], c.equation, EQ_SIZE);
+  if (c.equation) s.equation([r.box[0], Math.min(fit.bottom + 0.35, box[1] + box[3] + 0.3), Math.min(r.box[2], Math.max(eqNeeds(c.equation), 4.2)), EQ_H], c.equation, EQ_SIZE);
 }
 
 /** The template's own points go once the copies are in: their sample words, and the numbers and panels beside them. */
@@ -381,6 +392,14 @@ async function figure(s: SlideShapes, l: TemplateLayout, c: Content, media: Read
   const f = c.figures![0];
   const pic = media.get(f.key)!;
   const [x, y, w, h] = l.frame!.box;
+  if (!l.frame!.pic) {
+    // The tall layout: the drawing has the whole height, so its caption goes under the points.
+    s.addPicture("Figure", await rel(f.key, pic), contain(pic, [x, y, w, h]), f.caption);
+    const r = l.region!.box;
+    if (f.caption) s.textBox("Caption", [r[0], 6.25, r[2] - 0.7, 0.6], [f.caption], { size: 14 });
+    if (c.items.length) points(s, l, { ...c, role: "points" }, notes, originals);
+    return;
+  }
   const capH = f.caption ? Math.min(0.6, heightOf(f.caption, w, 14)) : 0;
   s.remove(l.frame!.pic);
   s.addPicture("Figure", await rel(f.key, pic), contain(pic, [x, y, w, h - capH - 0.05]), f.caption);
@@ -396,11 +415,13 @@ async function wide(s: SlideShapes, c: Content, media: ReadonlyMap<string, DeckP
   let h = WIDE[3] - (c.source ? 0.4 : 0);
   if (c.spec.kind === "method" && c.spec.flow) {
     // How the method runs, drawn; what it is, how it was set and why it was chosen, underneath.
-    const region: Region = { flow: "cols", box: [x, y + 2.95, w, h - 2.95], proto: {} };
+    const tall = Math.max(...c.spec.flow.layers.map((k) => k.boxes.length));
+    const dh = tall > 2 ? 2.6 : tall > 1 ? 2.1 : 1.35;
+    const region: Region = { flow: c.items.length > 3 ? "grid" : "cols", box: [x, y + dh + 0.45, w, h - dh - 0.45], proto: {} };
     const fit = fitRegion(region, c.items, region.box) ?? fitRegion(region, c.items, region.box, { min: 12 });
     if (!fit) throw new Error(`"${c.title}" does not fit its slide.`);
     if (fit.size < BODY_MIN) notes.push(`"${c.title}" is set below the normal text size; shorten a point.`);
-    for (const xml of diagramShapes(layDiagram({ ...c.spec.flow, across: true }, [x, y, w, 2.7]))) s.add(xml);
+    for (const xml of diagramShapes(layDiagram({ ...c.spec.flow, across: true }, [x, y + 0.12, w, dh]))) s.add(xml);
     c.items.forEach((it, i) => {
       const b = fit.items[i];
       if (it.head) s.textBox(`Heading ${i + 1}`, [b.x, b.y, b.w, b.headH], [it.head], { size: fit.headSize, bold: true, color: "accent1" });
@@ -436,7 +457,7 @@ async function wide(s: SlideShapes, c: Content, media: ReadonlyMap<string, DeckP
   }
 }
 
-function table(s: SlideShapes, l: TemplateLayout, c: Content): void {
+function table(s: SlideShapes, l: TemplateLayout, c: Content, notes: string[]): void {
   if (c.spec.kind !== "table") return;
   const { header, rows } = c.spec;
   const frame = s.get(l.table!.id);
@@ -446,25 +467,40 @@ function table(s: SlideShapes, l: TemplateLayout, c: Content): void {
     s.textBox("Caption", [x, y, w, 0.36], [c.caption], { size: 16, bold: true });
     y += 0.46;
   }
-  const line = c.items.map((i) => i.text.join(" ")).join(" ");
+  let line = c.items.map((i) => i.text.join(" ")).join(" ");
   const lineH = line ? heightOf(line, w, 20) : 0;
   const room = (c.source ? 6.8 : 6.95) - y - (line ? lineH + 0.3 : 0);
   const grid = [header, ...rows];
-  const weight = header.map((_, k) => Math.min(38, Math.max(7, ...grid.map((r) => (r[k] ?? "").length))));
-  const sum = weight.reduce((a, b) => a + b, 0);
-  const cw = weight.map((v) => (v / sum) * w);
+  const total = (v: readonly number[]) => v.reduce((a, b) => a + b, 0);
+  // A column of sentences needs more of the width than a column of names: the sharing that gives the shortest table wins.
+  const shares = [38, 52, 70, 95].map((cap) => {
+    const weight = header.map((_, k) => Math.min(cap, Math.max(7, ...grid.map((r) => (r[k] ?? "").length))));
+    return weight.map((v) => (v / total(weight)) * w);
+  });
+  const rowsAt = (widths: readonly number[], pt: number) => grid.map((r, ri) => Math.max((pt * 1.2) / 72 + 0.1, ...r.map((t, k) => heightOf(t, widths[k] - 0.24, pt, ri === 0) + 0.1)));
+  let cw = shares[0];
   let size = 20;
   let hs: number[] = [];
-  for (; size >= 12; size--) {
-    hs = grid.map((r, ri) => Math.max(0.46, ...r.map((t, k) => heightOf(t, cw[k] - 0.24, size, ri === 0) + 0.16)));
-    if (hs.reduce((a, b) => a + b, 0) <= room) break;
+  for (; size >= 14; size--) {
+    hs = [];
+    for (const widths of shares) {
+      const made = rowsAt(widths, size);
+      if (!hs.length || total(made) < total(hs) - 0.02) [cw, hs] = [widths, made];
+    }
+    if (total(hs) <= room) break;
+  }
+  if (size < 14) {
+    size = 14;
+    notes.push(`The table on "${c.title}" is too long for one slide; take out a row or shorten a cell.`);
+    // The line under it gives way before anything is set over anything else.
+    if (total(hs) > room) line = "";
   }
   // A short table is given taller rows, so it fills the page instead of sitting at the top of it.
   const spare = room - hs.reduce((a, b) => a + b, 0);
   if (spare > 0) hs = hs.map((v) => v + Math.min(0.32, spare / hs.length));
   const figures = header.map((_, k) => k > 0 && rows.every((r) => !r[k]?.trim() || /^[-+−]?[\d.,%₦\s]+$/.test(r[k].trim())));
   const cell = (t: string, ri: number, k: number) =>
-    `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:pPr algn="${figures[k] ? "ctr" : "l"}"/>${runs(t).map((r) => `<a:r><a:rPr lang="en-GB" sz="${size * 100}"${ri === 0 ? ' b="1"' : ""}${r.italic ? ' i="1"' : ""} dirty="0"><a:latin typeface="+mn-lt"/></a:rPr><a:t>${escapeXml(r.text)}</a:t></a:r>`).join("") || '<a:endParaRPr lang="en-GB"/>'}</a:p></a:txBody><a:tcPr marL="109728" marR="109728" marT="45720" marB="45720" anchor="ctr"/></a:tc>`;
+    `<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:pPr algn="${figures[k] ? "ctr" : "l"}"/>${runs(t).map((r) => `<a:r><a:rPr lang="en-GB" sz="${size * 100}"${ri === 0 ? ' b="1"' : ""}${r.italic ? ' i="1"' : ""}${r.sub ? ' baseline="-25000"' : ""} dirty="0"><a:latin typeface="+mn-lt"/></a:rPr><a:t>${escapeXml(r.text)}</a:t></a:r>`).join("") || '<a:endParaRPr lang="en-GB"/>'}</a:p></a:txBody><a:tcPr marL="109728" marR="109728" marT="45720" marB="45720" anchor="ctr"/></a:tc>`;
   const tbl = all(frame, NS.a, "tbl")[0];
   const style = child(child(tbl, "tblPr")!, "tableStyleId")?.textContent ?? "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}";
   const made = parseXml(

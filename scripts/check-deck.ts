@@ -11,6 +11,7 @@
 import { buildTemplateDeck, SAMPLE } from "../src/lib/presentation/template/build";
 import { all, NS, parseXml, PptxPackage } from "../src/lib/presentation/template/package";
 import { TEMPLATES } from "../src/lib/presentation/template/registry";
+import { layDiagram } from "../src/lib/presentation/template/diagram";
 import { SlideShapes } from "../src/lib/presentation/template/shapes";
 import fs from "node:fs";
 import path from "node:path";
@@ -36,6 +37,9 @@ import { BODY_FLOOR_PT, layoutDeck, outOfBounds, paginate, textProblems } from "
 import { buildDeckPptx, type DeckMedia } from "../src/lib/presentation/build-pptx";
 import { morphReport, withMorph } from "../src/lib/presentation/inject-morph";
 import { DECK_FIXTURE, FIXTURE_FIGURE_KEY } from "./fixtures/deck-fixture";
+import { methodFaults, readMethodList, type MethodList } from "../src/lib/presentation/method-list";
+import { COVER, isColour, mayShow, lookOf, shareOut, type DeckPhotos, type PhotoOption } from "../src/lib/presentation/stock-photos";
+import { styleFaults, wholeSources } from "../src/lib/presentation/deck-plan";
 import { hasDeckTab, isStandaloneSlidesOrder } from "../src/lib/presentation/deck-plan";
 import { planOverrun, checkDeckRange, contentsFrom, deckEligible, isSlidesOrder, middleBudget, picturesIn, rangeLabel, reportKindFor, spineFor, toSlideSpec, validateDeckPlan } from "../src/lib/presentation/deck-plan";
 
@@ -59,6 +63,8 @@ async function figurePng(): Promise<DeckMedia> {
 }
 
 async function main() {
+  checkDiagrams();
+  await checkMethodsAndPhotos();
   const outIdx = process.argv.indexOf("--out");
   const outDir = outIdx > 0 ? process.argv[outIdx + 1] : null;
 
@@ -191,9 +197,9 @@ async function main() {
   check("an unwritten chapter is refused", !checkDeckRange([1, 2, 3], 5, 1, 4).ok);
   check("a backwards range is refused", !checkDeckRange([1, 2, 3], 5, 3, 1).ok);
   const proposal = spineFor("PROJECT", { from: 1, to: 3, of: 5 }).join(" ");
-  check("a Ch1-3 deck closes on what comes next, no results", /expected outcomes/.test(proposal) && !/The results/.test(proposal) && !/conclusion, recommendations/.test(proposal));
+  check("a Ch1-3 deck closes on what comes next, no results", /what remains to be done/.test(proposal) && !/The results/.test(proposal) && !/conclusion, recommendations/.test(proposal));
   const fullSpine = spineFor("PROJECT", { from: 1, to: 5, of: 5 }).join(" ");
-  check("a whole-report deck has results and conclusion", /The results/.test(fullSpine) && /conclusion/.test(fullSpine) && !/expected outcomes/.test(fullSpine));
+  check("a whole-report deck has results and conclusion", /The results/.test(fullSpine) && /conclusion/.test(fullSpine) && !/what remains to be done/.test(fullSpine));
   check("a Ch4-5 deck starts at the results", !/aim and objectives/.test(spineFor("PROJECT", { from: 4, to: 5, of: 5 }).join(" ")));
   const ug = middleBudget("PROJECT", "UNDERGRADUATE", { from: 1, to: 5, of: 5 });
   check("undergraduate whole deck: 15-20 with cover, contents, closing", ug.min === 12 && ug.max === 17, ug);
@@ -237,7 +243,7 @@ async function main() {
   );
   check("a table with no caption takes its source table's name", sloppy.problems.length === 0 && sloppy.slides[4]?.kind === "table" && sloppy.slides[4].caption === "Table 4.2", sloppy.problems);
   const kpiFixed = sloppy.slides[5];
-  check("a long figure label is cut at a word", kpiFixed?.kind === "kpi" && kpiFixed.stats[0].label.length <= 48 && !kpiFixed.stats[0].label.endsWith(" "), kpiFixed);
+  check("a figure label is never cut off in the middle of what it says", kpiFixed?.kind === "kpi" && kpiFixed.stats[0].label === "Share of respondents who agreed with every statement in the scale", kpiFixed);
   check("a short table row is padded to the header", sloppy.slides[4]?.kind === "table" && sloppy.slides[4].rows[1].length === 2);
   const asText = validateDeckPlan({ slides: JSON.stringify([sec, sec, sec, sec, sec, sec]) }, { sourceText: source, pictureKeys: new Set(), budget: { min: 6, max: 10 }, refusalsSoFar: 0 });
   check("a slide list sent as text is read", asText.slides.length === 6 && asText.problems.length === 0, asText.problems);
@@ -316,7 +322,7 @@ async function templateChecks(media: ReadonlyMap<string, { data: Uint8Array; mim
       { kind: "diagram", kicker: "x", title: "System architecture", layers: [{ name: "Client", boxes: [{ id: "u", label: "User" }, { id: "w", label: "Web page" }] }, { name: "Server", boxes: [{ id: "s", label: "Service" }] }], links: [{ from: "u", to: "w" }, { from: "w", to: "s" }], caption: "Two layers" },
     ];
     const specs = [...DECK_FIXTURE.slice(0, -1), ...extra, ...DECK_FIXTURE.slice(-1)];
-    for (const [how, photos] of [["with photographs", new Map([["*", [grey]], ["work", [grey, grey, grey, grey]]])], ["without photographs", new Map([["*", [grey]]])]] as const) {
+    for (const [how, photos] of [["with photographs", new Map([["*", [grey]], ["work", [grey, grey, grey, grey]]])], ["with one photograph", new Map([["*", [grey]]])], ["without photographs", new Map()]] as const) {
       const deck = await buildTemplateDeck({ template: tpl, slides: specs, media, photos, logo: grey, accent: "1F5FA8", title: "Fixture", author: "EduCraft" });
       const out = await PptxPackage.open(deck.buffer);
       const parts = out.slides();
@@ -324,12 +330,100 @@ async function templateChecks(media: ReadonlyMap<string, { data: Uint8Array; mim
       check(`${tpl.key} ${how}: no sample words left`, !words.some((w) => SAMPLE.test(w.text) && !/^(Number|Heading|Slide number)/.test(w.name)), words.filter((w) => SAMPLE.test(w.text)));
       check(`${tpl.key} ${how}: no speaker notes`, !out.names().some((n) => n.includes("notesSlide")));
       check(`${tpl.key} ${how}: every link in the file leads somewhere`, parts.every((p) => out.relsOf(p).every((r) => r.external || out.has(r.target))));
+      const shown = deck.slides.flatMap((x) => x.photos).filter((k) => !k.startsWith("photo:*"));
+      check(`${tpl.key} ${how}: no photograph is shown twice`, new Set(shown).size === shown.length, shown);
       const close = deck.slides.filter((s, i) => ["points", "statement"].includes(s.content.role) && s.family !== "plain" && deck.slides.slice(Math.max(0, i - 3), i).some((b) => b.family === s.family));
       check(`${tpl.key} ${how}: no look comes back within three slides`, !close.length, close.map((s) => s.title));
       check(`${tpl.key} ${how}: nothing set below the reading size`, !deck.notes.some((n) => /below/.test(n)), deck.notes);
       if (outDir) fs.writeFileSync(path.join(outDir, `template-${tpl.key}-${how.replace(/ /g, "-")}.pptx`), deck.buffer);
     }
   }
+}
+
+/** The method list, what a plan must cover, and who gets which photograph. */
+/** The architecture drawing: every arrow can be followed, and no words cover another arrow. */
+function checkDiagrams(): void {
+  type L = { layers: { name: string; boxes: { id: string; label: string; detail?: string }[] }[]; links: { from: string; to: string; label?: string }[] };
+  const row = (name: string, ...ids: string[]) => ({ name, boxes: ids.map((id) => ({ id, label: `Part ${id}` })) });
+  const cases: Record<string, L> = {
+    "three layers": { layers: [row("Training", "a", "b", "c", "d"), row("Files", "e", "f"), row("Browser", "g", "h", "i", "j")], links: [{ from: "a", to: "b" }, { from: "b", to: "e", label: "cleaned data" }, { from: "e", to: "c" }, { from: "c", to: "f", label: "fitted parameters" }, { from: "d", to: "f", label: "ranking" }, { from: "f", to: "h", label: "coefficients" }, { from: "f", to: "i", label: "background set" }] },
+    "an arrow past a layer": { layers: [row("Top", "a", "b"), row("Middle", "c", "d", "e"), row("Bottom", "f")], links: [{ from: "a", to: "f", label: "readings" }, { from: "b", to: "d" }, { from: "d", to: "f" }] },
+    "two ways between layers": { layers: [row("Client", "a"), row("Server", "b")], links: [{ from: "a", to: "b", label: "request" }, { from: "b", to: "a", label: "reply" }] },
+  };
+  for (const [name, d] of Object.entries(cases)) {
+    const g = layDiagram(d, [0.75, 1.6, 11.85, 5.2]);
+    const legs = (a: { points: [number, number][] }) => a.points.slice(1).map((p, i) => [Math.min(p[0], a.points[i][0]), Math.min(p[1], a.points[i][1]), Math.max(p[0], a.points[i][0]), Math.max(p[1], a.points[i][1])]);
+    const hits = (leg: number[], r: readonly number[], by = 0.02) => leg[0] < r[0] + r[2] - by && leg[2] > r[0] + by && leg[1] < r[1] + r[3] - by && leg[3] > r[1] + by;
+    check(`diagram, ${name}: every link has its arrow`, g.arrows.length === d.links.length);
+    check(`diagram, ${name}: no arrow runs through a box`, !g.arrows.some((a) => legs(a).some((l) => g.boxes.some((b) => hits(l, b.box)))));
+    check(`diagram, ${name}: no words cover another arrow or a box`, !g.arrows.some((a) => a.labelAt && (g.boxes.some((b) => hits([a.labelAt![0], a.labelAt![1], a.labelAt![0] + a.labelAt![2], a.labelAt![1] + a.labelAt![3]], b.box)) || g.arrows.some((o) => o !== a && legs(o).some((l) => hits(l, a.labelAt!, 0))))));
+    check(`diagram, ${name}: no two arrows start or end on one point`, new Set(g.arrows.flatMap((a) => [a.points[0], a.points[a.points.length - 1]].map((p) => p.map((v) => v.toFixed(2)).join()))).size === g.arrows.length * 2);
+    check(`diagram, ${name}: inside its space`, g.arrows.every((a) => a.points.every(([px, py]) => px >= 0.75 && px <= 12.6 && py >= 1.6 && py <= 6.8)) && g.boxes.every((b) => b.box[3] > 0.6));
+  }
+}
+
+async function checkMethodsAndPhotos(): Promise<void> {
+  const text = "3.1 The study followed an iterative prototype model in four stages. 3.2 The system has two tiers joined by stored files. 3.4 Logistic regression was fitted with an L2 penalty on ten inputs. 3.5 A random forest of three hundred shallow trees was compared. 3.6 Python was used for every step of training.";
+  const item = (name: string, type: string, section: string, words: string, main: boolean) => ({ name, type, section, words, main });
+  const reply = {
+    items: [
+      item("Iterative prototype model", "design", "3.1", "followed an iterative prototype model", true),
+      item("Two-tier architecture", "architecture", "3.2", "system has two tiers joined by stored files", true),
+      item("Logistic regression", "model", "3.4", "Logistic regression was fitted with an L2 penalty", true),
+      item("Random forest", "model", "3.5", "random forest of three hundred shallow trees", true),
+      item("Python", "tool", "3.6", "Python was used for every step", true),
+      item("Support vector machine", "model", "3.7", "support vector machine with radial kernel", true),
+    ],
+    builds: "system", architecturePicture: "fig1", architectureSection: "3.2", screens: ["fig2", "nope"],
+  };
+  const read = readMethodList(reply, text, [{ key: "fig1", caption: "Level 0 context diagram" }, { key: "fig2", caption: "Dashboard page" }]);
+  check("the method list is read", !("problem" in read), read);
+  if ("problem" in read) return;
+  const list: MethodList = read;
+  check("a method the report does not have is thrown away", !list.items.some((i) => /vector/.test(i.name)) && list.dropped.length === 1, list);
+  check("a tool is never a main method", list.items.find((i) => i.name === "Python")?.main === false);
+  check("a context diagram is not taken for the architecture", list.architecturePicture === null, list.architecturePicture);
+  check("only pictures the report has are screens", list.screens.join() === "fig2", list.screens);
+  check("a list with nothing real in it is refused", "problem" in readMethodList({ items: reply.items.slice(5) }, text, []));
+
+  const id = (name: string) => [list.items.find((i) => i.name === name)!.id];
+  const flow = { layers: [{ name: "", boxes: [{ id: "a", label: "Inputs" }] }, { name: "", boxes: [{ id: "b", label: "Class" }] }], links: [{ from: "a", to: "b" }] };
+  const pts = [{ heading: "How it works", text: "Inputs are weighed." }, { heading: "Settings", text: "As the report sets them." }];
+  const method = (title: string, covers: string[], drawn = true): SlideSpec => ({ kind: "method", kicker: "Methodology", title, points: pts, covers, ...(drawn ? { flow } : {}) });
+  const arch: SlideSpec = { kind: "diagram", kicker: "Methodology", title: "System architecture", layers: flow.layers, links: flow.links, caption: "", covers: id("Two-tier architecture") };
+  const full = [method("Iterative development", id("Iterative prototype model")), arch, method("Logistic regression", id("Logistic regression")), method("Random forest", id("Random forest"))];
+  const good = methodFaults(full, list, true);
+  check("a plan that covers every method passes, a method named in other words included", !good.block.length, good.block);
+  check("a tool left out is noted and never sent back", good.note.some((n) => /Python/.test(n)), good.note);
+  check("a method left out is sent back by name", methodFaults(full.slice(0, 3), list, true).block.some((b) => /Random forest \(section 3\.5\)/.test(b)));
+  check("a method claimed on a slide that never mentions it is sent back", methodFaults([...full.slice(0, 3), method("Sampling", id("Random forest"))], list, true).block.some((b) => /never name/.test(b)));
+  check("a system with no architecture slide is sent back", methodFaults(full.filter((s) => s !== arch), list, true).block.some((b) => /architecture/.test(b)));
+  check("a main model told but not shown is sent back", methodFaults([...full.slice(0, 3), method("Random forest", id("Random forest"), false)], list, true).block.some((b) => /does not show/.test(b)));
+  check("the share of method slides is asked of a first-chapters defence only", methodFaults([...full, ...Array<SlideSpec>(12).fill({ kind: "bullets", kicker: "x", title: "Other", bullets: ["One"] })], list, true).block.some((b) => /at least 40%/.test(b)) && !methodFaults([...full, ...Array<SlideSpec>(12).fill({ kind: "bullets", kicker: "x", title: "Other", bullets: ["One"] })], list, false).block.some((b) => /40%/.test(b)));
+  check("the same heading on three slides is called out", styleFaults(full).some((x) => /how it works/.test(x)) && !styleFaults(full.slice(0, 2)).length);
+
+  check("a recognisable stranger is never shown unless an adult at work", mayShow("none") && mayShow("working") && !mayShow("other") && !mayShow(undefined));
+  const flat = (background: string) => sharp({ create: { width: 60, height: 60, channels: 3, background } }).jpeg().toBuffer();
+  check("a black-and-white photograph is refused", !(await isColour(await flat("#7c7c7c"))) && !(await isColour(await sharp(await flat("#2d8a4e")).greyscale().jpeg().toBuffer())) && (await isColour(await flat("#2d8a4e"))));
+  const poor = shareOut({ books: { options: [{ id: "b1", score: 5 }, { id: "b2", score: 5 }] as unknown as PhotoOption[], chosen: [] } }, ["books"]);
+  check("a cover whose own searches found nothing borrows a second scene", poor[COVER]?.options[poor[COVER].chosen[0]].id === "b2" && poor.books.options[poor.books.chosen[0]].id === "b1", poor);
+  const refs = "Source: " + Array.from({ length: 12 }, (_, i) => `Adebayo and others (20${10 + i})`).join("; ");
+  check("references too many for the slide lose a whole one, never half", wholeSources(refs).length <= 220 && /\(20\d\d\)$/.test(wholeSources(refs)), wholeSources(refs));
+
+  const o = (n: string, score = 5) => ({ id: n, score }) as unknown as PhotoOption;
+  const row = (...options: PhotoOption[]) => ({ options, chosen: [] as number[] });
+  const photos: DeckPhotos = { [COVER]: row(o("m1"), o("c1"), o("l1"), o("l2"), o("l3")), mouse: row(o("m1"), o("m2")), pills: row(o("c1")), cage: row(o("x", 1)), gap: row(o("m1")) };
+  const given = shareOut(photos, ["mouse", "pills", "cage", "gap"]);
+  const ids = (k: string) => (given[k]?.chosen ?? []).map((i) => given[k].options[i].id);
+  const all3 = Object.keys(given).flatMap(ids);
+  check("no photograph is given twice", new Set(all3).size === all3.length, all3);
+  check("the cover does not leave the next slide without a photograph", ids("mouse").join() === "m2", ids("mouse"));
+  const scene = await sharp({ create: { width: 300, height: 200, channels: 3, background: "#204060" } }).composite([{ input: await flat("#f0d040"), left: 30, top: 20 }, { input: await flat("#d04020"), left: 190, top: 110 }]).jpeg().toBuffer();
+  const copy = await lookOf(await sharp(scene).resize(160, 106).jpeg({ quality: 50 }).toBuffer());
+  const twice = shareOut({ code: row({ ...o("library-a"), look: await lookOf(scene) }), screen: row({ ...o("library-b"), look: copy }, { ...o("other"), look: await lookOf(await sharp(scene).flop().jpeg().toBuffer()) }) }, ["code", "screen"]);
+  check("one photograph held by two libraries is used once", twice.screen.options[twice.screen.chosen[0]].id === "other", twice);
+  check("a subject with no good find takes a spare scene of the cover's", ["l2", "l3"].includes(ids("pills")[0]) && ["l2", "l3"].includes(ids("cage")[0]), [ids("pills"), ids("cage")]);
+  check("a slide is left without one rather than shown another slide's subject", !ids("gap").length, ids("gap"));
 }
 
 main().catch((e) => {

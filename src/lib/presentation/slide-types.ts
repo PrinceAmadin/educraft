@@ -196,7 +196,7 @@ export const SLIDE_LIMITS = {
   contents: 8,
   stats: { min: 2, max: 4 },
   statValueChars: 10,
-  statLabelChars: 48,
+  statLabelChars: 110,
   chartCategories: 12,
   chartSeries: 2,
   tableColumns: 6,
@@ -381,6 +381,8 @@ export function clipWords(text: string, max: number): string {
   if (words.length <= max) return text.trim();
   const kept = words.slice(0, max).join(" ");
   const stop = Math.max(kept.lastIndexOf(". "), kept.lastIndexOf("? "), kept.lastIndexOf("! "));
+  // A point a little over is set smaller by the slide; a sentence is never cut off in the middle for it.
+  if (stop <= kept.length * 0.66 && words.length <= max * 1.5) return text.trim();
   return stop > kept.length * 0.66 ? kept.slice(0, stop + 1) : kept.replace(/[,;:]+$/, "") + ".";
 }
 

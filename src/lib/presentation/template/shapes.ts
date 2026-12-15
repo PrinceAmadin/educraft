@@ -116,7 +116,7 @@ export class SlideShapes {
       const p = fragment(
         this.doc,
         `<a:p><a:pPr algn="${o.align ?? "l"}"${o.bullet ? ' marL="228600" indent="-228600"' : ' marL="0" indent="0"'}><a:lnSpc><a:spcPct val="100000"/></a:lnSpc>${spc}${o.bullet ? '<a:buFont typeface="Arial"/><a:buChar char="&#8226;"/>' : "<a:buNone/>"}</a:pPr>${runs(text)
-          .map((r) => `<a:r><a:rPr lang="en-GB" sz="${o.size * 100}" b="${bold ? 1 : 0}" spc="0"${r.italic ? ' i="1"' : ""} dirty="0">${color || "<a:FILL/>"}<a:latin typeface="+mn-lt"/></a:rPr><a:t>${escapeXml(r.text)}</a:t></a:r>`)
+          .map((r) => `<a:r><a:rPr lang="en-GB" sz="${o.size * 100}" b="${bold ? 1 : 0}" spc="0"${r.italic ? ' i="1"' : ""}${r.sub ? ' baseline="-25000"' : ""} dirty="0">${color || "<a:FILL/>"}<a:latin typeface="+mn-lt"/></a:rPr><a:t>${escapeXml(r.text)}</a:t></a:r>`)
           .join("")}</a:p>`,
       );
       for (const f of all(p, NS.a, "FILL")) {
@@ -155,6 +155,31 @@ export class SlideShapes {
     all(el, NS.p, "cNvPr")[0].setAttribute("descr", alt.slice(0, 250));
   }
 
+  /** The shape in the deck's main colour, where no photograph was found for it. */
+  colourIn(el: Element): void {
+    const blip = all(el, NS.a, "blip")[0];
+    const fill = blip?.parentNode as Element | undefined;
+    if (!fill?.parentNode) return;
+    const solid = fragment(this.doc, '<a:solidFill><a:schemeClr val="accent5"/></a:solidFill>');
+    if (el.localName === "pic") {
+      // A picture cannot be filled, so a plain shape of its size takes its place, under its id.
+      const id = all(el, NS.p, "cNvPr")[0].getAttribute("id");
+      const [x, y, w, h] = this.box(el).map((v) => Math.round(v * 914400));
+      const sp = fragment(
+        this.doc,
+        `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="Colour"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:schemeClr val="accent5"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>`,
+      );
+      // The template's own outline (a pentagon, a slanted edge) and the way it is turned stay.
+      const was = children(el).find((c) => c.localName === "spPr");
+      const now = children(sp).find((c) => c.localName === "spPr")!;
+      const shape = was && children(was).find((c) => c.localName === "custGeom" || c.localName === "prstGeom");
+      if (shape) now.replaceChild(shape.cloneNode(true), children(now).find((c) => c.localName === "prstGeom")!);
+      const turned = was && children(was).find((c) => c.localName === "xfrm");
+      for (const k of ["flipH", "flipV", "rot"]) if (turned?.getAttribute(k)) children(now).find((c) => c.localName === "xfrm")!.setAttribute(k, turned.getAttribute(k)!);
+      el.parentNode?.replaceChild(sp, el);
+    } else fill.parentNode.replaceChild(solid, fill);
+  }
+
   addPicture(name: string, relId: string, box: Rect, alt: string): Element {
     const el = this.add(
       `<p:pic><p:nvPicPr><p:cNvPr id="0" name="${escapeXml(name)}" descr="${escapeXml(alt.slice(0, 250))}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${relId}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm/><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`,
@@ -179,13 +204,15 @@ export class SlideShapes {
 }
 
 /** "et al." and anything between single asterisks (a species name) is set in italics; the asterisk in STAR*D is a letter. */
-export function runs(text: string): { text: string; italic: boolean }[] {
+export function runs(text: string): { text: string; italic: boolean; sub?: boolean }[] {
   return text
-    .split(/((?<!\w)\*[^*\s][^*]*\*(?!\w)|\bet al\.?)/)
+    .split(/((?<!\w)\*[^*\s][^*]*\*(?!\w)|\bet al\.?|(?<![\p{L}\d_])(?:\p{L}_[\p{L}\d]|[φϕ][ij])(?![\p{L}\d_]))/u)
     .filter(Boolean)
-    .map((t) => {
+    .flatMap((t) => {
+      // "φ_j" in a sentence: the letter, then its subscript.
+      if (/^(?:\p{L}_[\p{L}\d]|[φϕ][ij])$/u.test(t)) return [{ text: t[0], italic: true }, { text: t[t.length - 1], italic: true, sub: true }];
       const marked = /^\*[^*]+\*$/.test(t);
-      return { text: marked ? t.slice(1, -1) : t, italic: marked || /^et al\.?$/.test(t) };
+      return [{ text: marked ? t.slice(1, -1) : t, italic: marked || /^et al\.?$/.test(t) }];
     });
 }
 

@@ -78,6 +78,8 @@ export interface ClaudeToolCallInput<T> {
   model?: string;
   /** output_config.effort, for models that take it (Opus 5.5 defaults to medium). */
   effort?: "low" | "medium" | "high" | "xhigh" | "max";
+  /** False when the schema has more optional fields than strict tool use allows (24): the caller's own validator then holds the reply. */
+  strict?: boolean;
   /** PDFs or images sent before the user text (e.g. a client's uploaded guide read as it is). */
   attachments?: ClaudeAttachmentBlock[];
 }
@@ -157,6 +159,7 @@ async function callClaudeForJsonOnce<T>({
   model = MODEL,
   effort,
   attachments,
+  strict = true,
 }: ClaudeToolCallInput<T> & { apiKey: string }): Promise<T> {
   const startedAt = Date.now();
   const unforced = NO_FORCED_TOOL_MODELS.has(model);
@@ -176,7 +179,7 @@ async function callClaudeForJsonOnce<T>({
         max_tokens: maxTokens,
         system: cacheSystem ? [{ type: "text", text: system, cache_control: { type: "ephemeral" } }] : system,
         messages: [{ role: "user", content: attachments?.length ? [...attachments, { type: "text", text: user }] : user }],
-        tools: [{ name: toolName, description: toolDescription, input_schema: unforced ? toStrictSchema(inputSchema) : inputSchema, ...(unforced ? { strict: true } : {}) }],
+        tools: [{ name: toolName, description: toolDescription, input_schema: unforced && strict ? toStrictSchema(inputSchema) : inputSchema, ...(unforced && strict ? { strict: true } : {}) }],
         tool_choice: unforced ? { type: "auto" } : { type: "tool", name: toolName },
         ...(effort ? { output_config: { effort } } : {}),
         ...(unforced ? { fallbacks: "default" } : {}),

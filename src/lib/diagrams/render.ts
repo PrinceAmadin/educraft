@@ -84,10 +84,14 @@ export async function drawSequence(raw: unknown): Promise<DrawnDiagram> {
 }
 
 async function rasterise(svg: string, naturalW: number, naturalH: number): Promise<{ png: Uint8Array; width: number; height: number }> {
+  return { png: await drawnPng(svg, Math.min(RASTER_WIDTH, Math.max(600, Math.round(naturalW * 2.5)))), ...figureSize(naturalW, naturalH) };
+}
+
+/** An SVG as a PNG, lettered in Tinos so it matches a report's own text. */
+export async function drawnPng(svg: string, width: number): Promise<Uint8Array> {
   const { Resvg } = await import("@resvg/resvg-js");
-  const rasterWidth = Math.min(RASTER_WIDTH, Math.max(600, Math.round(naturalW * 2.5)));
   const png = new Resvg(svg, {
-    fitTo: { mode: "width", value: rasterWidth },
+    fitTo: { mode: "width", value: width },
     background: "white",
     font: {
       loadSystemFonts: false,
@@ -99,5 +103,5 @@ async function rasterise(svg: string, naturalW: number, naturalH: number): Promi
   })
     .render()
     .asPng();
-  return { png: new Uint8Array(png), ...figureSize(naturalW, naturalH) };
+  return new Uint8Array(png);
 }

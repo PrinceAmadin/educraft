@@ -5,11 +5,15 @@
  *           Presentation tab and presses Build. The chapters are read now and
  *           frozen on the row (sourceHash), so a later edit to the report never
  *           changes a deck silently.
+ *   methods one Claude call lists everything the methodology describes
+ *           (method-list.ts); the plan is held to it.
  *   plan    one Claude call chooses the middle slides from the catalogue and
  *           writes their words and speaker notes; validateDeckPlan checks every
  *           number against the report and every picture against its pictures.
  *           A refused plan goes back with its reasons (a fresh invocation each
  *           time, at most three refusals).
+ *   photos  a photograph for each slide that asks for one (stock-photos.ts), saved with
+ *           the deck. A deck is finished without them when none can be found.
  *   build   on demand, in code: cover and closing from the project's record,
  *           layout, PowerPoint, Morph. A theme change rebuilds with no Claude call.
  *
@@ -21,7 +25,7 @@ import crypto from "crypto";
 import { waitUntil } from "@/lib/background";
 import { Prisma, type PresentationRun } from "@prisma/client";
 import { db } from "@/lib/db";
-import { callClaudeForJson } from "@/lib/anthropic";
+import { callClaudeForJson, SUPERVISOR_FACING_MODEL } from "@/lib/anthropic";
 import { selfBaseUrl } from "@/lib/self-base-url";
 import { includesSlides } from "@/lib/deliverables";
 import { degreeLevelLabel } from "@/lib/degree-level";
@@ -33,6 +37,8 @@ import {
   DECK_PLAN_TOOL,
   DECK_TEXT,
   checkDeckRange,
+  deckCap,
+  isProgressDefence,
   picturesIn,
   contentsFrom,
   middleBudget,
@@ -41,19 +47,27 @@ import {
   validateDeckPlan,
   type DeckRange,
 } from "./deck-plan";
+import { METHOD_TEXT, METHOD_TOOL, methodFaults, methodologyOf, readMethodList, type MethodList } from "./method-list";
+import { COVER, findPhotos, addPhoto, loadPhotos, settlePhotos, shareOut, pickPhoto, type DeckPhotos, type PhotoOption } from "./stock-photos";
+import { buildTemplateDeck, type DeckPicture } from "./template/build";
+import { diagramSvg, layDiagram } from "./template/diagram";
+import { drawnPng } from "@/lib/diagrams/render";
+import { readFileBytes } from "@/lib/files/storage";
+import { deckPrint } from "./template/print";
+import { DEFAULT_TEMPLATE, templateFor } from "./template/registry";
 import { DeckSourceError, deckMedia, deckReportInfo, readDeckSource, type DeckReportInfo } from "./deck-source";
-import { clientColourTheme, deckTheme, isThemeKey, isThemeTone, recommendTheme, type ThemeKey, type ThemeTone } from "./themes";
+import { clientColourTheme, deckTheme, readsOnWhite, isThemeKey, isThemeTone, recommendTheme, type ThemeKey, type ThemeTone } from "./themes";
 import { isStandaloneSlidesOrder } from "./deck-plan";
 import { schoolLogoFor } from "./school-logos";
 import { siteUrl } from "@/lib/site-url";
-import { LOGO_KEY, layoutDeck, outOfBounds, textProblems, type DeckMeta, type LaidSlide } from "./layout";
-import { slideText, type SlideSpec } from "./slide-types";
+import { LOGO_KEY, layoutDeck, outOfBounds, textProblems, type DeckMeta } from "./layout";
+import { slideText, type DiagramSlide, type SlideSpec } from "./slide-types";
 import { buildDeckPptx, type DeckMedia } from "./build-pptx";
 import { morphReport } from "./inject-morph";
 
 
 const LEASE_MS = 310_000;
-const MAX_HOPS = (): number => maxHops(6);
+const MAX_HOPS = (): number => maxHops(8);
 const MAX_FAILURES = 3;
 const MAX_REFUSALS = MAX_PLAN_ATTEMPTS;
 const QUIET_MS = 90_000;
@@ -83,6 +97,7 @@ export const DECK_RUN_TEXT = {
   running: "This deck is being planned now.",
   notFound: "Deck not found.",
   notBuilt: "This deck has not been planned yet.",
+  photoFailed: "That photograph could not be used. Try another, or upload a JPG or PNG.",
   badTheme: "Pick one of the house themes, or a colour.",
 } as const;
 
@@ -146,6 +161,8 @@ export interface StartDeckInput {
   to: number;
   themeKey: string;
   themeTone: string;
+  /** Show the finished application's screens in a defence of the first chapters (founder and COO). */
+  allowAppScreens?: boolean;
   /** Rebuild an existing deck (its order is kept). */
   deckNumber?: number | null;
   /** A new deck paid by this linked order; null/undefined = the report's own included deck. */
@@ -208,6 +225,10 @@ export async function startDeck(input: StartDeckInput): Promise<PresentationRun>
     status: "PENDING" as const,
     sourceHash: source.hash,
     sourceText: source.text,
+    templateKey: existing?.templateKey ?? DEFAULT_TEMPLATE,
+    allowAppScreens: input.allowAppScreens ?? existing?.allowAppScreens ?? false,
+    methodList: Prisma.DbNull,
+    photos: Prisma.DbNull,
     plan: Prisma.DbNull,
     checks: Prisma.DbNull,
     refusals: 0,
@@ -244,11 +265,65 @@ interface StoredPlan {
   slides: SlideSpec[];
   soft: string[];
   refused?: string[];
+  /** The reply that was sent back, so the next try edits it instead of starting again. */
+  last?: string;
+  coverPhotos?: string[];
+}
+
+/** The stored list; null when it is not read yet, or the report has no methodology in these chapters. */
+function methodsOf(run: Pick<PresentationRun, "methodList">): MethodList | null {
+  const m = run.methodList as unknown as (MethodList & { none?: boolean }) | null;
+  return m && !m.none ? m : null;
+}
+
+/** The finished application's screens, when this defence should not show them. */
+function screensLeftOut(run: PresentationRun): ReadonlySet<string> {
+  return new Set(isProgressDefence(rangeOf(run)) && !run.allowAppScreens ? (methodsOf(run)?.screens ?? []) : []);
+}
+
+function usablePictures(run: PresentationRun) {
+  const out = screensLeftOut(run);
+  return picturesIn(run.sourceText).filter((p) => !out.has(p.key));
+}
+
+/** Reads the methodology and lists what the slides must show. */
+async function listMethods(run: PresentationRun, info: DeckReportInfo): Promise<MethodList | { none: true }> {
+  const m = methodologyOf(run.sourceText, info.kind);
+  if (!m) return { none: true };
+  const pictures = picturesIn(run.sourceText);
+  const raw = await callClaudeForJson<unknown>({
+    system: METHOD_TEXT.system,
+    user: METHOD_TEXT.user({ title: info.title, text: m.text, pictures }),
+    toolName: METHOD_TOOL.name,
+    toolDescription: METHOD_TOOL.description,
+    inputSchema: METHOD_TOOL.input_schema as unknown as Record<string, unknown>,
+    maxTokens: 12_000,
+    effort: "medium",
+    timeoutMs: 230_000,
+    usage: { projectId: run.projectId, subsystem: "presentation", step: `deck${run.deckNumber}_methods` },
+  });
+  const list = readMethodList(raw, m.text, pictures);
+  if ("problem" in list) throw new Error(list.problem);
+  return list;
+}
+
+/** Finds and saves the photographs the plan asked for. Never stops a deck: without them the slides take layouts that need none. */
+async function photographs(run: PresentationRun, plan: StoredPlan): Promise<DeckPhotos> {
+  const words = [...new Set(plan.slides.map((s) => ("photo" in s ? s.photo : undefined)).filter((w): w is string => Boolean(w)))].slice(0, 12);
+  const cover = plan.coverPhotos?.length ? plan.coverPhotos : words.slice(0, 2);
+  if (!cover.length) return {};
+  try {
+    const found = shareOut(await findPhotos([COVER, ...words], { projectId: run.projectId, step: `deck${run.deckNumber}_photos` }, new Map([[COVER, cover]])), words);
+    return await settlePhotos(found, run.projectId, run.deckNumber);
+  } catch (e) {
+    console.error("[deck] no photographs", e);
+    return {};
+  }
 }
 
 function budgetFor(info: DeckReportInfo, run: PresentationRun) {
   // The length follows the report's figures in the chosen chapters (founder, 7 Dec 2026).
-  return middleBudget(info.kind, info.level, rangeOf(run), picturesIn(run.sourceText).length);
+  return middleBudget(info.kind, info.level, rangeOf(run), usablePictures(run).length, methodsOf(run)?.items.length ?? 0);
 }
 
 /**
@@ -262,42 +337,51 @@ export function coverPhotoKey(pictures: { key: string; width: number; height: nu
   return photos[0]?.key ?? null;
 }
 
-async function planOnce(run: PresentationRun, info: DeckReportInfo): Promise<{ accepted: StoredPlan } | { refused: string[] }> {
+async function planOnce(run: PresentationRun, info: DeckReportInfo): Promise<{ accepted: StoredPlan } | { refused: string[]; last?: string }> {
   const range = rangeOf(run);
-  const pictures = picturesIn(run.sourceText);
+  const pictures = usablePictures(run);
   const budget = budgetFor(info, run);
-  const prior = (run.plan as StoredPlan | null)?.refused ?? [];
+  const stored = run.plan as StoredPlan | null;
+  const prior = stored?.refused ?? [];
+  const methods = methodsOf(run);
+  const alone = isProgressDefence(range);
+  const screens = screensLeftOut(run);
   const user = [
-    DECK_TEXT.sourceHeading(rangeLabel(range)),
-    run.sourceText,
-    "",
     DECK_TEXT.brief({
       title: info.title,
       department: info.department || "not stated",
       level: degreeLevelLabel(info.level),
       kind: info.kind,
       range: rangeLabel(range),
-      spine: spineFor(info.kind, range),
+      spine: spineFor(info.kind, range, Boolean(methods)),
       budget,
       pictures: pictures.map((p) => ({ key: p.key, caption: p.caption })),
+      methods,
+      alone,
+      noScreens: screens.size > 0,
     }),
-    ...(prior.length ? ["", DECK_TEXT.refused(prior)] : []),
+    ...(prior.length ? ["", DECK_TEXT.refused(prior, stored?.last)] : []),
   ].join("\n");
   const raw = await callClaudeForJson<unknown>({
-    system: DECK_TEXT.system,
+    // The report goes first and is cached: a plan that is sent back reads it again at a tenth of the price.
+    system: `${DECK_TEXT.system}\n\n${DECK_TEXT.sourceHeading(rangeLabel(range))}\n${run.sourceText}`,
+    cacheSystem: true,
     user,
+    // Slides are what a supervisor reads (founder's rule for those texts); the catalogue has more optional fields than strict mode takes.
+    model: SUPERVISOR_FACING_MODEL,
+    strict: false,
     toolName: DECK_PLAN_TOOL.name,
     toolDescription: DECK_PLAN_TOOL.description,
     inputSchema: DECK_PLAN_TOOL.input_schema as unknown as Record<string, unknown>,
     // A master's or PhD deck (up to 30 slides with notes) plus thinking ran out at 16,000 and came back with no slide list.
     maxTokens: 32_000,
     effort: "medium",
-    timeoutMs: 230_000,
+    timeoutMs: 285_000,
     usage: { projectId: run.projectId, subsystem: "presentation", step: `deck${run.deckNumber}_plan${run.refusals ? `_r${run.refusals}` : ""}` },
   });
-  const checked = validateDeckPlan(raw, { sourceText: run.sourceText, pictureKeys: new Set(pictures.map((p) => p.key)), budget, refusalsSoFar: run.refusals });
-  if (checked.problems.length) return { refused: checked.problems };
-  return { accepted: { slides: checked.slides, soft: checked.soft } };
+  const checked = validateDeckPlan(raw, { sourceText: run.sourceText, pictureKeys: new Set(pictures.map((p) => p.key)), budget, refusalsSoFar: run.refusals, methods, alone, cap: deckCap(info.level), screens });
+  if (checked.problems.length) return { refused: checked.problems, last: checked.slides.length ? JSON.stringify(raw) : undefined };
+  return { accepted: { slides: checked.slides, soft: checked.soft, coverPhotos: checked.coverPhotos } };
 }
 
 // ── The lease and the steps ───────────────────────────────────────────
@@ -327,7 +411,7 @@ async function scheduleStep(runId: string, hop: number): Promise<void> {
 }
 
 /**
- * One step: take the lease, make one plan call, record the result, release,
+ * One step: take the lease, make one call (the methods, the plan or the photographs), record the result, release,
  * and hand a refused or failed plan to a fresh invocation. Never throws.
  */
 export async function runDeckStep(runId: string, ctx: { invokedAt: number; hop: number }): Promise<void> {
@@ -343,18 +427,14 @@ export async function runDeckStep(runId: string, ctx: { invokedAt: number; hop: 
     const run = await db.presentationRun.findUniqueOrThrow({ where: { id: runId } });
     const info = await deckReportInfo(run.projectId);
     try {
-      const result = await planOnce(run, info);
-      if ("refused" in result) {
-        const refusals = run.refusals + 1;
-        await owned({
-          refusals,
-          plan: { slides: [], soft: [], refused: result.refused } as unknown as Prisma.InputJsonValue,
-          lastError: `The plan was refused: ${result.refused.slice(0, 6).join(" ")}`.slice(0, 1000),
-          ...(refusals >= MAX_REFUSALS ? { status: "FAILED" as const } : {}),
-        });
-        again = refusals < MAX_REFUSALS;
-      } else {
-        await owned({ plan: result.accepted as unknown as Prisma.InputJsonValue, status: "COMPLETED", completedAt: new Date(), lastError: null, failedSteps: 0 });
+      const ready = (run.plan as StoredPlan | null)?.slides.length ? (run.plan as unknown as StoredPlan) : null;
+      if (!run.methodList && !ready) {
+        const list = await listMethods(run, info);
+        await owned({ methodList: list as unknown as Prisma.InputJsonValue, lastError: null });
+        again = true;
+      } else if (ready) {
+        const photos = await photographs(run, ready);
+        await owned({ photos: photos as unknown as Prisma.InputJsonValue, status: "COMPLETED", completedAt: new Date(), lastError: null, failedSteps: 0 });
         await refreshDeckChecks(runId).catch((e) => console.error("[deck] checks failed", e));
         if (run.startedById) {
           await notifyUsers([run.startedById], {
@@ -364,6 +444,23 @@ export async function runDeckStep(runId: string, ctx: { invokedAt: number; hop: 
             link: await projectLinkFor(run.startedById, info.code, "presentation"),
           }).catch(() => undefined);
         }
+        return;
+      }
+      const result = again ? null : await planOnce(run, info);
+      if (!result) {
+        // The next step plans.
+      } else if ("refused" in result) {
+        const refusals = run.refusals + 1;
+        await owned({
+          refusals,
+          plan: { slides: [], soft: [], refused: result.refused, last: result.last } as unknown as Prisma.InputJsonValue,
+          lastError: `The plan was refused: ${result.refused.slice(0, 6).join(" ")}`.slice(0, 1000),
+          ...(refusals >= MAX_REFUSALS ? { status: "FAILED" as const } : {}),
+        });
+        again = refusals < MAX_REFUSALS;
+      } else {
+        await owned({ plan: result.accepted as unknown as Prisma.InputJsonValue, lastError: null, failedSteps: 0 });
+        again = true;
       }
     } catch (e) {
       const failures = run.failedSteps + 1;
@@ -391,15 +488,18 @@ function coverLabel(info: DeckReportInfo, range: DeckRange): string {
 }
 
 /** The whole deck: cover and closing from the project's record, the plan in between. */
+/** "COMPUTER SCIENCE" typed in capitals, as a cover sets it. Anything already mixed is left as typed. */
+const calm = (t: string) => (/[a-z]/.test(t) ? t : t.toLowerCase().replace(/(^|[\s\-/(])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase()).replace(/\b(And|Of|In|The)\b/g, (w) => w.toLowerCase()));
+
 export function deckSpecs(info: DeckReportInfo, run: Pick<PresentationRun, "fromChapter" | "toChapter" | "ofChapters" | "completedAt">, plan: StoredPlan): SlideSpec[] {
   const range = rangeOf(run);
-  const dept = info.department ? `Department of ${info.department.replace(/^department of\s+/i, "")}` : null;
+  const dept = info.department ? `Department of ${calm(info.department.replace(/^department of\s+/i, ""))}` : null;
   const cover: SlideSpec = {
     kind: "cover",
     subtitle: coverLabel(info, range),
-    title: info.title,
-    presenter: `Presented by ${info.student}${info.matric ? ` (${info.matric})` : ""}`,
-    supervisor: info.supervisor ? `Supervised by ${info.supervisor}` : undefined,
+    title: info.title.trim().replace(/\.$/, "").replace(/\s+([:;,?])\s*/g, "$1 "),
+    presenter: `Presented by ${calm(info.student)}${info.matric ? ` (${info.matric})` : ""}`,
+    supervisor: info.supervisor ? `Supervised by ${calm(info.supervisor)}` : undefined,
     institution: [dept, info.university].filter(Boolean).join(", ") || undefined,
     date: monthYear(run.completedAt ?? new Date()),
   };
@@ -409,9 +509,15 @@ export function deckSpecs(info: DeckReportInfo, run: Pick<PresentationRun, "from
 
 export interface BuiltDeck {
   buffer: Buffer;
-  slides: LaidSlide[];
+  /** How many slides the file has. */
+  slides: number;
   specs: SlideSpec[];
   missingPictures: string[];
+  /** Places where words do not fit or are set too small. */
+  fit: string[];
+  /** Photographs on the slides that are not from the report. */
+  photos: number;
+  shown: { key: string; slide: number; title: string }[];
 }
 
 /** A logo from public/school-logos, fetched from the live site; null when there is none or it cannot be read. */
@@ -427,17 +533,18 @@ async function builtInLogo(university: string | null): Promise<DeckMedia | null>
   }
 }
 
-export async function buildDeck(run: PresentationRun, override?: { themeKey: ThemeKey; themeTone: ThemeTone }, extra: { logo?: DeckMedia } = {}): Promise<BuiltDeck> {
+export async function buildDeck(run: PresentationRun, override?: { themeKey: ThemeKey; themeTone: ThemeTone }, extra: { logo?: DeckMedia; photos?: Map<string, DeckPicture[]>; pictures?: Map<string, { data: Uint8Array; type: "png" | "jpg" }> } = {}): Promise<BuiltDeck> {
   const plan = run.plan as StoredPlan | null;
   if (run.status !== "COMPLETED" || !plan?.slides?.length) throw new DeckRunError(DECK_RUN_TEXT.notBuilt, 409, "NOT_BUILT");
   const info = await deckReportInfo(run.projectId);
+  const onTemplate = Boolean(run.templateKey);
   const theme = deckTheme(override?.themeKey ?? (run.themeKey as ThemeKey), override?.themeTone ?? (run.themeTone as ThemeTone));
   const specs = deckSpecs(info, run, plan);
   const pictureList = picturesIn(run.sourceText);
   const pictures = new Map(pictureList.map((p) => [p.key, p]));
   const cover = coverPhotoKey(pictureList);
   const keys = [...new Set([...specs.flatMap((s) => (s.kind === "figure" ? [s.imageKey] : s.kind === "figures" ? s.images.map((i) => i.imageKey) : [])), ...(cover ? [cover] : [])])];
-  const loaded = await deckMedia(info, rangeOf(run), run.sourceText, keys);
+  const loaded = extra.pictures ?? (await deckMedia(info, rangeOf(run), run.sourceText, keys));
   const media = new Map<string, DeckMedia>();
   for (const [k, m] of loaded) {
     const p = pictures.get(k);
@@ -462,14 +569,33 @@ export async function buildDeck(run: PresentationRun, override?: { themeKey: The
     coverImageKey: cover && media.has(cover) ? cover : undefined,
   };
   // The school's logo, small in the top-right corner of every slide (the logo store comes later).
-  const logo = extra.logo ?? (await builtInLogo(info.university));
+  const logo = extra.logo ?? (await builtInLogo(info.university)) ?? undefined;
   if (logo) {
     media.set(LOGO_KEY, logo);
     meta.hasLogo = true;
   }
+  if (onTemplate) {
+    const photos = extra.photos ?? (await loadPhotos(run.photos as unknown as DeckPhotos | null));
+    // The report's own photograph opens the deck when it has one.
+    const own = cover ? media.get(cover) : undefined;
+    if (own) photos.set(COVER, [own as DeckPicture, ...(photos.get(COVER) ?? [])]);
+    media.delete(LOGO_KEY);
+    const deck = await buildTemplateDeck({ template: templateFor(run.templateKey), slides: usable, media, photos, logo, accent: accentFor(override?.themeKey ?? (run.themeKey as ThemeKey)), title: info.title, author: info.student });
+    const shown = deck.slides.flatMap((x, i) =>
+      x.photos.flatMap((key) => {
+        const [, words, at] = key.match(/^photo:(.*):(\d+)$/) ?? [];
+        if (words === undefined) return [];
+        // The report's own photograph stands first in the cover's row; it is not one of HQ's to swap.
+        const slot = Number(at) - (own && words === COVER ? 1 : 0);
+        return slot < 0 ? [] : [{ key: `photo:${words}:${slot}`, slide: i + 1, title: x.content.spec.kind === "cover" ? "Cover" : x.title }];
+      }),
+    );
+    return { buffer: deck.buffer, slides: deck.slides.length, specs: usable, missingPictures: missing, fit: deck.notes, photos: shown.length, shown };
+  }
   const slides = layoutDeck(usable, theme, new Map([...media].map(([k, m]) => [k, { width: m.width, height: m.height }])), meta);
   const buffer = await buildDeckPptx({ slides, theme, media, title: info.title, author: info.student });
-  return { buffer, slides, specs: usable, missingPictures: missing };
+  const fit = slides.flatMap((s) => [...outOfBounds(s).map((b) => `Slide ${s.index}: a ${b.type} leaves the margins`), ...textProblems(s).map((p) => `Slide ${s.index}: ${p}`)]);
+  return { buffer, slides: slides.length, specs: usable, missingPictures: missing, fit, photos: 0, shown: [] };
 }
 
 // ── Checks ────────────────────────────────────────────────────────────
@@ -486,6 +612,10 @@ export interface StoredDeckChecks {
   at: string;
   slides: number;
   items: DeckCheck[];
+  /** What the last builds said and showed (template/print.ts): an upload that matches one was not edited. */
+  prints?: string[];
+  /** Which slide shows which photograph: the key is "photo:<words>:<slot>". */
+  shown?: { key: string; slide: number; title: string }[];
 }
 
 const chk = (id: string, title: string, status: DeckCheckStatus, summary: string, details: string[] = []): DeckCheck => ({ id, title, status, summary, details });
@@ -499,26 +629,92 @@ export async function refreshDeckChecks(runId: string): Promise<StoredDeckChecks
   const plan = run.plan as unknown as StoredPlan;
   const budget = budgetFor(info, run);
   const items: DeckCheck[] = [];
-  const total = built.slides.length;
+  const total = built.slides;
+  const methods = methodsOf(run);
+  const template = Boolean(run.templateKey);
+  const cap = deckCap(info.level);
   const planned = plan.slides.length;
   items.push(
-    planned > budget.max
+    template && total > cap
+      ? chk("DK1", "Slide count", "FAIL", `${total} slides; a deck has at most ${cap}. Merge or remove ${total - cap} in PowerPoint.`)
+      : planned > budget.max && !template
       ? chk("DK1", "Slide count", "WARN", `${total} slides: ${planned} planned against the ${budget.min} to ${budget.max} the standard asks for (plus cover, contents and closing). Trim if the panel keeps the defence short.`)
       : chk("DK1", "Slide count", "PASS", `${total} slides.`),
   );
-  items.push(plan.soft.length ? chk("DK2", "Every number from the report", "FAIL", `${plan.soft.length} slide(s) show a number the report does not state. Check each before release.`, plan.soft) : chk("DK2", "Every number from the report", "PASS", "Every number on the slides is in the report."));
+  const numbers = plan.soft.filter((s) => /which the report does not state/.test(s));
+  items.push(numbers.length ? chk("DK2", "Every number from the report", "FAIL", `${numbers.length} slide(s) show a number the report does not state. Check each before release.`, numbers) : chk("DK2", "Every number from the report", "PASS", "Every number on the slides is in the report."));
   items.push(built.missingPictures.length ? chk("DK3", "The report's own pictures", "WARN", `${built.missingPictures.length} picture(s) could not be read and were left out.`, built.missingPictures) : chk("DK3", "The report's own pictures", "PASS", `${built.specs.filter((s) => s.kind === "figure").length} figure(s), all from the report.`));
-  const fit = built.slides.flatMap((s) => [...outOfBounds(s).map((b) => `Slide ${s.index}: a ${b.type} leaves the margins`), ...textProblems(s).map((p) => `Slide ${s.index}: ${p}`)]);
-  items.push(fit.length ? chk("DK4", "Nothing clipped, nothing below 15 pt", "FAIL", `${fit.length} place(s) to fix.`, fit) : chk("DK4", "Nothing clipped, nothing below 15 pt", "PASS", "Every box fits, body text 15 pt or larger."));
+  const fit = built.fit;
+  const floor = template ? "18 pt" : "15 pt";
+  items.push(fit.length ? chk("DK4", `Nothing clipped, nothing below ${floor}`, "FAIL", `${fit.length} place(s) to fix.`, fit) : chk("DK4", `Nothing clipped, nothing below ${floor}`, "PASS", `Every box fits, body text ${floor} or larger.`));
   const morph = await morphReport(built.buffer);
   items.push(morph.withMorph === morph.slides && morph.withTiming === 0 ? chk("DK5", "Morph on every slide, no animations", "PASS", `${morph.slides} slides.`) : chk("DK5", "Morph on every slide, no animations", "FAIL", `${morph.withMorph} of ${morph.slides} slides have Morph; ${morph.withTiming} carry animations.`));
   // Slides are short by design, so the prose rule about one- and two-sentence paragraphs does not apply.
   const voice = scanChapterVoice(built.specs.flatMap((s) => slideText(s)).join("\n\n")).findings.filter((f) => f.rule !== "thin");
   const major = voice.filter((f) => f.severity === "MAJOR").length;
   items.push(voice.length ? chk("DK6", "The EduCraft voice", major ? "WARN" : "PASS", `${voice.length} phrase(s) to look at.`, voice.slice(0, 10).map((f) => `${f.label}: "${f.quote}"`)) : chk("DK6", "The EduCraft voice", "PASS", "No stock phrasing found."));
-  const stored: StoredDeckChecks = { at: new Date().toISOString(), slides: total, items };
+  if (methods) {
+    const missed = methodFaults(plan.slides, methods, isProgressDefence(rangeOf(run)));
+    const other = plan.soft.filter((s) => !numbers.includes(s) && !missed.block.includes(s) && !missed.note.includes(s));
+    items.push(
+      missed.block.length
+        ? chk("DK7", "Every method is explained", "FAIL", "The report describes something these slides leave out.", missed.block)
+        : chk("DK7", "Every method is explained", "PASS", `${methods.items.length} methods, models and tools in the report, each on a slide.`, missed.note),
+    );
+    if (other.length) items.push(chk("DK8", "To finish by hand", "WARN", `${other.length} thing(s) HQ left for you.`, other));
+    if (methods.builds !== "none" && !methods.architecturePicture) {
+      items.push(chk("DK9", "The report has no architecture diagram", "WARN", `HQ drew one for the slides. Add the same diagram to ${methods.architectureSection ? `section ${methods.architectureSection} of the report` : "the report"}, so the slides and the report agree.`));
+    }
+  }
+  const prints = [...new Set([await deckPrint(built.buffer), ...((run.checks as StoredDeckChecks | null)?.prints ?? [])])].slice(0, 12);
+  const stored: StoredDeckChecks = { at: new Date().toISOString(), slides: total, items, prints, shown: built.shown };
   await db.presentationRun.update({ where: { id: runId }, data: { checks: stored as unknown as Prisma.InputJsonValue } });
   return stored;
+}
+
+/** True when an uploaded deck is one HQ built for this report, with no word or picture changed. */
+export async function isUntouchedDeck(projectDbId: string, pathname: string): Promise<boolean> {
+  const p = await db.project.findUnique({ where: { id: projectDbId }, select: { id: true, parentProjectId: true } });
+  const runs = await db.presentationRun.findMany({ where: { projectId: { in: [projectDbId, ...(p?.parentProjectId ? [p.parentProjectId] : [])] } }, select: { checks: true } });
+  const prints = new Set(runs.flatMap((r) => (r.checks as StoredDeckChecks | null)?.prints ?? []));
+  if (!prints.size) return false;
+  const file = await readFileBytes(pathname, 60_000_000);
+  return Boolean(file) && prints.has(await deckPrint(file as Uint8Array));
+}
+
+/** The architecture HQ drew for the slides, when the report has no such diagram of its own. */
+function drawnArchitecture(run: Pick<PresentationRun, "plan" | "methodList">): DiagramSlide | null {
+  const list = methodsOf(run);
+  if (!list || list.builds === "none" || list.architecturePicture) return null;
+  return ((run.plan as StoredPlan | null)?.slides ?? []).find((s): s is DiagramSlide => s.kind === "diagram") ?? null;
+}
+
+/** That architecture as a black-and-white picture in the report's typeface, to go into the report. */
+export async function architecturePng(run: PresentationRun): Promise<Uint8Array | null> {
+  const d = drawnArchitecture(run);
+  if (!d) return null;
+  const tall = Math.min(7.5, 0.6 + d.layers.length * 1.65);
+  return drawnPng(diagramSvg(layDiagram(d, [0.2, 0.2, 11.8, tall]), 12.2, tall + 0.4), 2400);
+}
+
+/** Another of the photographs HQ found, or the specialist's own, on a built deck. No Claude call. */
+export async function changeDeckPhoto(reportProjectDbId: string, deckNumber: number, change: { subject: string; slot: number } & ({ option: number } | { file: Uint8Array })): Promise<void> {
+  const run = await deckRunFor(reportProjectDbId, deckNumber);
+  if (run.status !== "COMPLETED") throw new DeckRunError(DECK_RUN_TEXT.notBuilt, 409, "NOT_BUILT");
+  const photos = (run.photos ?? {}) as unknown as DeckPhotos;
+  let next: DeckPhotos;
+  try {
+    next = "file" in change ? await addPhoto(photos, change.subject, change.slot, change.file, run.projectId, deckNumber) : await pickPhoto(photos, change.subject, change.slot, change.option, run.projectId, deckNumber);
+  } catch (e) {
+    throw new DeckRunError(e instanceof Error && /^(This picture|That )/.test(e.message) ? e.message : DECK_RUN_TEXT.photoFailed, 400, "PHOTO");
+  }
+  await db.presentationRun.update({ where: { id: run.id }, data: { photos: next as unknown as Prisma.InputJsonValue } });
+  await refreshDeckChecks(run.id);
+}
+
+/** The template's main colour from a theme: deep enough for the white words set on it. */
+export function accentFor(key: ThemeKey): string {
+  return readsOnWhite(deckTheme(key, "white").tokens.accent);
 }
 
 /** A new theme for a built deck: no Claude call, the checks are refreshed. */
@@ -547,8 +743,42 @@ export interface DeckView {
   startedAt: string;
   completedAt: string | null;
   costNaira: number;
+  /** Set in one of EduCraft's templates; false for a deck from before them. */
+  onTemplate: boolean;
+  /** What a run in progress is doing. */
+  stage: "methods" | "plan" | "photos";
+  /** The photographs on the slides that are not the report's, each with the others it can be swapped for. */
+  photos: DeckPhotoView[];
+  /** HQ drew an architecture diagram the report does not have: where it belongs in the report. */
+  diagramFor: string | null;
+  /** The finished application's screens in these chapters: how many, and whether they may be shown. Null when the question does not arise. */
+  screens: { count: number; allowed: boolean } | null;
   /** Plans sent back so far on this run (each is another attempt, up to MAX_PLAN_ATTEMPTS). */
   refusals: number;
+}
+
+export interface DeckPhotoView {
+  subject: string;
+  slot: number;
+  /** "Slide 5: Aim of the study". */
+  where: string;
+  chosen: number;
+  options: { option: number; credit: string; page: string | null; source: PhotoOption["source"] }[];
+}
+
+function photoViews(photos: DeckPhotos | null, shown: StoredDeckChecks["shown"]): DeckPhotoView[] {
+  const order = (subject: string, slot: number) => (shown ?? []).find((x) => x.key === `photo:${subject}:${slot}`);
+  return Object.entries(photos ?? {})
+    .flatMap(([subject, row]) =>
+      row.chosen.flatMap((chosen, slot) => {
+        // A spare that no slide had room for is not offered for a swap.
+        const on = order(subject, slot);
+        if (!on) return [];
+        return [{ at: on.slide, view: { subject, slot, where: `Slide ${on.slide}: ${on.title}`, chosen, options: row.options.map((o, option) => ({ option, credit: o.credit, page: o.page, source: o.source })) } }];
+      }),
+    )
+    .sort((a, b) => a.at - b.at)
+    .map((x) => x.view);
 }
 
 export interface PresentationState {
@@ -562,12 +792,12 @@ export interface PresentationState {
   estimateSeconds: number;
 }
 
-/** Until three decks have finished, a deck is estimated at this (measured: 63 to 141 s on the pilots). */
-const DEFAULT_DECK_SECONDS = 100;
+/** Until three decks have finished, a deck is estimated at this (the methods, the plan and the photographs). */
+const DEFAULT_DECK_SECONDS = 240;
 
 async function deckEstimateSeconds(): Promise<number> {
   const done = await db.presentationRun.findMany({
-    where: { status: "COMPLETED", completedAt: { not: null } },
+    where: { status: "COMPLETED", completedAt: { not: null }, templateKey: { not: null } },
     orderBy: { completedAt: "desc" },
     take: 20,
     select: { startedAt: true, completedAt: true },
@@ -585,7 +815,7 @@ export async function presentationState(reportProjectDbId: string, opts: { resta
     db.presentationRun.findMany({
       where: { projectId: info.id },
       orderBy: { deckNumber: "asc" },
-      select: { id: true, deckNumber: true, status: true, fromChapter: true, toChapter: true, ofChapters: true, themeKey: true, themeTone: true, orderProjectId: true, plan: true, checks: true, lastError: true, lockedUntil: true, startedAt: true, completedAt: true, updatedAt: true, refusals: true },
+      select: { id: true, deckNumber: true, status: true, fromChapter: true, toChapter: true, ofChapters: true, themeKey: true, themeTone: true, orderProjectId: true, plan: true, checks: true, lastError: true, lockedUntil: true, startedAt: true, completedAt: true, updatedAt: true, refusals: true, methodList: true, photos: true, allowAppScreens: true, templateKey: true },
     }),
     db.aiUsageLog.groupBy({ by: ["step"], where: { projectId: info.id, subsystem: "presentation" }, _sum: { costNaira: true } }),
     deckEstimateSeconds(),
@@ -614,6 +844,11 @@ export async function presentationState(reportProjectDbId: string, opts: { resta
       completedAt: r.completedAt?.toISOString() ?? null,
       costNaira: Math.round(cost * 100) / 100,
       refusals: r.refusals,
+      onTemplate: Boolean(r.templateKey),
+      stage: !r.methodList ? "methods" : plan?.slides?.length ? "photos" : "plan",
+      photos: r.status === "COMPLETED" ? photoViews(r.photos as unknown as DeckPhotos | null, (r.checks as unknown as StoredDeckChecks | null)?.shown) : [],
+      diagramFor: r.status === "COMPLETED" && drawnArchitecture(r) ? (methodsOf(r)?.architectureSection ?? "") : null,
+      screens: isProgressDefence(rangeOf(r)) && methodsOf(r)?.screens.length ? { count: methodsOf(r)!.screens.length, allowed: r.allowAppScreens } : null,
     };
   });
   const canStartNew =

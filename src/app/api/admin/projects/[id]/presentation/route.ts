@@ -41,7 +41,7 @@ const theme = { themeKey: z.string().max(20).refine(isThemeKey, "Choose a theme"
 const chapter = z.number().int().min(1).max(9);
 const bodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("start"), from: chapter, to: chapter, orderProjectId: z.string().min(1).optional().nullable(), ...theme }),
-  z.object({ action: z.literal("rebuild"), deckNumber: z.number().int().min(1), from: chapter, to: chapter, ...theme }),
+  z.object({ action: z.literal("rebuild"), deckNumber: z.number().int().min(1), from: chapter, to: chapter, allowAppScreens: z.boolean().optional(), ...theme }),
   z.object({ action: z.literal("theme"), deckNumber: z.number().int().min(1), ...theme }),
   z.object({ action: z.literal("recheck"), deckNumber: z.number().int().min(1) }),
   z.object({ action: z.literal("add_order") }),
@@ -103,6 +103,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       themeTone: d.themeTone,
       deckNumber: d.action === "rebuild" ? d.deckNumber : null,
       orderProjectId: d.action === "start" ? (d.orderProjectId ?? scope.onlyOrderId) : null,
+      allowAppScreens: d.action === "rebuild" ? d.allowAppScreens : undefined,
       actorId: guard.session.userId,
     });
     return NextResponse.json({ started: true, deckNumber: run.deckNumber }, { status: 202 });

@@ -4043,6 +4043,14 @@ model PresentationRun {
   sourceHash     String
   sourceText     String        @db.Text
   plan           Json?
+  /// The EduCraft template it is set in (src/lib/presentation/template/registry.ts); null = a deck from before templates.
+  templateKey     String?
+  /// Everything the methodology describes (src/lib/presentation/method-list.ts): each item must be on a slide.
+  methodList      Json?
+  /// Its photographs and the others found for each (src/lib/presentation/stock-photos.ts).
+  photos          Json?
+  /// The COO allows the finished application's screens in a defence of the first chapters.
+  allowAppScreens Boolean       @default(false)
   /// The deck's own checks from the last build (numbers traced, pictures, fit, Morph, voice).
   checks         Json?
   refusals       Int           @default(0)
