@@ -12,6 +12,7 @@ import { IssueList } from "@/components/formatting/IssueList";
 import { formatDateTime } from "@/lib/utils";
 import { ChangesPanel, ReferencesPanel, WritingPanel } from "@/components/formatting/EditingPanel";
 import type { FormattingView, ResultView, RuleLine } from "@/lib/formatting/run";
+import { useRefreshWhen } from "@/components/generation/RunProgress";
 
 const TEXT = {
   heading: "Formatting",
@@ -157,6 +158,9 @@ export function FormattingCard({ endpoint }: { endpoint: string }) {
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [file, setFile] = React.useState("");
+
+  // A file formatted, edited or uploaded changes what comes next, at the top of the page.
+  useRefreshWhen(data ? [data.edit?.status, Boolean(data.draft), data.upload?.at].join() : null);
 
   React.useEffect(() => {
     let live = true;

@@ -79,6 +79,9 @@ export const DECK_ACTIVE: readonly string[] = ACTIVE;
 export { SLIDE_ORDER_CODES } from "./sub-order";
 import { MAX_PLAN_ATTEMPTS } from "./slide-types";
 import { SLIDE_ORDER_CODES } from "./sub-order";
+import { DECK_STAGES, DECK_STAGE_SHARE, type DeckStage } from "./slide-types";
+import type { RunTiming } from "@/lib/generation/run-progress";
+import { notifyRunStopped } from "@/lib/services/run-stopped";
 
 export class DeckRunError extends Error {
   constructor(
@@ -472,6 +475,10 @@ export async function runDeckStep(runId: string, ctx: { invokedAt: number; hop: 
   } finally {
     await db.presentationRun.updateMany({ where: { id: runId, lockedUntil: until }, data: { lockedUntil: null } }).catch(() => undefined);
   }
+  const ended = await db.presentationRun.findUnique({ where: { id: runId }, select: { status: true, lastError: true, deckNumber: true, startedById: true, project: { select: { projectId: true } } } }).catch(() => null);
+  if (ended?.status === "FAILED") {
+    await notifyRunStopped({ projectCode: ended.project.projectId, what: `Deck ${ended.deckNumber}`, reason: ended.lastError, tab: "presentation", startedById: ended.startedById });
+  }
   if (again && ctx.hop < MAX_HOPS()) await scheduleStep(runId, ctx.hop + 1).catch((e) => console.error("[deck] could not hand over", e));
 }
 
@@ -746,7 +753,7 @@ export interface DeckView {
   /** Set in one of EduCraft's templates; false for a deck from before them. */
   onTemplate: boolean;
   /** What a run in progress is doing. */
-  stage: "methods" | "plan" | "photos";
+  stage: DeckStage;
   /** The photographs on the slides that are not the report's, each with the others it can be swapped for. */
   photos: DeckPhotoView[];
   /** HQ drew an architecture diagram the report does not have: where it belongs in the report. */
@@ -755,6 +762,8 @@ export interface DeckView {
   screens: { count: number; allowed: boolean } | null;
   /** Plans sent back so far on this run (each is another attempt, up to MAX_PLAN_ATTEMPTS). */
   refusals: number;
+  /** While it is being planned: what the progress bar is worked out from. */
+  timing: RunTiming | null;
 }
 
 export interface DeckPhotoView {
@@ -815,7 +824,7 @@ export async function presentationState(reportProjectDbId: string, opts: { resta
     db.presentationRun.findMany({
       where: { projectId: info.id },
       orderBy: { deckNumber: "asc" },
-      select: { id: true, deckNumber: true, status: true, fromChapter: true, toChapter: true, ofChapters: true, themeKey: true, themeTone: true, orderProjectId: true, plan: true, checks: true, lastError: true, lockedUntil: true, startedAt: true, completedAt: true, updatedAt: true, refusals: true, methodList: true, photos: true, allowAppScreens: true, templateKey: true },
+      select: { id: true, deckNumber: true, status: true, fromChapter: true, toChapter: true, ofChapters: true, themeKey: true, themeTone: true, orderProjectId: true, plan: true, checks: true, lastError: true, lockedUntil: true, startedAt: true, completedAt: true, updatedAt: true, refusals: true, failedSteps: true, methodList: true, photos: true, allowAppScreens: true, templateKey: true },
     }),
     db.aiUsageLog.groupBy({ by: ["step"], where: { projectId: info.id, subsystem: "presentation" }, _sum: { costNaira: true } }),
     deckEstimateSeconds(),
@@ -827,6 +836,7 @@ export async function presentationState(reportProjectDbId: string, opts: { resta
     const order = r.orderProjectId ? allowance.orders.find((o) => o.id === r.orderProjectId) : null;
     const plan = r.plan as unknown as StoredPlan | null;
     const cost = costs.filter((c) => c.step.startsWith(`deck${r.deckNumber}_`)).reduce((a, c) => a + (c._sum.costNaira ?? 0), 0);
+    const stage: DeckStage = !r.methodList ? "methods" : plan?.slides?.length ? "photos" : "plan";
     return {
       deckNumber: r.deckNumber,
       status: r.status,
@@ -845,10 +855,23 @@ export async function presentationState(reportProjectDbId: string, opts: { resta
       costNaira: Math.round(cost * 100) / 100,
       refusals: r.refusals,
       onTemplate: Boolean(r.templateKey),
-      stage: !r.methodList ? "methods" : plan?.slides?.length ? "photos" : "plan",
+      stage,
       photos: r.status === "COMPLETED" ? photoViews(r.photos as unknown as DeckPhotos | null, (r.checks as unknown as StoredDeckChecks | null)?.shown) : [],
       diagramFor: r.status === "COMPLETED" && drawnArchitecture(r) ? (methodsOf(r)?.architectureSection ?? "") : null,
       screens: isProgressDefence(rangeOf(r)) && methodsOf(r)?.screens.length ? { count: methodsOf(r)!.screens.length, allowed: r.allowAppScreens } : null,
+      timing: ACTIVE.includes(r.status)
+        ? {
+            phase: "PARTS",
+            startedAt: r.startedAt.toISOString(),
+            stepStartedAt: r.updatedAt.toISOString(),
+            serverNow: new Date(now).toISOString(),
+            parts: DECK_STAGES.map((k) => DECK_STAGE_SHARE[k]),
+            partCursor: DECK_STAGES.indexOf(stage),
+            attempt: 1 + r.failedSteps + (stage === "plan" ? r.refusals : 0),
+            times: { planMs: 0, partMs: (estimateSeconds * 1000) / DECK_STAGES.length },
+            planFirst: false,
+          }
+        : null,
     };
   });
   const canStartNew =

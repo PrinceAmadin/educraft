@@ -14,6 +14,7 @@ import { JOURNAL_TEXT } from "@/lib/publication/journal-rules";
 import { formatDateTime } from "@/lib/utils";
 import type { PaperView } from "@/lib/publication/paper-run";
 import type { PaperCheck } from "@/lib/publication/paper-rules";
+import { RunProgress, useRefreshWhen } from "@/components/generation/RunProgress";
 
 /** Every sentence on this card, for the founder to read in one place. */
 export const PAPERS_CARD_TEXT = {
@@ -28,7 +29,7 @@ export const PAPERS_CARD_TEXT = {
   write: (n: number) => `Write paper ${n}`,
   confirmWrite: (n: number) => ({
     title: `Write paper ${n} now?`,
-    description: "This spends Claude credits: about ₦500 to ₦1,000, depending on the length of the report. It usually takes a few minutes and runs on the server, so you can leave the page.",
+    description: "This spends Claude credits: about ₦500 to ₦1,000, depending on the length of the report. It usually takes two to four minutes and runs on the server, so you can leave the page.",
     confirmLabel: "Write it",
   }),
   confirmRewrite: (n: number) => ({
@@ -39,7 +40,9 @@ export const PAPERS_CARD_TEXT = {
   planning: "Reading the report and planning the paper",
   writing: (part: number, parts: number) => `Writing part ${Math.min(part + 1, parts)} of ${parts}`,
   stopped: "The run went quiet. It carries on by itself when this tab is open.",
-  failed: "The run stopped.",
+  failed: "The paper stopped before it was finished.",
+  failedSpecialist: "The office has been told and will start it again. You will be told when there is a draft to read.",
+  attempt: (n: number, part: boolean) => (part ? `Writing this part again, attempt ${n}.` : `Planning again, attempt ${n}. The last plan had a fault HQ could not fix by itself.`),
   tryAgain: "Try again",
   download: "Download .docx",
   checkAgain: "Check again",
@@ -54,7 +57,7 @@ export const PAPERS_CARD_TEXT = {
   specialistIntro: "Press Write paper and EduCraft drafts the paper from the client's report (on the Brief tab). It runs on the server, so you can leave the page. When it is written, read it against the report: send it to QA from here if it is right, or correct it in Word and upload your version.",
   specialistConfirm: (n: number) => ({
     title: `Write paper ${n} now?`,
-    description: "EduCraft drafts the paper from the client's report. It usually takes a few minutes and runs on the server, so you can leave the page.",
+    description: "EduCraft drafts the paper from the client's report. It usually takes two to four minutes and runs on the server, so you can leave the page.",
     confirmLabel: "Write it",
   }),
   askCoo: "To write this paper again, ask the COO.",
@@ -212,22 +215,25 @@ function PaperBlock({ view, endpoint, projectCode, handIn, onChange, specialist,
         ) : null}
       </div>
 
-      {running ? (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-          <LuLoaderCircle className="h-4 w-4 animate-spin text-primary" aria-hidden />
-          {view.stopped ? PAPERS_CARD_TEXT.stopped : view.status === "WRITING" ? PAPERS_CARD_TEXT.writing(view.partCursor, view.partCount) : PAPERS_CARD_TEXT.planning}
-        </p>
+      {view.timing ? (
+        <RunProgress
+          timing={view.timing}
+          stages={[PAPERS_CARD_TEXT.planning, ...Array.from({ length: view.status === "WRITING" ? view.partCount : 0 }, (_, i) => PAPERS_CARD_TEXT.writing(i, view.partCount))]}
+          current={view.status === "WRITING" ? 1 + view.partCursor : 0}
+          note={view.stopped ? PAPERS_CARD_TEXT.stopped : null}
+          warn={view.timing.attempt > 1 ? PAPERS_CARD_TEXT.attempt(view.timing.attempt, view.status === "WRITING") : null}
+        />
       ) : null}
 
       {view.status === "FAILED" ? (
         <p className="flex items-start gap-2 text-sm text-danger">
           <LuCircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           <span>
-            {PAPERS_CARD_TEXT.failed} {view.lastError}
+            {PAPERS_CARD_TEXT.failed} {specialist ? PAPERS_CARD_TEXT.failedSpecialist : view.lastError}
           </span>
         </p>
       ) : null}
-      {running && view.lastError ? <p className="text-xs text-muted-foreground">{view.lastError}</p> : null}
+      {running && view.lastError && !specialist ? <p className="text-xs text-muted-foreground">{view.lastError}</p> : null}
 
       {view.focus || view.sourceLabel || view.journal ? (
         <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
@@ -301,7 +307,7 @@ function PaperBlock({ view, endpoint, projectCode, handIn, onChange, specialist,
         <AuthorApprovalForm view={view} busy={busy === "approve"} onSave={(body) => post({ action: "approve", paper: n, ...body }, "approve")} />
       ) : null}
 
-      {!running && specialist && view.status !== "NOT_STARTED" ? <p className="text-sm text-muted-foreground">{PAPERS_CARD_TEXT.askCoo}</p> : null}
+      {!running && specialist && view.status === "COMPLETED" ? <p className="text-sm text-muted-foreground">{PAPERS_CARD_TEXT.askCoo}</p> : null}
 
       {!running && (!specialist || view.status === "NOT_STARTED") ? (
         <div className="space-y-3">
@@ -376,6 +382,8 @@ export function PapersCard({ endpoint, projectCode, specialist = false }: { endp
     const t = setInterval(() => void load(), 5000);
     return () => clearInterval(t);
   }, [anyRunning, load]);
+
+  useRefreshWhen(data ? data.papers.map((p) => p.status).join() : null);
 
   return (
     <div className="space-y-4">

@@ -77,6 +77,9 @@ import {
   type PaperJournal,
 } from "./journal-rules";
 import { PaperSourceError, paperMedia, pdfAttachment, resolvePaperSource } from "./paper-source";
+import { DEFAULT_STEP_TIMES, type RunTiming } from "@/lib/generation/run-progress";
+import { usualStepTimes } from "@/lib/services/run-timing";
+import { notifyRunStopped } from "@/lib/services/run-stopped";
 
 const TEMPLATE_PATH = path.join(process.cwd(), "prompts", "publication", "MASTER PUBLICATION PAPER GENERATION TEMPLATE.docx");
 /** A lease longer than a function can live (300 s): the slice that holds it cannot be outlived by it. */
@@ -455,6 +458,10 @@ export async function runPaperSlice(runId: string, ctx: { invokedAt: number; hop
   } finally {
     await db.paperRun.updateMany({ where: { id: runId, lockedUntil: until }, data: { lockedUntil: null } }).catch(() => undefined);
   }
+  const ended = await db.paperRun.findUnique({ where: { id: runId }, select: { status: true, lastError: true, paperNumber: true, startedById: true, project: { select: { projectId: true } } } }).catch(() => null);
+  if (ended?.status === "FAILED") {
+    await notifyRunStopped({ projectCode: ended.project.projectId, what: `Paper ${ended.paperNumber}`, reason: ended.lastError, tab: "papers", startedById: ended.startedById });
+  }
   // Vercel refuses a chain more than five functions deep; past that, the next read of the tab carries on.
   if (more && ctx.hop < MAX_HOPS()) await scheduleSlice(runId, ctx.hop + 1).catch((e) => console.error("[paper] could not hand over", e));
 }
@@ -587,6 +594,8 @@ export interface PaperView {
   journal: { id: string | null; name: string } | null;
   highlights: string[];
   approval: AuthorApproval | null;
+  /** While it is being written: what the progress bar is worked out from. */
+  timing: RunTiming | null;
 }
 
 /** The order's papers for the tab. A run whose chain broke is carried on here (never more than once a minute). */
@@ -597,17 +606,18 @@ export async function paperViews(projectDbId: string, opts: { restartStalled?: b
     db.journalProfile.findMany({ where: { archivedAt: null }, orderBy: { name: "asc" }, select: { id: true, name: true, rules: true } }),
     db.paperRun.findMany({
       where: { projectId: projectDbId },
-      select: { id: true, paperNumber: true, status: true, requestedFocus: true, sourceLabel: true, plan: true, journal: true, authorApproval: true, partCursor: true, partCount: true, checks: true, lastError: true, lockedUntil: true, startedAt: true, completedAt: true, updatedAt: true },
+      select: { id: true, paperNumber: true, status: true, requestedFocus: true, sourceLabel: true, plan: true, journal: true, authorApproval: true, partCursor: true, partCount: true, checks: true, lastError: true, lockedUntil: true, startedAt: true, completedAt: true, updatedAt: true, failedSteps: true },
     }),
     db.aiUsageLog.groupBy({ by: ["step"], where: { projectId: projectDbId, subsystem: "publication" }, _sum: { costNaira: true } }),
   ]);
   const now = Date.now();
+  const times = runs.some((r) => ACTIVE.includes(r.status)) ? await usualStepTimes("publication", (step) => /^paper\d+_plan$/.test(step)) : DEFAULT_STEP_TIMES;
   const papers: PaperView[] = [];
   for (let n = 1; n <= Math.max(ordered, ...runs.map((r) => r.paperNumber)); n++) {
     const run = runs.find((r) => r.paperNumber === n);
     const cost = costs.filter((c) => c.step.startsWith(`paper${n}_`)).reduce((a, c) => a + (c._sum.costNaira ?? 0), 0);
     if (!run) {
-      papers.push({ paper: n, status: "NOT_STARTED", stopped: false, title: null, focus: null, requestedFocus: null, sourceLabel: null, partCursor: 0, partCount: 0, lastError: null, startedAt: null, completedAt: null, checks: null, summary: null, costNaira: cost, journal: null, highlights: [], approval: null });
+      papers.push({ paper: n, status: "NOT_STARTED", stopped: false, title: null, focus: null, requestedFocus: null, sourceLabel: null, partCursor: 0, partCount: 0, lastError: null, startedAt: null, completedAt: null, checks: null, summary: null, costNaira: cost, journal: null, highlights: [], approval: null, timing: null });
       continue;
     }
     const plan = run.plan as Partial<PaperPlan> | null;
@@ -633,6 +643,19 @@ export async function paperViews(projectDbId: string, opts: { restartStalled?: b
       journal: readPaperJournal(run.journal),
       highlights: plan?.highlights ?? [],
       approval: readApproval(run.authorApproval),
+      timing: ACTIVE.includes(run.status)
+        ? {
+            phase: run.status === "WRITING" ? "PARTS" : run.status === "PLANNING" || run.lockedUntil ? "PLAN" : "WAITING",
+            startedAt: run.startedAt.toISOString(),
+            stepStartedAt: run.updatedAt.toISOString(),
+            serverNow: new Date(now).toISOString(),
+            parts: run.status === "WRITING" && plan?.sections ? paperParts(plan.sections).map((part) => part.reduce((a, i) => a + (plan.sections![i]?.words ?? 0), 0)) : [],
+            partCursor: run.partCursor,
+            attempt: 1 + run.failedSteps + (run.status === "WRITING" ? 0 : ((run.plan as { refusals?: number } | null)?.refusals ?? 0)),
+            times,
+            planFirst: true,
+          }
+        : null,
     });
   }
   return { papers, ordered, journals: profiles.map((j) => ({ id: j.id, name: j.name, missing: missingRules(readRules(j.rules)) })) };

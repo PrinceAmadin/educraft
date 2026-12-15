@@ -61,6 +61,9 @@ import { entFormatChecks, readEntDocx } from "./ent-format";
 import { entAttachments, readEntSource } from "./ent-source";
 import { entLogoFor, entLogoView } from "./ent-logo";
 import { naira, type EntInputs, type EntModel } from "./finance";
+import type { RunTiming } from "@/lib/generation/run-progress";
+import { usualStepTimes } from "@/lib/services/run-timing";
+import { notifyRunStopped } from "@/lib/services/run-stopped";
 
 const TEMPLATE_PATH = path.join(process.cwd(), "prompts", "ent", "FEASIBILITY REPORT TEMPLATE.docx");
 const SHARED_RULES = ["voice_rules.md", "anti_ai_rules.md"].map((f) => path.join(process.cwd(), "prompts", "shared", f));
@@ -434,6 +437,10 @@ export async function runEntSlice(runId: string, ctx: { invokedAt: number; hop: 
   } finally {
     await db.businessReportRun.updateMany({ where: { id: runId, lockedUntil: until }, data: { lockedUntil: null } }).catch(() => undefined);
   }
+  const ended = await db.businessReportRun.findUnique({ where: { id: runId }, select: { status: true, lastError: true, startedById: true, project: { select: { projectId: true } } } }).catch(() => null);
+  if (ended?.status === "FAILED") {
+    await notifyRunStopped({ projectCode: ended.project.projectId, what: "The ENT report", reason: ended.lastError, tab: "ent", startedById: ended.startedById });
+  }
   if (more && ctx.hop < maxHops(5)) await scheduleSlice(runId, ctx.hop + 1).catch((e) => console.error("[ent] could not hand over", e));
 }
 
@@ -535,6 +542,8 @@ export interface EntView {
   headline: { capital: number; revenueY1: number; revenueY5: number; netY1: number; netY5: number; breakEvenYear: number | null } | null;
   checks: StoredEntChecks | null;
   summary: { failed: number; warned: number; passed: number } | null;
+  /** While it is being written: what the progress bar is worked out from. */
+  timing: RunTiming | null;
 }
 
 /** The order's ENT report for the tab. A run whose chain broke is carried on here (never more than once a minute). */
@@ -549,7 +558,7 @@ export async function entView(projectDbId: string, opts: { restartStalled?: bool
   const missingView = missing.map((field) => ({ field, label: ENT_BRIEF_FIELDS[field], fillable: ENT_FILLABLE.includes(field) }));
   const costNaira = Math.round((cost._sum.costNaira ?? 0) * 100) / 100;
   if (!run) {
-    return { status: "NOT_STARTED", stopped: false, brief, missing: missingView, logo, sourceLabel: null, subtitle: null, partCursor: 0, partCount: 0, lastError: null, refused: [], startedAt: null, completedAt: null, costCapNaira: null, costNaira, headline: null, checks: null, summary: null };
+    return { status: "NOT_STARTED", stopped: false, brief, missing: missingView, logo, sourceLabel: null, subtitle: null, partCursor: 0, partCount: 0, lastError: null, refused: [], startedAt: null, completedAt: null, costCapNaira: null, costNaira, headline: null, checks: null, summary: null, timing: null };
   }
   const now = Date.now();
   const quiet = ACTIVE.includes(run.status) && (!run.lockedUntil || run.lockedUntil.getTime() < now) && now - run.updatedAt.getTime() > QUIET_MS;
@@ -578,6 +587,19 @@ export async function entView(projectDbId: string, opts: { restartStalled?: bool
       : null,
     checks,
     summary: checks ? entChecksSummary(checks.items) : null,
+    timing: ACTIVE.includes(run.status)
+      ? {
+          phase: run.status === "WRITING" ? "PARTS" : run.status === "MODELLING" || run.lockedUntil ? "PLAN" : "WAITING",
+          startedAt: run.startedAt.toISOString(),
+          stepStartedAt: run.updatedAt.toISOString(),
+          serverNow: new Date(now).toISOString(),
+          parts: entParts().map((part) => part.reduce((a, s) => a + s.words, 0)),
+          partCursor: run.partCursor,
+          attempt: 1 + run.failedSteps + (run.status === "WRITING" ? 0 : (stored?.refusals ?? 0)),
+          times: await usualStepTimes(SUBSYSTEM, (step) => step.startsWith("ent_inputs")),
+          planFirst: true,
+        }
+      : null,
   };
 }
 

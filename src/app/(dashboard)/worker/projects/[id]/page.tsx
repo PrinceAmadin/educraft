@@ -11,7 +11,8 @@ import { ensureChapterDrafts } from "@/lib/services/chapter-review";
 import { approvedVersion, CHAPTER_REVIEW_TEXT } from "@/lib/chapter-review";
 import { OrderDetailsNotice } from "@/components/projects/OrderDetailsNotice";
 import { fileHref } from "@/lib/files/links";
-import { WorkerAssignmentActions } from "@/components/worker/WorkerAssignmentActions";
+import { NextStepCard } from "@/components/projects/handoff/NextStepCard";
+import { nextActionFor } from "@/lib/services/next-action";
 import { ResearchPanel } from "@/components/worker/ResearchPanel";
 import { WorkerDeliverablesPanel } from "@/components/worker/WorkerDeliverablesPanel";
 import { DataPauseReviewCard } from "@/components/worker/DataPauseReviewCard";
@@ -28,7 +29,7 @@ import { generationDashboardFor } from "@/lib/services/generation-dashboard";
 import { approvedAimAndObjectives } from "@/lib/research/source-stage-actions";
 import { ApprovedAimObjectives } from "@/components/projects/mode/ApprovedAimObjectives";
 import { deriveResearchPanelGenerationState } from "@/lib/generation/research-panel-state";
-import { ProjectTabs } from "@/components/projects/ProjectTabs";
+import { ProjectTabs, type ProjectTab } from "@/components/projects/ProjectTabs";
 import { StatusBadge } from "@/components/projects/StatusBadge";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { LuInbox } from "react-icons/lu";
@@ -87,6 +88,7 @@ export default async function WorkerAssignmentPage({
   const clientFiles = project.files.filter((f) => f.category === "from_client" || f.category === "department_outline" || f.category === "manuscript");
   // Links pasted before uploads existed; new work lives in Documents.
   const earlierLinks = project.files.filter((f) => f.category === "from_worker" && !f.deliverableId);
+  // The card at the top shows the note on work that was sent back.
   const showRevisionFeedback = project.status === "REVISION_NEEDED" && project.qaNotes;
   const routeBase = `/api/worker/projects/${encodeURIComponent(project.projectId)}`;
   // A publication paper is written from an existing report that already holds every source: no research step.
@@ -166,110 +168,7 @@ export default async function WorkerAssignmentPage({
     ? { audience: "specialist" as const, ...reportReviewSummary(reviewChapters) }
     : null;
 
-  return (
-    <div className="space-y-5">
-      <Link
-        href="/worker/projects"
-        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:underline"
-      >
-        <ArrowLeft className="size-4" aria-hidden />
-        My projects
-      </Link>
-
-      <div className="surface p-4 sm:p-5">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="font-mono text-xl font-bold tracking-tight text-foreground">
-            {project.projectId}
-          </h1>
-          <StatusBadge status={project.status} />
-          {project.revisionCount > 0 ? (
-            <span className="rounded-full bg-gold/10 px-2 py-0.5 text-xs font-medium text-gold">
-              Revision #{project.revisionCount}
-            </span>
-          ) : null}
-        </div>
-        <p className="mt-1 text-sm text-foreground">
-          {project.service.serviceName}
-          {project.projectTitle ? (
-            <span className="text-muted-foreground"> · {project.projectTitle}</span>
-          ) : null}
-        </p>
-
-        <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-t border-border pt-4 text-sm sm:grid-cols-3">
-          <Field label="Department">
-            {project.client.department}
-            {project.client.university?.abbreviation
-              ? ` · ${project.client.university.abbreviation}`
-              : ""}
-          </Field>
-          <Field label={finished?.kind === "delivered" ? "Delivered" : "Deadline"}>
-            <span className={!clockStop && info.urgency === "overdue" ? "text-danger font-medium" : undefined}>
-              {finished ? finished.label : formatDate(deadline)}
-              {!finished && !clockStop && info.daysLeft !== null ? ` · ${info.label}` : ""}
-            </span>
-            {clockStop ? (
-              <span className="mt-1 block text-xs text-info">
-                {clockStop.label} · {clockStop.detail.toLowerCase()}. The date moves on by the days paused.
-              </span>
-            ) : null}
-          </Field>
-          {project.expressWorkerShare && project.expressWorkerShare > 0 ? (
-            <Field label="Express bonus">
-              <span className="font-mono tabular-nums">{formatNaira(project.expressWorkerShare)}</span>
-              <span className="mt-1 block text-xs text-muted-foreground">
-                {project.expressOnTime === true
-                  ? "Earned: you handed it in by the express date. Paid with this job."
-                  : project.expressOnTime === false
-                    ? "Missed: it was handed in after the express date."
-                    : project.expressDueAt
-                      ? `Hand the work in by ${formatDateTime(project.expressDueAt)} to earn it.`
-                      : "The express clock starts when the client pays."}
-              </span>
-            </Field>
-          ) : null}
-          {project.referencingStyle ? (
-            <Field label="Referencing">
-              {REFERENCING_LABELS[project.referencingStyle] ?? project.referencingStyle}
-            </Field>
-          ) : null}
-          {project.chapterCount != null ? (
-            <Field label="Chapters">{String(project.chapterCount)}</Field>
-          ) : null}
-          {project.minimumPages ? <Field label="Min pages">{project.minimumPages}</Field> : null}
-          {project.supervisorName ? (
-            <Field label="Supervisor">{project.supervisorName}</Field>
-          ) : null}
-          {project.otherSupervisors ? <Field label="Co-supervisor">{project.otherSupervisors}</Field> : null}
-        </dl>
-      </div>
-
-      {showRevisionFeedback ? (
-        <div className="rounded-2xl bg-danger/10 p-4">
-          <p className="flex items-center gap-2 text-sm font-semibold text-danger">
-            <LuTriangleAlert className="size-4" aria-hidden />
-            QA feedback — revision needed
-          </p>
-          <p className="mt-2 whitespace-pre-wrap text-sm text-foreground">{project.qaNotes}</p>
-        </div>
-      ) : null}
-
-      {dashboard ? (
-        // D6: the pause lives on the Report tab; this line makes sure the worker sees that the client sent files.
-        pause?.status === "SUBMITTED" ? (
-          <a href="?tab=report" className="flex items-center gap-2 rounded-2xl bg-gold/10 p-4 text-sm font-semibold text-foreground hover:underline focus-visible:underline focus-visible:outline-none">
-            <LuTriangleAlert className="size-4 shrink-0 text-gold" aria-hidden />
-            The client sent data files — check them in Report.
-          </a>
-        ) : null
-      ) : (
-        pauseCard
-      )}
-
-      <WorkerAssignmentActions projectCode={project.projectId} status={project.status} />
-
-      <ProjectTabs
-        initial={searchParams.tab}
-        tabs={[
+  const tabs: ProjectTab[] = [
           {
             id: "brief",
             label: "Brief",
@@ -425,8 +324,93 @@ export default async function WorkerAssignmentPage({
               </div>
             ),
           },
-        ]}
-      />
+  ];
+  const next = await nextActionFor(project.id);
+
+  return (
+    <div className="space-y-5">
+      <Link
+        href="/worker/projects"
+        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:underline"
+      >
+        <ArrowLeft className="size-4" aria-hidden />
+        My projects
+      </Link>
+
+      <div>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="font-mono text-xl font-bold tracking-tight text-foreground">
+            {project.projectId}
+          </h1>
+          <StatusBadge status={project.status} />
+          {project.revisionCount > 0 ? (
+            <span className="rounded-full bg-gold/10 px-2 py-0.5 text-xs font-medium text-gold">
+              Revision #{project.revisionCount}
+            </span>
+          ) : null}
+        </div>
+        <p className="mt-1 text-sm text-foreground">
+          {project.service.serviceName}
+          {project.projectTitle ? (
+            <span className="text-muted-foreground"> · {project.projectTitle}</span>
+          ) : null}
+        </p>
+      </div>
+
+      {next ? <NextStepCard side="worker" projectCode={project.projectId} view={next.worker} steps={next.steps} tabs={tabs.map((t) => t.id)} /> : null}
+
+      <div className="surface p-4 sm:p-5">
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
+          <Field label="Department">
+            {project.client.department}
+            {project.client.university?.abbreviation
+              ? ` · ${project.client.university.abbreviation}`
+              : ""}
+          </Field>
+          <Field label={finished?.kind === "delivered" ? "Delivered" : "Deadline"}>
+            <span className={!clockStop && info.urgency === "overdue" ? "text-danger font-medium" : undefined}>
+              {finished ? finished.label : formatDate(deadline)}
+              {!finished && !clockStop && info.daysLeft !== null ? ` · ${info.label}` : ""}
+            </span>
+            {clockStop ? (
+              <span className="mt-1 block text-xs text-info">
+                {clockStop.label} · {clockStop.detail.toLowerCase()}. The date moves on by the days paused.
+              </span>
+            ) : null}
+          </Field>
+          {project.expressWorkerShare && project.expressWorkerShare > 0 ? (
+            <Field label="Express bonus">
+              <span className="font-mono tabular-nums">{formatNaira(project.expressWorkerShare)}</span>
+              <span className="mt-1 block text-xs text-muted-foreground">
+                {project.expressOnTime === true
+                  ? "Earned: you handed it in by the express date. Paid with this job."
+                  : project.expressOnTime === false
+                    ? "Missed: it was handed in after the express date."
+                    : project.expressDueAt
+                      ? `Hand the work in by ${formatDateTime(project.expressDueAt)} to earn it.`
+                      : "The express clock starts when the client pays."}
+              </span>
+            </Field>
+          ) : null}
+          {project.referencingStyle ? (
+            <Field label="Referencing">
+              {REFERENCING_LABELS[project.referencingStyle] ?? project.referencingStyle}
+            </Field>
+          ) : null}
+          {project.chapterCount != null ? (
+            <Field label="Chapters">{String(project.chapterCount)}</Field>
+          ) : null}
+          {project.minimumPages ? <Field label="Min pages">{project.minimumPages}</Field> : null}
+          {project.supervisorName ? (
+            <Field label="Supervisor">{project.supervisorName}</Field>
+          ) : null}
+          {project.otherSupervisors ? <Field label="Co-supervisor">{project.otherSupervisors}</Field> : null}
+        </dl>
+      </div>
+
+      {dashboard ? null : pauseCard}
+
+      <ProjectTabs initial={searchParams.tab} tabs={tabs} />
     </div>
   );
 }

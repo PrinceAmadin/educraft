@@ -11,6 +11,8 @@ import {
   type WorkerProjectFacts,
 } from "@/lib/worker-metrics";
 import { NOT_SUB_ORDER } from "@/lib/presentation/sub-order";
+import { nextActionsFor } from "@/lib/services/next-action";
+import type { NextAction } from "@/lib/operations/next-action";
 
 /** The Worker row for the signed-in worker user. */
 export async function getWorkerByUserId(userId: string) {
@@ -61,7 +63,11 @@ export interface WorkerAssignmentRow {
   late: boolean;
   /** Express (8 Dec 2026): the bonus for handing it in by the express date. */
   express: { bonus: number; dueAt: string | null; state: "possible" | "earned" | "missed" } | null;
+  /** What happens now, from `next-action.ts`: "Your turn: read the draft of Paper 1", "With QA". */
+  next: { title: string; yours: boolean } | null;
 }
+
+const nextLine = (n: NextAction | undefined): WorkerAssignmentRow["next"] => (n ? { title: n.worker.title, yours: n.worker.yours } : null);
 
 function expressForRow(p: { expressWorkerShare?: number | null; expressDueAt?: Date | null; expressOnTime?: boolean | null }): WorkerAssignmentRow["express"] {
   if (!(p.expressWorkerShare && p.expressWorkerShare > 0)) return null;
@@ -138,6 +144,7 @@ export async function getWorkerDashboard(workerId: string): Promise<WorkerDashbo
     // An express bonus counts once it was earned (handed in by the express date).
     .reduce((s, p) => s + (p.workerPayout ?? 0) + (p.expressOnTime === true ? (p.expressWorkerShare ?? 0) : 0), 0);
 
+  const nextOf = await nextActionsFor(worker.projects.filter((p) => WORKER_ACTIVE_STATUSES.includes(p.status)).map((p) => p.id));
   const assignments: WorkerAssignmentRow[] = worker.projects
     .filter((p) => WORKER_ACTIVE_STATUSES.includes(p.status))
     .map((p) => {
@@ -156,6 +163,7 @@ export async function getWorkerDashboard(workerId: string): Promise<WorkerDashbo
         finished: null,
         late: false,
         express: expressForRow(p),
+        next: nextLine(nextOf.get(p.id)),
       };
     })
     .sort((a, b) => {
@@ -217,6 +225,8 @@ export async function listWorkerProjects(
     db.project.count({ where: finishedWhere }),
   ]);
 
+  // Finished work has nothing left to say: its line is when it was delivered.
+  const nextOf = view === "active" ? await nextActionsFor(projects.map((p) => p.id)) : new Map<string, NextAction>();
   const rows = projects.map((p) => {
     const { pause, deadline, finished: done } = deadlineView(p);
     return {
@@ -231,6 +241,7 @@ export async function listWorkerProjects(
       finished: done ? done.label : null,
       late: Boolean(done?.daysLate),
       express: expressForRow(p),
+      next: nextLine(nextOf.get(p.id)),
     };
   });
   // The work still to do reads soonest deadline first.

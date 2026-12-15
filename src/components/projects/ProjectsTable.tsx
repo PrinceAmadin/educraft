@@ -26,9 +26,20 @@ import {
 import { cn, formatDate, formatNaira } from "@/lib/utils";
 import type { ProjectListRow } from "@/lib/services/projects";
 import type { StatusAge } from "@/lib/operations/pipeline-stages";
+import { TURN_LABEL, type Turn } from "@/lib/operations/next-action";
 
 /** A list row with how long it has sat in its status (computed by the page from the expected hours). */
-export type ProjectListRowWithAge = ProjectListRow & { age: StatusAge };
+export type ProjectListRowWithAge = ProjectListRow & { age: StatusAge; next: { turn: Turn; title: string } | null };
+
+/** Whose turn it is, under the status. The people reading this list are the office. */
+function TurnLine({ next, full }: { next: ProjectListRowWithAge["next"]; full?: boolean }) {
+  if (!next || next.turn === "NOBODY") return null;
+  return (
+    <span title={next.title} className={cn("block text-xs", next.turn === "COO" ? "font-semibold text-primary" : "text-muted-foreground")}>
+      {full ? next.title : next.turn === "COO" ? "Your turn" : next.turn === "HQ" ? TURN_LABEL.HQ : `With: ${TURN_LABEL[next.turn].toLowerCase()}`}
+    </span>
+  );
+}
 
 const DEADLINE_TEXT = {
   none: "text-muted-foreground",
@@ -142,6 +153,9 @@ export function ProjectsTable({ rows }: { rows: ProjectListRowWithAge[] }) {
                   {row.client.department ? ` · ${row.client.department}` : ""} · {row.service.serviceName}
                 </p>
 
+                <div className="mt-2">
+                  <TurnLine next={row.next} full />
+                </div>
                 <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
                   <span className="text-muted-foreground">{row.worker ? row.worker.fullName : "Unassigned"}</span>
                   {finished ? (
@@ -223,8 +237,11 @@ export function ProjectsTable({ rows }: { rows: ProjectListRowWithAge[] }) {
                       </div>
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground">{row.service.serviceName}</TableCell>
-                    <TableCell>
+                    <TableCell className="whitespace-nowrap">
                       <StatusBadge status={row.status} short />
+                      <div className="mt-1">
+                        <TurnLine next={row.next} />
+                      </div>
                     </TableCell>
                     <TableCell className="text-sm">{row.worker ? row.worker.fullName : <span className="text-subtle">Unassigned</span>}</TableCell>
                     <TableCell className="text-sm">

@@ -11,8 +11,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime } from "@/lib/utils";
 import { allThemes, customThemeKey, deckTheme, isCustomThemeKey, type ThemeKey, type ThemeTone } from "@/lib/presentation/themes";
 import type { DeckView, PresentationState, StoredDeckChecks } from "@/lib/presentation/deck-run";
-import { MAX_PLAN_ATTEMPTS } from "@/lib/presentation/slide-types";
-import { ProgressBar } from "@/components/generation/ProgressBar";
+import { DECK_STAGES, MAX_PLAN_ATTEMPTS } from "@/lib/presentation/slide-types";
+import { RunProgress, useRefreshWhen } from "@/components/generation/RunProgress";
 
 /** Every sentence on this card, for the founder to read in one place. */
 export const PRESENTATION_CARD_TEXT = {
@@ -80,10 +80,7 @@ export const PRESENTATION_CARD_TEXT = {
   included: "Included in the order",
   cost: (naira: number) => `Claude cost so far: ₦${naira.toLocaleString("en-NG", { maximumFractionDigits: 2 })}`,
   loadError: "The slides could not be loaded.",
-  progressLabel: "Deck progress",
   attempt: (n: number, of: number) => `Planning again, attempt ${n} of ${of}. The last plan had a fault HQ could not fix by itself.`,
-  elapsed: (spent: string, usual: string) => `${spent} so far · usually about ${usual}`,
-  overdue: (spent: string) => `${spent} so far · taking longer than usual`,
   builtIn: (t: string) => `Built in ${t}`,
   stoppedAfter: (t: string) => `Stopped after ${t}`,
   addHeading: "Add slides to this report",
@@ -453,7 +450,15 @@ function DeckBlock({ deck, endpoint, projectCode, handIn, standalone, state, spe
         ) : null}
       </div>
 
-      {running ? <DeckProgress deck={deck} estimateSeconds={state.estimateSeconds} /> : null}
+      {deck.timing ? (
+        <RunProgress
+          timing={deck.timing}
+          stages={DECK_STAGES.map((k) => PRESENTATION_CARD_TEXT.stages[k])}
+          current={DECK_STAGES.indexOf(deck.stage)}
+          note={deck.stopped ? PRESENTATION_CARD_TEXT.stopped : null}
+          warn={deck.refusals > 0 ? PRESENTATION_CARD_TEXT.attempt(Math.min(deck.refusals + 1, MAX_PLAN_ATTEMPTS), MAX_PLAN_ATTEMPTS) : null}
+        />
+      ) : null}
       {deck.status === "COMPLETED" && deck.completedAt ? (
         <p className="text-xs text-muted-foreground">{PRESENTATION_CARD_TEXT.builtIn(duration(Date.parse(deck.completedAt) - Date.parse(deck.startedAt)))}</p>
       ) : null}
@@ -700,40 +705,6 @@ function duration(ms: number): string {
   return `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
-/**
- * A deck being planned: a bar that fills against how long decks usually take
- * (held at 95% until it is done), the time so far, and which attempt this is
- * when a plan was sent back. The clock ticks every second between polls.
- */
-function DeckProgress({ deck, estimateSeconds }: { deck: DeckView; estimateSeconds: number }) {
-  const [now, setNow] = React.useState(() => Date.now());
-  React.useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
-  const spentMs = now - Date.parse(deck.startedAt);
-  const usualMs = Math.max(30, estimateSeconds) * 1000;
-  // Waiting to start reads 0 to 5%; planning moves against the usual time, held under 95% until the
-  // deck is really built (a plan sent back runs a little longer, never backwards).
-  const pct = Math.round(deck.status === "PENDING" ? Math.min(5, spentMs / 2000) : Math.min(95, 5 + (spentMs / usualMs) * 90));
-  return (
-    <div className="space-y-2" role="status">
-      <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <LuLoaderCircle className="h-4 w-4 animate-spin text-primary" aria-hidden />
-        {deck.stopped ? PRESENTATION_CARD_TEXT.stopped : PRESENTATION_CARD_TEXT.stages[deck.stage]}
-      </p>
-      <div className="flex max-w-xl items-center gap-3">
-        <ProgressBar value={pct} label={PRESENTATION_CARD_TEXT.progressLabel} tone={deck.refusals ? "gold" : "primary"} className="flex-1" />
-        <span className="w-11 shrink-0 text-right font-mono text-sm font-medium tabular-nums text-foreground">{pct}%</span>
-      </div>
-      <p className="font-mono text-xs text-muted-foreground">
-        {spentMs > usualMs * 1.5 ? PRESENTATION_CARD_TEXT.overdue(duration(spentMs)) : PRESENTATION_CARD_TEXT.elapsed(duration(spentMs), duration(usualMs))}
-      </p>
-      {deck.refusals > 0 ? <p className="text-xs text-gold">{PRESENTATION_CARD_TEXT.attempt(Math.min(deck.refusals + 1, MAX_PLAN_ATTEMPTS), MAX_PLAN_ATTEMPTS)}</p> : null}
-    </div>
-  );
-}
-
 /** The Presentation tab of a report: build, follow, check, re-theme and download its defence decks. */
 export function PresentationCard({ endpoint, projectCode, specialist = false }: { endpoint: string; projectCode: string; specialist?: boolean }) {
   const [state, setState] = React.useState<(PresentationState & CardExtras) | null>(null);
@@ -753,6 +724,8 @@ export function PresentationCard({ endpoint, projectCode, specialist = false }: 
       setError(PRESENTATION_CARD_TEXT.loadError);
     }
   }, [endpoint]);
+
+  useRefreshWhen(state ? state.decks.map((d) => d.status).join() : null);
 
   React.useEffect(() => {
     void load();

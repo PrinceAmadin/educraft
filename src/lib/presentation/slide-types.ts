@@ -460,3 +460,8 @@ export function repairSlide(s: SlideSpec): { slide: SlideSpec; repairs: string[]
   }
   return { slide: x, repairs };
 }
+
+/** The stages of making a deck, in order, and how much of the usual time each one takes (for the progress bar). */
+export const DECK_STAGES = ["methods", "plan", "photos"] as const;
+export type DeckStage = (typeof DECK_STAGES)[number];
+export const DECK_STAGE_SHARE: Record<DeckStage, number> = { methods: 25, plan: 60, photos: 15 };

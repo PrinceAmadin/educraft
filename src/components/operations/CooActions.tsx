@@ -50,6 +50,7 @@ export function CooActions({
   seniorReviewNote,
   parentCode,
   clientFirstName,
+  nextTitle,
 }: {
   code: string;
   status: ProjectStatus;
@@ -64,6 +65,8 @@ export function CooActions({
   seniorReviewNote: string | null;
   parentCode: string | null;
   clientFirstName: string;
+  /** What the card at the top of the page says happens now. */
+  nextTitle: string | null;
 }) {
   const router = useRouter();
   const [panel, setPanel] = React.useState<Panel | null>(null);
@@ -210,7 +213,10 @@ export function CooActions({
             </Select>
           </label>
           {forcing ? (
-            <p className="text-[13px] text-gold">This is not a step forward in the pipeline. It is logged as a super-admin override; say why.</p>
+            <p className="text-[13px] text-gold">
+              {nextTitle ? `HQ's own next step is "${nextTitle}", at the top of this page. Use that if you can. ` : ""}
+              This jumps over the checks. It is logged as a super-admin override; say why.
+            </p>
           ) : (
             <p className="text-[13px] text-muted-foreground">Forward moves only: an approval, once given, is never reversed here.</p>
           )}

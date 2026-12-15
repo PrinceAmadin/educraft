@@ -46,6 +46,9 @@ export function WorkerAssignmentList({ rows }: { rows: WorkerAssignmentRow[] }) 
               <p className="mt-0.5 truncate text-[13px] text-muted-foreground">
                 {row.serviceName} · {row.clientName}
               </p>
+              {row.next ? (
+                <p className={cn("mt-2 text-sm", row.next.yours ? "font-semibold text-primary" : "text-muted-foreground")}>{row.next.title}</p>
+              ) : null}
               {row.express ? (
                 <p className={cn("mt-2 flex items-center gap-1.5 text-[13px]", row.express.state === "missed" ? "text-muted-foreground" : "text-foreground")}>
                   <LuZap className="size-3.5 shrink-0 text-gold" aria-hidden />

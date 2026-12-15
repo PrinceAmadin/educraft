@@ -10,7 +10,8 @@ import { ProjectDetailHeader } from "@/components/projects/ProjectDetailHeader";
 import { ProjectTestControls } from "@/components/cleanup/ProjectTestControls";
 import { displayNameOf } from "@/lib/services/project-cleanup";
 import { mayFlagTestProjects, mayUnflag } from "@/lib/project-cleanup";
-import { ProjectActions } from "@/components/projects/ProjectActions";
+import { NextStepCard } from "@/components/projects/handoff/NextStepCard";
+import { nextActionFor } from "@/lib/services/next-action";
 import { allowedTransitions, toCandidate } from "@/lib/pipeline";
 import { ProjectTabs, type ProjectTab } from "@/components/projects/ProjectTabs";
 import { RequirementsTab } from "@/components/projects/tabs/RequirementsTab";
@@ -355,6 +356,8 @@ export default async function ProjectDetailPage({
     ? await db.project.findUnique({ where: { id: project.parentProjectId }, select: { projectId: true, status: true } })
     : null;
 
+  const next = await nextActionFor(project.id);
+
   return (
     <div className="space-y-8">
       {orderSiblings.length > 0 || waitsOn ? (
@@ -405,11 +408,22 @@ export default async function ProjectDetailPage({
         }
       />
 
-      {registrationOpen ? null : (
-        <ProjectActions
-          project={{ code: project.projectId, candidate }}
+      {next ? (
+        <NextStepCard
+          side="admin"
+          projectCode={project.projectId}
+          view={next.staff}
+          steps={next.steps}
+          tabs={tabs.map((t) => t.id)}
+          moves={
+            registrationOpen
+              ? []
+              : allowedTransitions(candidate)
+                  .filter((r) => !r.external)
+                  .map((r) => ({ to: r.to, label: r.action, blocked: r.guard?.(candidate) ?? null, requiresNote: Boolean(r.requiresNote) }))
+          }
         />
-      )}
+      ) : null}
 
       {holdView ? (
         <BalanceHoldCard
@@ -458,6 +472,7 @@ export default async function ProjectDetailPage({
             seniorReviewNote={project.seniorReviewNote}
             parentCode={ops.parent?.projectId ?? null}
             clientFirstName={firstName(project.client.fullName)}
+            nextTitle={next?.staff.title ?? null}
           />
         }
         timeline={<NotesTimeline code={project.projectId} entries={ops.timeline} />}

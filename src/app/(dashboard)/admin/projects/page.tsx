@@ -16,6 +16,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { getFilterFacets, listProjects, PAGE_SIZE } from "@/lib/services/projects";
 import { getOperationsOverview } from "@/lib/services/operations/pipeline";
+import { nextActionsFor } from "@/lib/services/next-action";
 import { statusAge } from "@/lib/operations/pipeline-stages";
 import { projectListParamsSchema } from "@/lib/validations/projects";
 
@@ -68,8 +69,10 @@ export default async function ProjectsListPage({ searchParams }: { searchParams:
     isSuperAdmin ? db.project.count({ where: { testFlaggedAt: { not: null } } }) : Promise.resolve(0),
   ]);
 
+  const nextOf = await nextActionsFor(rows.map((row) => row.id));
   const enriched: ProjectListRowWithAge[] = rows.map((row) => ({
     ...row,
+    next: nextOf.has(row.id) ? { turn: nextOf.get(row.id)!.turn, title: nextOf.get(row.id)!.staff.title } : null,
     age: statusAge(row.statusLog[0]?.createdAt ?? row.createdAt, row.status, overview.expected, now),
   }));
 

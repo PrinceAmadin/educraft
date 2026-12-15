@@ -17,6 +17,8 @@ import {
 import { deadlineInfo } from "@/lib/utils";
 import { clockPause, liveDeadline, type ClockPause } from "@/lib/pause-clock";
 import { NOT_SUB_ORDER } from "@/lib/presentation/sub-order";
+import { nextActionsFor } from "@/lib/services/next-action";
+import type { NextAction } from "@/lib/operations/next-action";
 
 /**
  * The COO's pipeline: counts per stage with what needs a look, and the
@@ -251,7 +253,8 @@ function daysAgo(hours: number): string {
   return d === 1 ? "yesterday" : `${d} days ago`;
 }
 
-export function actionsForBoard(board: readonly BoardProject[], expected: ExpectedHours, now: Date = new Date()): ActionRequired {
+/** `next` is what each project waits for (next-action.ts): the same sentence the project page opens with. */
+export function actionsForBoard(board: readonly BoardProject[], expected: ExpectedHours, now: Date = new Date(), next: ReadonlyMap<string, NextAction> = new Map()): ActionRequired {
   const items: ActionItem[] = [];
 
   for (const p of board) {
@@ -267,7 +270,7 @@ export function actionsForBoard(board: readonly BoardProject[], expected: Expect
       workerName: p.worker?.fullName ?? null,
     };
     const push = (key: string, severity: ActionSeverity, reason: string, action: ActionItem["action"], detail: string | null = null, ageHours = age.hours) =>
-      items.push({ key: `${p.id}:${key}`, severity, ...base, reason, detail, action, ageHours });
+      items.push({ key: `${p.id}:${key}`, severity, ...base, reason, detail: detail ?? next.get(p.id)?.staff.title ?? null, action, ageHours });
 
     if (p.atRisk) push("at-risk", "urgent", "FLAGGED AT RISK", { label: "View", href }, p.atRiskNote);
 
@@ -321,6 +324,8 @@ export function actionsForBoard(board: readonly BoardProject[], expected: Expect
         if (!pause && dl.urgency !== "overdue" && dl.daysLeft != null && dl.daysLeft <= AT_RISK_WINDOW_DAYS) {
           push("deadline", "attention", `APPROACHING DEADLINE — ${dl.label.toLowerCase()}`, { label: "View", href }, null, (AT_RISK_WINDOW_DAYS - dl.daysLeft) * 24);
         }
+        // Work that stands still until the office acts: a chapter to approve, a report to start, finished work to send on.
+        if (next.get(p.id)?.turn === "COO") push("your-turn", "attention", "WAITING FOR YOU", { label: "Open", href });
         break;
       case "SUBMITTED":
       case "IN_QA_REVIEW":
@@ -386,11 +391,11 @@ export function actionsForBoard(board: readonly BoardProject[], expected: Expect
 
 export async function getActionRequired(now: Date = new Date()): Promise<ActionRequired> {
   const [board, expected] = await Promise.all([loadBoard(), getExpectedHours()]);
-  return actionsForBoard(board, expected, now);
+  return actionsForBoard(board, expected, now, await nextActionsFor(board.map((p) => p.id)));
 }
 
 /** Both panels for the projects page, from one read of the board. */
 export async function getOperationsOverview(now: Date = new Date()): Promise<{ summary: PipelineSummary; actions: ActionRequired; expected: ExpectedHours }> {
   const [board, expected] = await Promise.all([loadBoard(), getExpectedHours()]);
-  return { summary: summarizeBoard(board, expected, now), actions: actionsForBoard(board, expected, now), expected };
+  return { summary: summarizeBoard(board, expected, now), actions: actionsForBoard(board, expected, now, await nextActionsFor(board.map((p) => p.id))), expected };
 }

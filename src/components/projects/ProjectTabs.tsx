@@ -1,7 +1,15 @@
 "use client";
 
 import * as React from "react";
+import { useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
+
+const OPEN_TAB = "educraft:open-tab";
+
+/** Opens a tab of the project page from anywhere on it, and brings it into view. */
+export function openProjectTab(id: string) {
+  window.dispatchEvent(new CustomEvent(OPEN_TAB, { detail: id }));
+}
 
 export interface ProjectTab {
   id: string;
@@ -31,8 +39,29 @@ export function ProjectTabs({ tabs, initial }: { tabs: ProjectTab[]; initial?: s
     }
   }, []);
 
+  const root = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    const open = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (!valid.has(id)) return;
+      select(id);
+      root.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      // The tab itself may be off the side of a phone's tab row.
+      document.getElementById(`tab-${id}`)?.focus({ preventScroll: true });
+      document.getElementById(`tab-${id}`)?.scrollIntoView({ inline: "center", block: "nearest" });
+    };
+    window.addEventListener(OPEN_TAB, open);
+    return () => window.removeEventListener(OPEN_TAB, open);
+  }, [select, valid]);
+
+  // A link to another tab of the page that is already open (`?tab=documents`) switches it too.
+  const asked = useSearchParams().get("tab");
+  React.useEffect(() => {
+    if (asked && valid.has(asked)) setActive(asked);
+  }, [asked, valid]);
+
   return (
-    <div>
+    <div ref={root} className="scroll-mt-20">
       <div
         role="tablist"
         aria-label="Project sections"

@@ -33,6 +33,9 @@ export default async function WorkerDashboardPage() {
     preferredNameFor(session!.user.id),
   ]);
 
+  const yours = assignments.filter((a) => a.next?.yours);
+  const others = assignments.filter((a) => !a.next?.yours);
+
   return (
     <div className="space-y-10">
       <PageHeader title={`Welcome back, ${firstName(name, "there", preferredName)}`} description="Here's what needs your attention." />
@@ -59,7 +62,7 @@ export default async function WorkerDashboardPage() {
 
       <section aria-labelledby="assignments-heading">
         <h2 id="assignments-heading" className="mb-4 text-[15px] font-semibold text-foreground">
-          Active assignments
+          {yours.length ? "Needs you now" : "Active assignments"}
         </h2>
         {assignments.length === 0 ? (
           <EmptyState
@@ -68,7 +71,15 @@ export default async function WorkerDashboardPage() {
             description="When an admin assigns you a project, it will show up here."
           />
         ) : (
-          <WorkerAssignmentList rows={assignments} />
+          <div className="space-y-8">
+            {yours.length ? <WorkerAssignmentList rows={yours} /> : <p className="text-sm text-muted-foreground">Nothing needs you right now. You will be told when something does.</p>}
+            {others.length ? (
+              <div>
+                {yours.length ? <h3 className="mb-4 text-[15px] font-semibold text-foreground">Waiting on someone else</h3> : null}
+                <WorkerAssignmentList rows={others} />
+              </div>
+            ) : null}
+          </div>
         )}
       </section>
     </div>

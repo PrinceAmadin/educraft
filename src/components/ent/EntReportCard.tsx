@@ -13,6 +13,7 @@ import { useConfirm } from "@/components/ui/confirm";
 import { formatDateTime } from "@/lib/utils";
 import type { EntView } from "@/lib/ent/ent-run";
 import type { EntCheck } from "@/lib/ent/ent-rules";
+import { RunProgress, useRefreshWhen } from "@/components/generation/RunProgress";
 
 const naira = (n: number) => `₦${Math.round(n).toLocaleString("en-NG")}`;
 
@@ -50,10 +51,12 @@ export const ENT_CARD_TEXT = {
   write: "Write the report",
   writeAgain: "Write again",
   tryAgain: "Try again",
-  confirmWrite: { title: "Write the ENT report now?", description: "This spends Claude credits, about ₦600 to ₦1,200, never more than the cap. It takes about five to ten minutes and runs on the server, so you can leave the page.", confirmLabel: "Write it" },
+  confirmWrite: { title: "Write the ENT report now?", description: "This spends Claude credits, about ₦600 to ₦1,200, never more than the cap. It shows how far it has got, and runs on the server, so you can leave the page.", confirmLabel: "Write it" },
   confirmRewrite: { title: "Write the report again?", description: "The report written now is replaced and the credits are spent again. Correct small things in Word instead.", confirmLabel: "Write it again" },
   modelling: "Planning the business's figures",
   writing: (part: number, parts: number) => `Writing part ${Math.min(part + 1, parts)} of ${parts}`,
+  attempt: (n: number, part: boolean) => (part ? `Writing this part again, attempt ${n}.` : `Working the figures again, attempt ${n}. The last ones did not add up.`),
+  failedSpecialist: "The office has been told and will start it again. You will be told when there is a draft to read.",
   stopped: "The run went quiet. It carries on by itself when this tab is open.",
   failed: "The run stopped.",
   refused: "Figures refused last time",
@@ -294,6 +297,7 @@ export function EntReportCard({ endpoint, projectCode, specialist = false }: { e
   }, [load]);
 
   const running = data ? ACTIVE.has(data.status) : false;
+  useRefreshWhen(data ? data.status : null);
   React.useEffect(() => {
     if (!running) return;
     const t = setInterval(() => void load(), 5000);
@@ -376,21 +380,24 @@ export function EntReportCard({ endpoint, projectCode, specialist = false }: { e
             </dl>
           </section>
 
-          {running ? (
-            <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-              <LuLoaderCircle className="h-4 w-4 animate-spin text-primary" aria-hidden />
-              {data.stopped ? ENT_CARD_TEXT.stopped : data.status === "WRITING" ? ENT_CARD_TEXT.writing(data.partCursor, data.partCount) : ENT_CARD_TEXT.modelling}
-            </p>
+          {data.timing ? (
+            <RunProgress
+              timing={data.timing}
+              stages={[ENT_CARD_TEXT.modelling, ...data.timing.parts.map((_, i, all) => ENT_CARD_TEXT.writing(i, all.length))]}
+              current={data.status === "WRITING" ? 1 + data.partCursor : 0}
+              note={data.stopped ? ENT_CARD_TEXT.stopped : null}
+              warn={data.timing.attempt > 1 ? ENT_CARD_TEXT.attempt(data.timing.attempt, data.status === "WRITING") : null}
+            />
           ) : null}
           {data.status === "FAILED" ? (
             <p className="flex items-start gap-2 text-sm text-danger">
               <LuCircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               <span>
-                {ENT_CARD_TEXT.failed} {data.lastError}
+                {ENT_CARD_TEXT.failed} {specialist ? ENT_CARD_TEXT.failedSpecialist : data.lastError}
               </span>
             </p>
           ) : null}
-          {running && data.lastError ? <p className="text-xs text-muted-foreground">{data.lastError}</p> : null}
+          {running && data.lastError && !specialist ? <p className="text-xs text-muted-foreground">{data.lastError}</p> : null}
           {data.refused.length && data.status !== "COMPLETED" ? (
             <details className="text-sm text-muted-foreground">
               <summary className="cursor-pointer">{ENT_CARD_TEXT.refused}</summary>
