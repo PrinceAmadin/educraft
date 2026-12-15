@@ -1,13 +1,15 @@
 import { Prisma, type ProjectStatus } from "@prisma/client";
 import { db } from "@/lib/db";
+import { FINISHED_WORK_WHERE } from "@/lib/deliverables";
 import { transitionProject, TransitionError } from "@/lib/services/projects";
 import { notifyRole, notifyUsers } from "@/lib/services/notifications";
 import { checklistForTemplate, type QaChecklistDef } from "@/lib/qa-checklists";
 import {
-  DELIVERY_CHECKLIST,
   allDeliveryChecksPassed,
   deliveryChecklistState,
   deliveryChecksDone,
+  deliveryItemsFor,
+  type DeliveryCheckItem,
   type DeliveryChecklistState,
 } from "@/lib/operations/qa-delivery-checklist";
 import { writeProjectNote } from "@/lib/services/operations/project-ops";
@@ -142,6 +144,7 @@ async function findQaProject(idOrCode: string) {
       status: true,
       revisionCount: true,
       worker: { select: { fullName: true, userId: true } },
+      service: { select: { serviceCode: true, intakeFormTemplate: true } },
       qaReview: true,
     },
   });
@@ -235,10 +238,18 @@ const detailSelect = {
   clientDeadline: true,
   specialInstructions: true,
   supervisorHighRisk: true,
-  service: { select: { serviceName: true, intakeFormTemplate: true } },
+  isProBono: true,
+  balanceStatus: true,
+  balanceAmount: true,
+  service: { select: { serviceCode: true, serviceName: true, intakeFormTemplate: true } },
   worker: { select: { id: true, fullName: true, workerId: true } },
   client: { select: { fullName: true, department: true } },
-  files: { orderBy: { createdAt: "desc" } },
+  files: { where: { deletedAt: null }, orderBy: { createdAt: "desc" } },
+  deliverables: {
+    where: { ...FINISHED_WORK_WHERE, archivedAt: null },
+    orderBy: { sortOrder: "asc" },
+    select: { title: true, versions: { where: { status: "SUBMITTED" }, orderBy: { version: "desc" }, take: 1, select: { version: true, submittedByRole: true, workerNote: true, createdAt: true, fileId: true } } },
+  },
   statusLog: { where: { toStatus: "SUBMITTED" }, orderBy: { createdAt: "desc" }, take: 1, select: { createdAt: true } },
   qaReview: true,
 } satisfies Prisma.ProjectSelect;
@@ -252,9 +263,33 @@ export interface QaReviewDetail {
   checked: Record<string, boolean>;
   /** The fixed Layer 4 delivery checklist state. */
   delivery: DeliveryChecklistState;
+  /** The delivery checks this kind of work is held to. */
+  deliveryItems: readonly DeliveryCheckItem[];
+  /** Exactly what is being reviewed: the newest version of each finished part, whoever uploaded it. */
+  underReview: { title: string; version: number; by: "specialist" | "office" | "HQ"; note: string | null; file: QaDetailProject["files"][number] }[];
+  /** The checks HQ ran on its own draft of this work (papers, business reports, slides), when it wrote one. */
+  draftChecks: { title: string; items: { title: string; status: string; summary: string }[] }[];
+  /** Nothing is left to pay, so approving delivers. */
+  deliversOnApproval: boolean;
   deliveryDone: number;
   deliveryTotal: number;
   submittedAt: string | null;
+}
+
+const BY: Record<string, "specialist" | "office" | "HQ"> = { WORKER: "specialist", ADMIN: "office", SYSTEM: "HQ" };
+
+async function draftChecksFor(projectDbId: string): Promise<QaReviewDetail["draftChecks"]> {
+  const done = { projectId: projectDbId, status: "COMPLETED" as const };
+  const [papers, ent, decks] = await Promise.all([
+    db.paperRun.findMany({ where: done, orderBy: { paperNumber: "asc" }, select: { paperNumber: true, checks: true } }),
+    db.businessReportRun.findFirst({ where: done, select: { checks: true } }),
+    db.presentationRun.findMany({ where: done, orderBy: { deckNumber: "asc" }, select: { deckNumber: true, checks: true } }),
+  ]);
+  const read = (title: string, raw: Prisma.JsonValue | null | undefined) => {
+    const items = (raw as { items?: { title: string; status: string; summary: string }[] } | null)?.items;
+    return items?.length ? [{ title, items: items.map(({ title: t, status, summary }) => ({ title: t, status, summary })) }] : [];
+  };
+  return [...papers.flatMap((p) => read(`Paper ${p.paperNumber}`, p.checks)), ...read("The report", ent?.checks), ...decks.flatMap((d) => read(`Deck ${d.deckNumber}`, d.checks))];
 }
 
 export async function getQaReviewDetail(idOrCode: string): Promise<QaReviewDetail | null> {
@@ -265,13 +300,23 @@ export async function getQaReviewDetail(idOrCode: string): Promise<QaReviewDetai
   const checked: Record<string, boolean> = {};
   for (const item of checklist.items) checked[item.id] = raw[item.id] === true;
   const delivery = deliveryChecklistState(project.qaReview?.deliveryChecklist);
+  const deliveryItems = deliveryItemsFor(project.service);
+  const underReview = project.deliverables.flatMap((d) => {
+    const v = d.versions[0];
+    const file = v ? project.files.find((f) => f.id === v.fileId) : undefined;
+    return v && file ? [{ title: d.title, version: v.version, by: BY[v.submittedByRole] ?? ("office" as const), note: v.workerNote, file }] : [];
+  });
   return {
     project,
     checklist,
     checked,
     delivery,
-    deliveryDone: deliveryChecksDone(delivery),
-    deliveryTotal: DELIVERY_CHECKLIST.length,
+    deliveryItems,
+    underReview,
+    draftChecks: await draftChecksFor(project.id),
+    deliversOnApproval: project.isProBono || project.balanceStatus === "Verified",
+    deliveryDone: deliveryChecksDone(delivery, deliveryItems),
+    deliveryTotal: deliveryItems.length,
     submittedAt: project.statusLog[0]?.createdAt.toISOString() ?? null,
   };
 }
@@ -283,6 +328,7 @@ export async function saveQaChecklists(
   input: { checklist?: Record<string, boolean>; delivery?: Record<string, boolean> }
 ): Promise<{ deliveryDone: number; allChecksPassed: boolean }> {
   const project = await findQaProject(idOrCode);
+  const items = deliveryItemsFor(project.service);
   let state = deliveryChecklistState(project.qaReview?.deliveryChecklist);
   await db.$transaction(async (tx) => {
     if (input.checklist) {
@@ -290,7 +336,7 @@ export async function saveQaChecklists(
     }
     if (input.delivery) {
       state = deliveryChecklistState(input.delivery);
-      const allChecksPassed = allDeliveryChecksPassed(state);
+      const allChecksPassed = allDeliveryChecksPassed(state, items);
       await tx.qaReview.upsert({
         where: { projectId: project.id },
         create: { projectId: project.id, deliveryChecklist: state as unknown as Prisma.InputJsonValue, allChecksPassed },
@@ -298,7 +344,7 @@ export async function saveQaChecklists(
       });
     }
   });
-  return { deliveryDone: deliveryChecksDone(state), allChecksPassed: allDeliveryChecksPassed(state) };
+  return { deliveryDone: deliveryChecksDone(state, items), allChecksPassed: allDeliveryChecksPassed(state, items) };
 }
 
 // ── Decision ────────────────────────────────────────────────
@@ -330,11 +376,12 @@ export async function submitQaDecisionOps(idOrCode: string, body: QaDecisionBody
   const value = DECISION_VALUE[decision];
   const notes = body.notes?.trim() || null;
   const delivery = body.delivery ? deliveryChecklistState(body.delivery) : deliveryChecklistState(project.qaReview?.deliveryChecklist);
-  const allChecksPassed = allDeliveryChecksPassed(delivery);
+  const items = deliveryItemsFor(project.service);
+  const allChecksPassed = allDeliveryChecksPassed(delivery, items);
 
   if ((decision === "approve" || decision === "minor_fixes") && !allChecksPassed) {
     throw new TransitionError(
-      `All ${DELIVERY_CHECKLIST.length} delivery checks must be ticked before approval (${deliveryChecksDone(delivery)} of ${DELIVERY_CHECKLIST.length} done). Tick an item that does not apply once you have confirmed that.`
+      `All ${items.length} delivery checks must be ticked before approval (${deliveryChecksDone(delivery, items)} of ${items.length} done). Tick an item that does not apply once you have confirmed that.`
     );
   }
 
@@ -384,7 +431,7 @@ export async function submitQaDecisionOps(idOrCode: string, body: QaDecisionBody
       authorType: "SYSTEM",
       content:
         decision === "approve"
-          ? "QA approved — all 16 delivery checks passed"
+          ? `QA approved, all ${items.length} delivery checks passed`
           : decision === "minor_fixes"
             ? `QA approved after minor fixes by the reviewer${notes ? `: ${notes.slice(0, 300)}` : ""}`
             : decision === "revision"

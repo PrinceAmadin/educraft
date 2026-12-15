@@ -35,6 +35,7 @@ import {
   allowedTransitions,
   canHold,
   finalAwaitingRelease,
+  finishedMissing,
   type AdminHold,
   type TransitionCandidate,
 } from "@/lib/pipeline";
@@ -55,6 +56,7 @@ import { notifyClient } from "@/lib/services/client-notify";
 import { loginForEmail } from "@/lib/services/account-links";
 import { isOpenRegistration } from "@/lib/registration/rules";
 import type { CreateProjectInput } from "@/lib/validations/projects";
+import { workerProjectPath } from "@/lib/project-links";
 import { NOT_SUB_ORDER } from "@/lib/presentation/sub-order";
 
 export { TRANSITIONS, allowedTransitions } from "@/lib/pipeline";
@@ -346,7 +348,8 @@ const detailInclude = {
   // For the delivery guard (see toCandidate): has a complete document been uploaded, and released?
   deliverables: {
     where: { ...FINISHED_WORK_WHERE, archivedAt: null },
-    select: { versions: { select: { releaseNo: true } } },
+    orderBy: { sortOrder: "asc" },
+    select: { title: true, versions: { select: { releaseNo: true, status: true } } },
   },
   // For the correction-limit guard and the data-pause guard (see toCandidate).
   _count: { select: { correctionRounds: true, pauses: { where: { status: { in: ["OPEN", "SUBMITTED"] } } } } },
@@ -481,7 +484,8 @@ export async function transitionProject(
       _count: { select: { files: true, correctionRounds: true, pauses: { where: { status: { in: ["OPEN", "SUBMITTED"] } } } } },
       deliverables: {
         where: { ...FINISHED_WORK_WHERE, archivedAt: null },
-        select: { versions: { select: { releaseNo: true } } },
+        orderBy: { sortOrder: "asc" },
+        select: { title: true, versions: { select: { releaseNo: true, status: true } } },
       },
       qaReview: { select: { autoSubmittedAt: true, recallWindowExpiresAt: true, recalledAt: true } },
     },
@@ -511,6 +515,7 @@ export async function transitionProject(
     serviceId: project.serviceId,
     hasRequirementDetail,
     workerFileCount: project.files.length,
+    finishedMissing: finishedMissing(project.deliverables),
     finalAwaitingRelease: finalAwaitingRelease(project.deliverables),
     // Three supervisor-correction rounds are in the service; the guard refuses a fourth.
     correctionRounds: roundsSoFar(project._count.correctionRounds, project.supervisorCorrectionCount),
@@ -712,7 +717,7 @@ export async function transitionProject(
       title: "Revision needed",
       message: `QA sent ${project.projectId} back${note ? `: ${note}` : "."}`,
       type: "warning",
-      link: "/worker/projects",
+      link: workerProjectPath(project.projectId, "documents"),
     });
   }
   if (to === "APPROVED") {
@@ -720,11 +725,18 @@ export async function transitionProject(
       title: "QA passed",
       message: `${project.projectId} passed QA review.`,
       type: "success",
-      link: "/worker/projects",
+      link: workerProjectPath(project.projectId),
     });
   }
 
-  await notifyClientOfStatus(project.id, project.projectId, project.status, to, skipBalance);
+  // Nothing left to pay: the approved work goes to the client now (founder, 15 Dec 2026). If something
+  // stops it, operations are told what, and the client hears only that the check was passed.
+  let delivered = false;
+  if (skipBalance) {
+    const { afterBalanceCleared } = await import("@/lib/services/balance-hold");
+    delivered = await afterBalanceCleared(project.id, changedById);
+  }
+  if (!delivered) await notifyClientOfStatus(project.id, project.projectId, project.status, to, skipBalance);
 
   // The cart: lines waiting for this report (papers drawn from it) can now be paid for.
   if (to === "APPROVED") {
@@ -1480,7 +1492,7 @@ export async function assignWorker(
       ? `${project.projectId} has been assigned to you — accept it to start.`
       : `${project.projectId} has been reassigned to you.`,
     type: "info",
-    link: "/worker/projects",
+    link: workerProjectPath(project.projectId),
   });
   if (previousWorker?.userId) {
     await notifyUsers([previousWorker.userId], {

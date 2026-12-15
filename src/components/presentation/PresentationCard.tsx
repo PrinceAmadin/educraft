@@ -4,6 +4,8 @@ import * as React from "react";
 import { LuChevronDown, LuCircleAlert, LuCircleCheck, LuDownload, LuLoaderCircle, LuPresentation, LuRefreshCw, LuSparkles, LuTriangleAlert } from "react-icons/lu";
 import { DownloadLink } from "@/components/shared/DownloadLink";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { SendDraft } from "@/components/projects/handoff/SendDraft";
+import type { HandInState } from "@/lib/operations/hand-in";
 import { useConfirm } from "@/components/ui/confirm";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime } from "@/lib/utils";
@@ -270,7 +272,7 @@ function CheckList({ checks }: { checks: StoredDeckChecks }) {
   );
 }
 
-function DeckBlock({ deck, endpoint, state, specialist, onChange }: { deck: DeckView; endpoint: string; state: PresentationState; specialist: boolean; onChange: () => void }) {
+function DeckBlock({ deck, endpoint, projectCode, handIn, standalone, state, specialist, onChange }: { projectCode: string; handIn: HandInState | undefined; standalone: boolean; deck: DeckView; endpoint: string; state: PresentationState; specialist: boolean; onChange: () => void }) {
   const confirm = useConfirm();
   const [themeKey, setThemeKey] = React.useState(deck.themeKey as ThemeKey);
   const [tone, setTone] = React.useState(deck.themeTone as ThemeTone);
@@ -347,6 +349,19 @@ function DeckBlock({ deck, endpoint, state, specialist, onChange }: { deck: Deck
       ) : null}
 
       {deck.checks ? <CheckList checks={deck.checks} /> : null}
+
+      {deck.status === "COMPLETED" && deck.checks ? (
+        <SendDraft
+          side={specialist ? "worker" : "admin"}
+          projectCode={projectCode}
+          draft={{ kind: "deck", number: deck.deckNumber }}
+          handIn={handIn}
+          failed={deck.checks.items.filter((c) => c.status === "FAIL").length}
+          toQa={standalone}
+          against="the report"
+          onSent={onChange}
+        />
+      ) : null}
 
       {deck.status === "COMPLETED" ? (
         <div className="space-y-3">
@@ -437,6 +452,7 @@ function NewDeck({ state, endpoint, onChange }: { state: PresentationState; endp
 }
 
 interface CardExtras {
+  handIn?: Record<number, HandInState>;
   offer?: { serviceCode: string; price: number | null; unavailable: string | null; waiting: string | null } | null;
   can?: { addOrder: boolean; giveFree: boolean; requestFree: boolean };
 }
@@ -564,7 +580,7 @@ function DeckProgress({ deck, estimateSeconds }: { deck: DeckView; estimateSecon
 }
 
 /** The Presentation tab of a report: build, follow, check, re-theme and download its defence decks. */
-export function PresentationCard({ endpoint, specialist = false }: { endpoint: string; specialist?: boolean }) {
+export function PresentationCard({ endpoint, projectCode, specialist = false }: { endpoint: string; projectCode: string; specialist?: boolean }) {
   const [state, setState] = React.useState<(PresentationState & CardExtras) | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -630,7 +646,7 @@ export function PresentationCard({ endpoint, specialist = false }: { endpoint: s
       {state?.decks.length ? (
         <div className="divide-y divide-border/60">
           {state.decks.map((d) => (
-            <DeckBlock key={`${d.deckNumber}-${d.status}-${d.completedAt ?? ""}-${d.themeKey}-${d.themeTone}`} deck={d} endpoint={endpoint} state={state} specialist={specialist} onChange={() => void load()} />
+            <DeckBlock key={`${d.deckNumber}-${d.status}-${d.completedAt ?? ""}-${d.themeKey}-${d.themeTone}`} deck={d} endpoint={endpoint} projectCode={projectCode} handIn={state.handIn?.[d.deckNumber]} standalone={state.allowance.standalone !== null} state={state} specialist={specialist} onChange={() => void load()} />
           ))}
         </div>
       ) : null}

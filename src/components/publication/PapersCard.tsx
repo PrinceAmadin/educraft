@@ -5,6 +5,8 @@ import * as React from "react";
 import { LuChevronDown, LuCircleAlert, LuCircleCheck, LuDownload, LuFileText, LuLoaderCircle, LuPenLine, LuRefreshCw, LuTriangleAlert } from "react-icons/lu";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SendDraft } from "@/components/projects/handoff/SendDraft";
+import type { HandInState } from "@/lib/operations/hand-in";
 import { useConfirm } from "@/components/ui/confirm";
 import { formatDateTime } from "@/lib/utils";
 import type { PaperView } from "@/lib/publication/paper-run";
@@ -13,13 +15,13 @@ import type { PaperCheck } from "@/lib/publication/paper-rules";
 /** Every sentence on this card, for the founder to read in one place. */
 export const PAPERS_CARD_TEXT = {
   heading: "Journal papers",
-  intro: "Each paper is written from the client's report by one Claude run, then checked: the abstract and keywords, the five sections, no report wording, every number traced to the report, every citation on the reference list and the 73 formatting rules. Download it, correct it in Word, and release it to the client from the Documents tab.",
+  intro: "Each paper is written from the client's report by one Claude run, then checked: the abstract and keywords, the five sections, no report wording, every number traced to the report, every citation on the reference list and the 73 formatting rules. Read it, then send it to QA from here, or correct it in Word and upload your version. Once QA approves it, it goes to the client.",
   focusLabel: "Focus (optional)",
   focusHint: "Leave blank and the paper takes the strongest focus the report supports. Later papers are told the earlier ones' focus, so they never overlap.",
   write: (n: number) => `Write paper ${n}`,
   confirmWrite: (n: number) => ({
     title: `Write paper ${n} now?`,
-    description: "This spends Claude credits: about ₦500 to ₦1,000, depending on the length of the report. It takes about five to ten minutes and runs on the server, so you can leave the page.",
+    description: "This spends Claude credits: about ₦500 to ₦1,000, depending on the length of the report. It usually takes a few minutes and runs on the server, so you can leave the page.",
     confirmLabel: "Write it",
   }),
   confirmRewrite: (n: number) => ({
@@ -42,10 +44,10 @@ export const PAPERS_CARD_TEXT = {
     s.failed ? `${s.failed} check(s) to fix before release, ${s.warned} to look at` : s.warned ? `All checks pass; ${s.warned} to look at` : "Every check passes",
   notes: "Notes from the build",
   loadError: "The papers could not be loaded.",
-  specialistIntro: "Press Write paper and EduCraft drafts the paper from the client's report (on the Brief tab). It takes about five to ten minutes and runs on the server, so you can leave the page. When it is written, download it, correct it in Word against the report, and upload your version under Documents.",
+  specialistIntro: "Press Write paper and EduCraft drafts the paper from the client's report (on the Brief tab). It runs on the server, so you can leave the page. When it is written, read it against the report: send it to QA from here if it is right, or correct it in Word and upload your version.",
   specialistConfirm: (n: number) => ({
     title: `Write paper ${n} now?`,
-    description: "EduCraft drafts the paper from the client's report. It takes about five to ten minutes and runs on the server, so you can leave the page.",
+    description: "EduCraft drafts the paper from the client's report. It usually takes a few minutes and runs on the server, so you can leave the page.",
     confirmLabel: "Write it",
   }),
   askCoo: "To write this paper again, ask the COO.",
@@ -55,7 +57,7 @@ export const PAPERS_CARD_TEXT = {
 } as const;
 
 type Credit = { remainingUsd: number; remainingNaira: number; percentRemaining: number; level: "ok" | "low" | "critical" };
-type Response = { papers: PaperView[]; ordered: number; showCost?: boolean; credit?: Credit | null };
+type Response = { papers: PaperView[]; ordered: number; handIn?: Record<number, HandInState>; showCost?: boolean; credit?: Credit | null };
 
 const ACTIVE = new Set(["PENDING", "PLANNING", "WRITING"]);
 
@@ -97,7 +99,7 @@ function CheckRow({ check }: { check: PaperCheck }) {
   );
 }
 
-function PaperBlock({ view, endpoint, onChange, specialist, showCost }: { view: PaperView; endpoint: string; onChange: () => void; specialist: boolean; showCost: boolean }) {
+function PaperBlock({ view, endpoint, projectCode, handIn, onChange, specialist, showCost }: { projectCode: string; handIn: HandInState | undefined; view: PaperView; endpoint: string; onChange: () => void; specialist: boolean; showCost: boolean }) {
   const confirm = useConfirm();
   const [focus, setFocus] = React.useState(view.requestedFocus ?? "");
   const [busy, setBusy] = React.useState<string | null>(null);
@@ -201,6 +203,19 @@ function PaperBlock({ view, endpoint, onChange, specialist, showCost }: { view: 
         </div>
       ) : null}
 
+      {view.status === "COMPLETED" && view.checks ? (
+        <SendDraft
+          side={specialist ? "worker" : "admin"}
+          projectCode={projectCode}
+          draft={{ kind: "paper", number: n }}
+          handIn={handIn}
+          failed={view.summary?.failed ?? 0}
+          toQa
+          against="the client's report"
+          onSent={onChange}
+        />
+      ) : null}
+
       {!running && specialist && view.status !== "NOT_STARTED" ? <p className="text-sm text-muted-foreground">{PAPERS_CARD_TEXT.askCoo}</p> : null}
 
       {!running && (!specialist || view.status === "NOT_STARTED") ? (
@@ -232,7 +247,7 @@ function PaperBlock({ view, endpoint, onChange, specialist, showCost }: { view: 
 }
 
 /** The Papers tab of a publication order: write, follow, check and download each paper. */
-export function PapersCard({ endpoint, specialist = false }: { endpoint: string; specialist?: boolean }) {
+export function PapersCard({ endpoint, projectCode, specialist = false }: { endpoint: string; projectCode: string; specialist?: boolean }) {
   const [data, setData] = React.useState<Response | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -290,7 +305,7 @@ export function PapersCard({ endpoint, specialist = false }: { endpoint: string;
       {data ? (
         <div className="divide-y divide-border/60">
           {data.papers.map((p) => (
-            <PaperBlock key={`${p.paper}-${p.status}-${p.completedAt ?? ""}`} view={p} endpoint={endpoint} onChange={() => void load()} specialist={specialist} showCost={!specialist || Boolean(data.showCost)} />
+            <PaperBlock key={`${p.paper}-${p.status}-${p.completedAt ?? ""}`} view={p} endpoint={endpoint} projectCode={projectCode} handIn={data.handIn?.[p.paper]} onChange={() => void load()} specialist={specialist} showCost={!specialist || Boolean(data.showCost)} />
           ))}
         </div>
       ) : null}

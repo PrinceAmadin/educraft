@@ -32,8 +32,14 @@ export interface TransitionCandidate {
   serviceId: string;
   /** True when the brief has at least one of: instructions, outline, extra data. */
   hasRequirementDetail: boolean;
-  /** Files uploaded in the `from_worker` category. */
+  /** Files uploaded in the `from_worker` category. Only read when the project has no finished-work items. */
   workerFileCount: number;
+  /**
+   * The parts of the finished work (the complete document, or each paper) that have no version waiting
+   * for review or released, by name. Null when the project has no finished-work items at all. Who
+   * uploaded a part does not matter: an admin's copy counts like the specialist's (15 Dec 2026, EC-00067).
+   */
+  finishedMissing?: string[] | null;
   /**
    * A complete document has been uploaded (Documents tab) but never released
    * to the client. Delivery waits for the release; projects that only ever
@@ -67,6 +73,20 @@ export interface TransitionCandidate {
 export const DELIVER_WITHOUT_BALANCE_REFUSAL = "Only the CEO or COO can deliver before the balance is paid, from the balance hold.";
 
 export const RECALL_CLOSED_MESSAGE = `Only a report the quality check sent to QA can be recalled, within ${RECALL_WINDOW_MINUTES} minutes and before a reviewer starts.`;
+
+/** "Paper 1", "Paper 1 and Paper 2", "Paper 1, Paper 2 and Paper 3". */
+export function namesInWords(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** Why the finished work cannot go to QA yet, naming what is missing; null when it can. */
+function sendToQaGuard(p: TransitionCandidate): string | null {
+  if (p.finishedMissing == null) return p.workerFileCount > 0 ? null : "The finished work has not been uploaded yet. Add it on the Documents tab first.";
+  if (!p.finishedMissing.length) return null;
+  const corrected = p.status === "REVISION_NEEDED" ? "corrected " : "";
+  return `Upload the ${corrected}${namesInWords(p.finishedMissing)} on the Documents tab first.`;
+}
 
 export const MAX_REVISIONS = 3;
 export const DATA_PAUSE_OVERLAP_MESSAGE = "The report is already paused for the client's data files. Use that request, or cancel it first.";
@@ -121,13 +141,13 @@ export const TRANSITIONS: Partial<Record<ProjectStatus, TransitionRule[]>> = {
     },
     {
       to: "SUBMITTED",
-      action: "Mark submitted",
-      guard: (p) => (p.workerFileCount > 0 ? null : "No worker files uploaded yet"),
+      action: "Send to QA",
+      guard: sendToQaGuard,
     },
   ],
   AWAITING_CLIENT_INPUT: [{ to: "IN_PROGRESS", action: "Resume work" }],
   SUBMITTED: [
-    { to: "IN_QA_REVIEW", action: "Move to QA" },
+    { to: "IN_QA_REVIEW", action: "Start the QA review" },
     // D8: the recall button on the quality panel; the guard is the 30-minute window.
     { to: "IN_PROGRESS", action: "Recall from QA", external: true, guard: (p) => (p.recallOpen ? null : RECALL_CLOSED_MESSAGE) },
   ],
@@ -139,7 +159,7 @@ export const TRANSITIONS: Partial<Record<ProjectStatus, TransitionRule[]>> = {
     },
     { to: "REVISION_NEEDED", action: "Request revision", requiresNote: true },
   ],
-  REVISION_NEEDED: [{ to: "SUBMITTED", action: "Mark resubmitted" }],
+  REVISION_NEEDED: [{ to: "SUBMITTED", action: "Send back to QA", guard: sendToQaGuard }],
   // APPROVED is the balance hold (src/lib/balance-hold.ts): the work is done, the client's balance is not.
   APPROVED: [
     {
@@ -232,7 +252,8 @@ export function toCandidate(project: {
   departmentOutline: string | null;
   additionalData: unknown;
   files: { category: string }[];
-  deliverables?: { versions: { releaseNo: number | null }[] }[];
+  /** The finished-work items only (FINISHED_WORK_WHERE), not archived. */
+  deliverables?: { title: string; versions: { releaseNo: number | null; status: string }[] }[];
   supervisorCorrectionCount?: number;
   /** `pauses` = data pauses OPEN or SUBMITTED (select it with that filter). */
   _count?: { correctionRounds?: number; pauses?: number };
@@ -261,6 +282,7 @@ export function toCandidate(project: {
     serviceId: project.serviceId,
     hasRequirementDetail,
     workerFileCount: project.files.filter((f) => f.category === "from_worker").length,
+    finishedMissing: finishedMissing(project.deliverables ?? []),
     finalAwaitingRelease: finalAwaitingRelease(project.deliverables ?? []),
     correctionRounds: roundsSoFar(project._count?.correctionRounds ?? 0, project.supervisorCorrectionCount ?? 0),
     activeDataPause: (project._count?.pauses ?? 0) > 0,
@@ -268,6 +290,12 @@ export function toCandidate(project: {
     startedOnTrust: !!project.startedOnTrustAt,
     deliveredOnTrust: !!project.deliveredOnTrustAt,
   };
+}
+
+/** The finished parts with no version waiting for review or released; null when there are no such items. */
+export function finishedMissing(parts: { title: string; versions: { status: string }[] }[]): string[] | null {
+  if (!parts.length) return null;
+  return parts.filter((d) => !d.versions.some((v) => v.status === "SUBMITTED" || v.status === "RELEASED")).map((d) => d.title);
 }
 
 /**

@@ -9,6 +9,9 @@ import { deliverableGate, type Gate } from "@/lib/files/policy";
 import { checkUploadedFile, type UploadedFileInput } from "@/lib/files/register";
 import { buildPrivatePath } from "@/lib/files/paths";
 import { deleteStoredFile, putPrivateFile, readFileBytes } from "@/lib/files/storage";
+import { HAND_IN_TEXT } from "@/lib/operations/hand-in";
+import { finishedMissing } from "@/lib/pipeline";
+import { adminProjectPath, workerProjectPath } from "@/lib/project-links";
 import { releaseAnnouncement } from "@/lib/client-document-text";
 import { draftSourceHash } from "@/lib/quality/chapter-hash";
 import {
@@ -550,21 +553,102 @@ export async function submitVersion(input: {
     return { versionId, movedToQa: false };
   }
 
-  // The finished work is what the quality check reviews: the complete document, or - for a publication
-  // order - its papers, once every paper ordered has been uploaded.
-  let movedToQa = false;
-  if (isFinishedWork(deliverable) && FINAL_TO_QA_STATUSES.includes(project.status) && (await finishedWorkAllUploaded(project.id))) {
-    await transitionProject(project.id, "SUBMITTED", { changedById: input.userId, note: note ?? undefined });
-    movedToQa = true;
-  } else {
+  const { movedToQa } = await handInFinishedWork({ project, deliverable, actor: { userId: input.userId, side: "WORKER" }, note });
+  return { versionId, movedToQa };
+}
+
+/** The finished parts still to be uploaded, by name. Empty when everything is in. */
+async function finishedPartsMissing(projectDbId: string): Promise<string[]> {
+  const parts = await db.projectDeliverable.findMany({
+    where: { projectId: projectDbId, archivedAt: null, ...FINISHED_WORK_WHERE },
+    orderBy: { sortOrder: "asc" },
+    select: { title: true, versions: { select: { status: true } } },
+  });
+  return finishedMissing(parts) ?? [];
+}
+
+/**
+ * The one way finished work reaches the quality check, whoever uploaded it (15 Dec 2026: an admin's own
+ * upload never moved the project, so EC-00065, EC-00066 and EC-00067 could only go on by forcing the
+ * status). The finished work is the complete document or, on a publication order, every paper ordered:
+ * once all of it is in, the project goes to QA; until then, or for any other document, the other side
+ * is told there is something to look at.
+ */
+export async function handInFinishedWork(input: {
+  project: { id: string; projectId: string; status: ProjectStatus };
+  deliverable: { kind: string; key: string; title: string };
+  actor: { userId: string; side: "WORKER" | "ADMIN" };
+  note?: string | null;
+}): Promise<{ movedToQa: boolean; missing: string[] }> {
+  const { project, deliverable, actor } = input;
+  const finished = isFinishedWork(deliverable);
+  const missing = finished ? await finishedPartsMissing(project.id) : [];
+  if (finished && FINAL_TO_QA_STATUSES.includes(project.status) && !missing.length) {
+    await transitionProject(project.id, "SUBMITTED", { changedById: actor.userId, note: input.note ?? undefined });
+    if (actor.side === "ADMIN") {
+      const row = await db.project.findUnique({ where: { id: project.id }, select: { worker: { select: { userId: true } } } });
+      await notifyUsers([row?.worker?.userId], {
+        title: HAND_IN_TEXT.officeSentTitle,
+        message: HAND_IN_TEXT.officeSent(project.projectId, deliverable.title),
+        type: "info",
+        link: workerProjectPath(project.projectId),
+      });
+    }
+    return { movedToQa: true, missing: [] };
+  }
+  if (actor.side === "WORKER") {
     await notifyOperations({
       title: `${deliverable.title} ready for review`,
-      message: `${project.projectId}: the specialist uploaded ${deliverable.title}. Review and release it to the client.`,
+      message: missing.length
+        ? `${project.projectId}: the specialist uploaded ${deliverable.title}. It goes to QA once ${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} in too.`
+        : `${project.projectId}: the specialist uploaded ${deliverable.title}. Review and release it to the client.`,
       type: "info",
-      link: `/admin/projects/${project.projectId}?tab=documents`,
+      link: adminProjectPath(project.projectId, "documents"),
     });
   }
-  return { versionId, movedToQa };
+  return { movedToQa: false, missing };
+}
+
+/**
+ * HQ's own draft handed in as it is, with nothing to change (founder, 15 Dec 2026). The caller has
+ * already built the file and refused it if any check failed (services/hq-draft.ts); this files it as
+ * the next version of its document, under the name of the person who read it, and hands it in.
+ */
+export async function submitHqCopy(input: {
+  projectDbId: string;
+  /** The document it is: "final", "paper2", "slides", "slides-order:<id>". */
+  deliverableKey: string;
+  buffer: Uint8Array;
+  fileName: string;
+  contentType: string;
+  ext: "docx" | "pptx";
+  note: string;
+  actor: { userId: string; side: "WORKER" | "ADMIN" };
+}): Promise<{ versionId: string; movedToQa: boolean; missing: string[] }> {
+  const project = await db.project.findUnique({ where: { id: input.projectDbId }, select: { id: true, projectId: true, status: true } });
+  if (!project) throw new DeliverableError("Project not found", 404);
+  await ensureDeliverables(project.id);
+  const deliverable = await db.projectDeliverable.findFirst({
+    where: { projectId: project.id, key: input.deliverableKey, archivedAt: null },
+    select: { id: true, key: true, kind: true, title: true, versions: { where: { status: "SUBMITTED" }, select: { id: true }, take: 1 } },
+  });
+  if (!deliverable) throw new DeliverableError("This project has no document for that draft.", 409);
+  if (deliverable.versions.length) throw new DeliverableError(HAND_IN_TEXT.alreadyWaiting(deliverable.title), 409);
+  const open = isFinishedWork(deliverable) ? FINAL_TO_QA_STATUSES.includes(project.status) : CHAPTER_SUBMIT_STATUSES.includes(project.status);
+  if (!open) throw new DeliverableError(whySubmitClosed(isFinishedWork(deliverable) ? "FINAL" : deliverable.kind, project.status), 409);
+
+  const pathname = generatedReportPath(project.id, deliverable.id, input.ext);
+  const { url } = await putPrivateFile(pathname, input.buffer, input.contentType);
+  const { versionId } = await recordVersion({
+    projectDbId: project.id,
+    deliverableId: deliverable.id,
+    file: { fileName: input.fileName, url, size: input.buffer.byteLength, contentType: input.contentType, pathname },
+    submittedById: input.actor.userId,
+    submittedByRole: input.actor.side,
+    note: input.note,
+    category: input.actor.side === "ADMIN" ? "qa_reviewed" : "from_worker",
+  });
+  return { versionId, ...(await handInFinishedWork({ project, deliverable, actor: input.actor, note: input.note })) };
 }
 
 /**
@@ -615,8 +699,8 @@ async function formattingGate(projectDbId: string) {
 }
 
 /** Where the gate stores the assembled report: a deliverable path with a 12-byte random name, like an upload's. */
-export function generatedReportPath(projectDbId: string, deliverableId: string): string {
-  return buildPrivatePath({ projectDbId, purpose: "deliverable", targetId: deliverableId, random: crypto.randomBytes(12).toString("hex"), ext: "docx" });
+export function generatedReportPath(projectDbId: string, deliverableId: string, ext: "docx" | "pptx" = "docx"): string {
+  return buildPrivatePath({ projectDbId, purpose: "deliverable", targetId: deliverableId, random: crypto.randomBytes(12).toString("hex"), ext });
 }
 
 /**
@@ -677,6 +761,10 @@ export interface ReviewResult {
   released: boolean;
   /** A WhatsApp chat with the client, message typed, for the admin to send. */
   whatsappUrl: string | null;
+  /** An admin's upload of the finished work: it went to QA (a release needs QA's approval first). */
+  movedToQa?: boolean;
+  /** What happened to the file and what comes next, when it was not simply released. */
+  message?: string | null;
 }
 
 async function releaseMessage(projectDbId: string, title: string, isFinal: boolean) {
@@ -793,6 +881,13 @@ export async function reviewVersion(input: {
 
   if (input.decision === "return") {
     if (!note) throw new DeliverableError("Say what needs to change: the specialist reads this note.");
+    // Finished work that is in QA goes back as a QA return, so the project opens for the specialist again.
+    // (Returning only the file left the project in QA, where no new version is taken.)
+    if (isFinishedWork(deliverable) && (project.status === "SUBMITTED" || project.status === "IN_QA_REVIEW")) {
+      if (project.status === "SUBMITTED") await transitionProject(project.id, "IN_QA_REVIEW", { changedById: input.adminUserId });
+      await transitionProject(project.id, "REVISION_NEEDED", { changedById: input.adminUserId, note });
+      return { released: false, whatsappUrl: null };
+    }
     const claimed = await db.$transaction(async (tx) => {
       const c = await tx.deliverableVersion.updateMany({
         where: { id: version.id, status: "SUBMITTED" },
@@ -925,8 +1020,9 @@ export async function reviewVersion(input: {
 }
 
 /**
- * An admin's own copy (a reviewed or corrected file). Released at once when
- * `release` is set, else it waits in review like a worker's upload.
+ * An admin's own copy (a reviewed or corrected file). The finished work goes to QA like a worker's
+ * upload does, because nothing finished is released before QA approves it; anything else is released at
+ * once when `release` is set, or waits in review.
  */
 export async function adminUploadVersion(input: {
   projectIdOrCode: string;
@@ -941,7 +1037,7 @@ export async function adminUploadVersion(input: {
       id: input.deliverableId,
       project: { OR: [{ id: input.projectIdOrCode }, { projectId: input.projectIdOrCode }] },
     },
-    select: { id: true, projectId: true, kind: true },
+    select: { id: true, projectId: true, kind: true, key: true, title: true, project: { select: { id: true, projectId: true, status: true } } },
   });
   if (!deliverable) throw new DeliverableError("Document not found", 404);
   const underReview = await chapterReviewApplies(deliverable.projectId);
@@ -1010,6 +1106,15 @@ export async function adminUploadVersion(input: {
     }
   }
 
+  if (isFinishedWork(deliverable) && qaReleaseWait(deliverable.project.status)) {
+    const { movedToQa, missing } = await handInFinishedWork({
+      project: deliverable.project,
+      deliverable,
+      actor: { userId: input.adminUserId, side: "ADMIN" },
+      note: input.note?.trim() || null,
+    });
+    return { released: false, whatsappUrl: null, movedToQa, message: HAND_IN_TEXT.adminUploaded({ title: deliverable.title, movedToQa, missing, status: deliverable.project.status }) };
+  }
   if (!input.release) return { released: false, whatsappUrl: null };
   return reviewVersion({
     projectIdOrCode: deliverable.projectId,
@@ -1158,13 +1263,4 @@ export async function listVersionsToReview(take = 50): Promise<ReviewQueueRow[]>
 
 export async function countVersionsToReview(): Promise<number> {
   return db.deliverableVersion.count({ where: TO_REVIEW });
-}
-
-/** Every part of the finished work has an upload (or a release): the complete document, or every paper ordered. */
-async function finishedWorkAllUploaded(projectDbId: string): Promise<boolean> {
-  const parts = await db.projectDeliverable.findMany({
-    where: { projectId: projectDbId, archivedAt: null, ...FINISHED_WORK_WHERE },
-    select: { versions: { where: { status: { in: ["SUBMITTED", "RELEASED"] } }, select: { id: true }, take: 1 } },
-  });
-  return parts.length > 0 && parts.every((p) => p.versions.length > 0);
 }

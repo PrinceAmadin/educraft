@@ -33,6 +33,7 @@ import type { AssemblyInput } from "@/lib/assembly/assemble";
 import { finalizeDocx } from "@/lib/assembly/finalize-docx";
 import { ENT_PROFILE } from "@/lib/assembly/format-profile";
 import { notifyUsers } from "@/lib/services/notifications";
+import { projectLinkFor } from "@/lib/services/project-links";
 import {
   ENT_BRIEF_FIELDS,
   ENT_INPUTS_TOOL,
@@ -327,7 +328,7 @@ async function partStep(run: BusinessReportRun, project: EntProject, lease: Leas
       type: "info",
       title: ENT_RUN_TEXT.written(project.projectId),
       message: ENT_RUN_TEXT.writtenBody(brief.businessName),
-      link: `/admin/projects/${project.projectId}?tab=ent`,
+      link: await projectLinkFor(run.startedById, project.projectId, "ent"),
     }).catch(() => undefined);
   }
 }
