@@ -11,6 +11,7 @@
  *   npm run check:quality
  */
 
+import { headingsWithBlankLine } from "@/lib/assembly/heading-gaps";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { AssemblyInput } from "../src/lib/assembly/assemble";
@@ -232,6 +233,13 @@ const replaceOnce = (s: string, a: string | RegExp, b: string) => {
   l1("red text fails F5", "F5", (p) => ({ ...p, document: replaceOnce(p.document, "<w:t xml:space=\"preserve\">Adoption has not been even", '<w:rPr><w:color w:val="FF0000"/></w:rPr><w:t xml:space="preserve">Adoption has not been even') }));
   l1("1.5 line spacing by default fails S1", "S1", (p) => ({ ...p, styles: replaceOnce(p.styles, /(<w:docDefaults>[\s\S]*?)w:line="480"/, '$1w:line="360"') }));
   l1("space before Heading 1 fails S2 (and S5)", "S2", (p) => ({ ...p, styles: replaceOnce(p.styles, /(<w:style [^>]*w:styleId="Heading1"[\s\S]*?)w:before="0"/, '$1w:before="240"') }), ["S5"]);
+  // A blank line under a heading (founder, 16 Dec 2026): the line that opened each list's field left one.
+  check("no list or contents page opens with a blank line", headingsWithBlankLine(prepared.parts.document, (id) => id.startsWith("Heading")).length === 0, JSON.stringify(headingsWithBlankLine(prepared.parts.document, (id) => id.startsWith("Heading"))));
+  // WPS Office puts the blank line back on refreshing a list that sits in a content control.
+  check("no list sits in a content control", !/<w:sdt>/.test(prepared.parts.document) && /instrText[^>]*>TOC /.test(prepared.parts.document));
+  for (const title of ["TABLE OF CONTENTS", "LIST OF TABLES", "ABSTRACT"])
+    l1(`a blank line under ${title} fails S3`, "S3", (p) => ({ ...p, document: replaceOnce(p.document, new RegExp(`(<w:pStyle w:val="Heading1"/>(?:(?!</w:p>)[\\s\\S])*?>${title}</w:t></w:r></w:p>)`), "$1<w:p/>") }));
+  l1("a blank line under a section heading fails S3", "S3", (p) => ({ ...p, document: replaceOnce(p.document, /(<w:pStyle w:val="Heading2"\/>(?:(?!<\/w:p>)[\s\S])*?<\/w:p>)/, "$1<w:p/>") }));
   l1("a 1.25 inch left margin fails MG3", "MG3", (p) => ({ ...p, document: p.document.replace(/w:left="1440" w:header/g, 'w:left="1800" w:header') }));
   l1("upper Roman in the body fails PN2", "PN2", (p) => ({ ...p, document: replaceOnce(p.document, 'w:start="1" w:fmt="decimal"', 'w:start="1" w:fmt="upperRoman"') }));
   l1("body starting at 5 fails PN3", "PN3", (p) => ({ ...p, document: replaceOnce(p.document, 'w:start="1" w:fmt="decimal"', 'w:start="5" w:fmt="decimal"') }));

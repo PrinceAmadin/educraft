@@ -55,8 +55,8 @@ function check(label: string, ok: boolean, detail = "") {
  * Re-record ONLY when changing the shipped formats is the point of the commit.
  */
 const GOLDEN: Record<string, { doc: string; styles: string }> = {
-  STD: { doc: "69fac24d485ac45a3a1550a36069640624522167f57b0a3feec15e99833bc9a6", styles: "d1e64aa31d47a391775a469ac444e4eb701d501e72e4a39a9752e207714dcb26" },
-  ENG: { doc: "e118aeed0fee37488a3a9975d5c8f8b7b44d002859c5149eb0b0688767d8b04c", styles: "d1e64aa31d47a391775a469ac444e4eb701d501e72e4a39a9752e207714dcb26" },
+  STD: { doc: "bd257d1f92c69e142dc3f44d5000cbbc96e4b39384ba26aa8a2f9195b050be01", styles: "d1e64aa31d47a391775a469ac444e4eb701d501e72e4a39a9752e207714dcb26" },
+  ENG: { doc: "687947573e7d072b47001d149b113f3f8447baacbeb6a55b01f3b875fd64754d", styles: "d1e64aa31d47a391775a469ac444e4eb701d501e72e4a39a9752e207714dcb26" },
 };
 
 const UPDATE_GOLDEN = process.argv.includes("--update-golden");

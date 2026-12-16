@@ -11,6 +11,7 @@
  */
 
 import JSZip from "jszip";
+import { headingsWithBlankLine } from "@/lib/assembly/heading-gaps";
 import { referenceDuplicateKey } from "@/lib/assembly/text-rules";
 import { NALT_HEADINGS, HOUSE_HEADINGS } from "@/lib/law/nalt";
 import { FORMATTING_FIX, FORMATTING_RULES } from "@/lib/quality/formatting-checks";
@@ -129,6 +130,9 @@ export async function checkDocument(bytes: Uint8Array, opts: FormatOptions & { f
   }
 
   // ── Spacing and paragraphs ──
+  // The contents pages are not among the blocks above, so this reads the whole file (the gap was theirs: 16 Dec 2026).
+  const raw = await (await JSZip.loadAsync(bytes)).file("word/document.xml")!.async("string");
+  for (const t of headingsWithBlankLine(raw, (id) => /^(?:Heading[1-3]|AppendixHeading)$/.test(id))) add("S3", "There is a blank line under a heading.", null, t);
   for (const b of house) {
     const p = b.el;
     if (!isDouble(p) && !abstractParas.has(b) && b.role !== "equation") add(headingRoles.includes(b.role) ? "S4" : "S1", "A paragraph is not double spaced.", b);

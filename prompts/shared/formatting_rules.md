@@ -33,7 +33,7 @@ The default profile is **FYP_STANDARD** unless the project specifies otherwise.
 |---|---|
 | S1 | Line spacing: **exactly 2.0** for all body paragraphs |
 | S2 | **No extra spacing before headings** — space_before = 0pt on all headings |
-| S3 | **No extra spacing after headings** — space_after = 0pt on all headings |
+| S3 | **No extra spacing after headings** — space_after = 0pt on all headings, and **no blank line under a heading**. This includes every preliminary page: Table of Contents, List of Tables, List of Figures, List of Appendices, Abstract and the rest start on the very next 2.0 line |
 | S4 | Line spacing 2.0 for headings (same as body) |
 | S5 | No extra paragraph spacing anywhere in body — space_before and space_after = 0pt for all paragraphs |
 

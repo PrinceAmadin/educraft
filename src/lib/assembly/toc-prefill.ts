@@ -157,9 +157,9 @@ export function estimateEntries(documentXml: string, styleLine: (styleId: string
   return out;
 }
 
-function entryXml(e: TocEntry, styleId: string): string {
+function entryXml(e: TocEntry, styleId: string, opening = ""): string {
   return (
-    `<w:p><w:pPr><w:pStyle w:val="${styleId}"/></w:pPr>` +
+    `<w:p><w:pPr><w:pStyle w:val="${styleId}"/></w:pPr>${opening}` +
     `<w:r><w:t xml:space="preserve">${esc(e.text)}</w:t></w:r>` +
     `<w:r><w:tab/></w:r>` +
     `<w:r><w:t xml:space="preserve">${esc(e.page)}</w:t></w:r></w:p>`
@@ -173,15 +173,22 @@ function entryXml(e: TocEntry, styleId: string): string {
 export function prefillTocFields(documentXml: string, opts: { styleLine: (styleId: string | null) => number; headingStyles: Record<string, number>; captions: { table: string; figure: string; plate?: string; appendix?: string } }): string {
   if (!/<w:instrText[^>]*>\s*TOC\b/.test(documentXml)) return documentXml;
   const entries = estimateEntries(documentXml, opts.styleLine, opts.headingStyles, opts.captions);
-  // An empty field as the docx library writes it: begin/instr/separate in one paragraph, end in the next.
-  const field = /(<w:p>(?:(?!<\/w:p>)[\s\S])*?<w:instrText[^>]*>([^<]*)<\/w:instrText><w:fldChar w:fldCharType="separate"\/><\/w:r><\/w:p>)(<w:p><w:r><w:fldChar w:fldCharType="end"\/><\/w:r><\/w:p>)/g;
-  return documentXml.replace(field, (whole, open: string, instr: string, close: string) => {
+  // An empty field as the docx library writes it: begin/instr/separate in one paragraph, end in the next
+  // (which may also carry the section break that closes the preliminary pages: the formatting arm puts it there).
+  const field = /(<w:p>(?:(?!<\/w:p>)[\s\S])*?<w:instrText[^>]*>([^<]*)<\/w:instrText><w:fldChar w:fldCharType="separate"\/><\/w:r><\/w:p>)(<w:p>(?:<w:pPr>(?:(?!<\/w:p>)[\s\S])*?<\/w:pPr>)?<w:r><w:fldChar w:fldCharType="end"\/><\/w:r><\/w:p>)/g;
+  const filled = documentXml.replace(field, (whole, open: string, instr: string, close: string) => {
     const i = unesc(instr);
     const wanted = /\\t\s+"[^"]*Table/i.test(i) ? "table" : /\\t\s+"[^"]*Figure/i.test(i) ? "figure" : /\\t\s+"[^"]*Plate/i.test(i) ? "plate" : /\\t\s+"[^"]*Appendix/i.test(i) ? "appendix" : /\\o\b/.test(i) ? "heading" : null;
     if (!wanted) return whole;
     const mine = entries.filter((e) => e.source === wanted && (wanted !== "heading" || e.level <= 3));
     if (!mine.length) return whole;
     const style = (e: TocEntry) => (wanted === "heading" || wanted === "appendix" ? `TOC${e.level}` : "TableofFigures");
-    return open + mine.map((e) => entryXml(e, style(e))).join("") + close;
+    // The runs that open the field go INSIDE the first entry, as Word writes them. In a paragraph of their own
+    // they left a blank double-spaced line between the page title and its list (founder, 16 Dec 2026).
+    const opening = open.replace(/^<w:p>(?:<w:pPr>[\s\S]*?<\/w:pPr>)?/, "").replace(/<\/w:p>$/, "");
+    return mine.map((e, n) => entryXml(e, style(e), n === 0 ? opening : "")).join("") + close;
   });
+  // The docx library wraps each list in a content control. WPS Office, on refreshing a list inside one, puts the
+  // blank opening line back; without the wrapper the list stays on the next line in Word and in WPS (measured in both).
+  return filled.replace(/<w:sdt>(?:<w:sdtPr>(?:(?!<\/w:sdtPr>)[\s\S])*<\/w:sdtPr>)?<w:sdtContent>((?:(?!<\/?w:sdt>|<\/w:sdtContent>)[\s\S])*)<\/w:sdtContent><\/w:sdt>/g, (whole, inner: string) => (/<w:instrText[^>]*>\s*TOC\b/.test(inner) ? inner : whole));
 }
