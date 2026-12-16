@@ -154,8 +154,8 @@ export interface AssemblyInput {
     references?: "APA_7TH" | "VANCOUVER" | "IEEE" | null;
     /** A structured abstract, part by part. */
     abstractParts?: { label: string; text: string }[] | null;
-    /** The AI-use declaration and the statements the journal asks for, set before the references. */
-    statements?: { heading: string; text: string }[];
+    /** The AI-use declaration and the statements the journal asks for: before the references, or closing the Methods section. */
+    statements?: { heading: string; text: string; place?: "METHODS" }[];
   } | null;
   /** The approved style key (ReferencingStyleKey), e.g. "APA_7TH", "NALT". */
   referencingStyle: string;

@@ -17,6 +17,9 @@ export type JournalLayout = (typeof JOURNAL_LAYOUTS)[number];
 export const REFERENCE_STYLES = ["APA_7TH", "VANCOUVER", "IEEE"] as const;
 export type JournalReferenceStyle = (typeof REFERENCE_STYLES)[number];
 
+export const AI_PLACEMENTS = ["REFERENCES", "METHODS", "ACKNOWLEDGMENTS"] as const;
+export type AiPlacement = (typeof AI_PLACEMENTS)[number];
+
 type Kind = "number" | "text" | "list" | "choice";
 interface RuleDef {
   key: string;
@@ -35,6 +38,7 @@ export const JOURNAL_RULES = [
   { key: "referenceStyle", label: "References", hint: "Numbered [1] in order of appearance, or author and year.", kind: "choice", required: true, choices: [{ value: "VANCOUVER", label: "Numbered [1]" }, { value: "IEEE", label: "Numbered [1], IEEE style" }, { value: "APA_7TH", label: "Author and year, APA 7th" }] },
   { key: "abstractMaxWords", label: "Abstract, most words", hint: "The journal's limit.", kind: "number", required: true, min: 50, max: 600 },
   { key: "aiDeclaration", label: "AI-use declaration", hint: "What the journal says about declaring AI tools, and where it goes.", kind: "text", required: true },
+  { key: "aiPlacement", label: "Where the AI statement goes", hint: "HQ prints the statement there. Elsevier: before the references. Springer: in the Methods. IEEE: in the acknowledgments.", kind: "choice", required: true, choices: [{ value: "REFERENCES", label: "Just before the references" }, { value: "METHODS", label: "In the Methods section" }, { value: "ACKNOWLEDGMENTS", label: "In the acknowledgments" }] },
   { key: "abstractMinWords", label: "Abstract, fewest words", hint: "Only if the guide gives one.", kind: "number", min: 30, max: 500 },
   { key: "abstractHeadings", label: "Abstract headings", hint: "For a structured abstract, in order: Purpose, Methods, Results, Conclusion.", kind: "list" },
   { key: "keywordsMin", label: "Keywords, fewest", hint: "", kind: "number", min: 1, max: 15 },
@@ -249,19 +253,66 @@ export function saysSimulated(text: string): boolean {
 
 // ─── The AI-use declaration and the statements ───────────────────────────────
 
-/** Elsevier's own wording for the declaration, with the tool and what it was used for filled in. */
-export const AI_DECLARATION = {
-  heading: "Declaration of generative AI and AI-assisted technologies in the writing process",
-  text: "During the preparation of this work the authors used Claude (Anthropic) to draft text from their own research report. After using this tool, the authors reviewed and edited the content as needed and take full responsibility for the content of the publication.",
-} as const;
+/** One statement the paper carries: before the references, or at the end of its Methods section. */
+export interface PaperStatement {
+  heading: string;
+  text: string;
+  place?: "METHODS";
+}
 
-export function paperStatements(j: PaperJournal | null): { heading: string; text: string }[] {
+const DRAFTED = "to draft the text of this article, in every section, from the study's research report";
+const ANSWERABLE = "The authors reviewed and edited the content as needed and take full responsibility for it.";
+/**
+ * The statement in each place a journal asks for it, with the tool and what it was used for filled in.
+ * Before the references: Elsevier's own heading and wording. In the acknowledgments: IEEE wants the
+ * tool, the sections and how far it was used.
+ */
+export const AI_DECLARATIONS: Record<AiPlacement, PaperStatement> = {
+  REFERENCES: {
+    heading: "Declaration of generative AI and AI-assisted technologies in the manuscript preparation process",
+    text: `During the preparation of this work the authors used Claude (Anthropic) ${DRAFTED}. After using this tool, the authors reviewed and edited the content as needed and take full responsibility for the content of the published article.`,
+  },
+  METHODS: { heading: "Use of generative AI", text: `The authors used Claude (Anthropic), a large language model, ${DRAFTED}. ${ANSWERABLE}`, place: "METHODS" },
+  ACKNOWLEDGMENTS: { heading: "Acknowledgment", text: `The authors used Claude (Anthropic), a generative AI tool, ${DRAFTED}. ${ANSWERABLE}` },
+};
+export const AI_DECLARATION = AI_DECLARATIONS.REFERENCES;
+
+/** Where this journal wants the statement; before the references until a rule says otherwise. */
+export const aiPlacement = (j: PaperJournal | null): AiPlacement => (confirmedValue(j, "aiPlacement") as AiPlacement | null) ?? "REFERENCES";
+
+/** A major section heading that opens the Methods: "DESIGN METHODOLOGY", "3. Materials and methods". */
+export const METHODS_HEADING = /\bmethod(?:s|ology)?\b/i;
+
+export function paperStatements(j: PaperJournal | null): PaperStatement[] {
   if (!j) return [];
   const asked = ruleList(j, "declarations").filter((d) => !/\b(?:AI|artificial intelligence)\b/i.test(d));
-  return [...asked.map((d) => ({ heading: d, text: `[The authors to state: ${d.toLowerCase()}]` })), { ...AI_DECLARATION }];
+  return [...asked.map((d) => ({ heading: d, text: `[The authors to state: ${d.toLowerCase()}]` })), { ...AI_DECLARATIONS[aiPlacement(j)] }];
 }
 
 export const hasAiDeclaration = (text: string) => /generative AI|AI-assisted|artificial intelligence tools?/i.test(text) && /take(?:s)?(?:\(s\))? full responsibility|full responsibility for/i.test(text);
+
+const NUMBERED = "^\\W*(?:(?:[ivx]+|\\d+)\\.?\\s+)?";
+const METHODS_LINE = new RegExp(`${NUMBERED}(?:\\S+\\s+){0,4}?method(?:s|ology)?\\b`, "i");
+const AFTER_METHODS = new RegExp(`${NUMBERED}(?:results?|findings|discussion|analysis and discussion|conclusions?|references)\\b`, "i");
+
+/**
+ * True when the statement is where the journal wants it, in the file about to be released (staff may
+ * have moved it in Word). Before the references is not judged: it is the usual place. A paper with
+ * no Methods section may carry it anywhere, as Springer allows.
+ */
+export function aiDeclarationInPlace(text: string, placement: AiPlacement): boolean {
+  if (placement === "REFERENCES") return true;
+  const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  const said = lines.flatMap((l, i) => (/full responsibility/i.test(l) ? [i] : []));
+  const isHeading = (l: string) => l.length <= 90 && !/[.:;]$/.test(l);
+  if (placement === "ACKNOWLEDGMENTS") return said.some((i) => [lines[i], lines[i - 1] ?? "", lines[i - 2] ?? ""].some((l) => /^\W*acknowledge?ments?\b/i.test(l)));
+  const start = lines.findIndex((l) => isHeading(l) && METHODS_LINE.test(l));
+  if (start < 0) return said.length > 0;
+  // A table cell reading "Results" is not a section: a heading has text under it.
+  const opens = (i: number) => [lines[i + 1] ?? "", lines[i + 2] ?? ""].some((l) => l.length > 90);
+  const next = lines.findIndex((l, i) => i > start && isHeading(l) && AFTER_METHODS.test(l) && opens(i));
+  return said.some((i) => i > start && (next < 0 || i < next));
+}
 
 // ─── The author's approval, and what stops a release ─────────────────────────
 
@@ -299,7 +350,9 @@ export function paperReleaseProblems(f: PaperReleaseFacts): string[] {
   if (f.fileText === null) out.push(T.notWord);
   else {
     if (f.sourceSimulated && !saysSimulated(f.fileText)) out.push(T.simulated);
-    if (!hasAiDeclaration(f.fileText)) out.push(T.ai);
+    const place = aiPlacement(f.journal);
+    if (!hasAiDeclaration(f.fileText)) out.push(T.ai(place));
+    else if (!aiDeclarationInPlace(f.fileText, place)) out.push(T.aiMoved(f.journal.name, place));
   }
   if (!f.approval) out.push(T.approval(f.paper));
   return out;
@@ -309,6 +362,8 @@ export function paperReleaseProblems(f: PaperReleaseFacts): string[] {
 
 export const INDEX_STATUSES = ["NOT_CHECKED", "LISTED", "NOT_LISTED"] as const;
 export type IndexStatus = (typeof INDEX_STATUSES)[number];
+
+const AI_PLACE_WORDS: Record<AiPlacement, string> = { REFERENCES: "before the references", METHODS: "in the Methods section", ACKNOWLEDGMENTS: "in the acknowledgments" };
 
 /** Every sentence staff read about journals, in one place. */
 export const JOURNAL_TEXT = {
@@ -334,7 +389,8 @@ export const JOURNAL_TEXT = {
     rules: (name: string, missing: string[]) => `${name} still has rules to confirm: ${missing.join(", ")}.`,
     notWord: "Upload the paper as a Word file (.docx), so it can be checked before release.",
     simulated: "The report says its data were simulated, but this paper does not. Say so plainly in the abstract and the method.",
-    ai: "The declaration that an AI tool was used is missing. Journals require it: put it back before the references.",
+    ai: (place: AiPlacement) => `The declaration that an AI tool was used is missing. Journals require it: put it back ${AI_PLACE_WORDS[place]}.`,
+    aiMoved: (name: string, place: AiPlacement) => `The statement that an AI tool was used is in the wrong place. ${name} wants it ${AI_PLACE_WORDS[place]}.`,
     approval: (n: number) => `The author has not approved paper ${n} yet. Record their approval on the Papers tab.`,
   },
 } as const;
@@ -354,6 +410,7 @@ export function journalNotes(j: PaperJournal | null, limits: PaperLimits, simula
     if (h) lines.push(`Highlights: ${h.min} to ${h.max}, each at most ${h.chars} characters with spaces, each one finding of the study. Put them in "highlights".`);
     lines.push(`Body: about ${limits.words.target.toLocaleString("en-GB")} words, never more than ${limits.words.max.toLocaleString("en-GB")}.`);
   }
+  if (j) lines.push("EduCraft's builder adds the statement on the use of AI itself, where the journal wants it: do not write one.");
   if (simulated) lines.push("The report says its data, or part of them, were simulated. Say so plainly in the abstract and in the method: which data, how many cases, and from what they were generated. Never call simulated data collected, measured or observed, and state in the discussion what can and cannot be concluded from them.");
   else if (j) lines.push("If any of the data the report used were simulated or generated, say so plainly in the abstract and in the method.");
   if (j) lines.push("Report every result as the report found it, including one that is weak, that adds nothing, or that a simpler rule beats. Never make a claim stronger than the report's own.");

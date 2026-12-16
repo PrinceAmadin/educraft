@@ -48,6 +48,7 @@ import { PUBLICATION_COLUMN_WIDTH, columnWidth, equationNumberText, type FormatP
 import { apaCitations, apaReference, ieeeReference, numberCitations, vancouverReference } from "./journal-citations";
 import { parseChapter, type Block } from "./parse-chapter";
 import { STYLE, reportStyles } from "./styles";
+import { METHODS_HEADING } from "@/lib/publication/journal-rules";
 import type { DocReference } from "@/lib/research-references-doc";
 import { citedReferences, findPlaceholders, properNounsFrom, renumberEquationRefs, sentenceCase } from "./text-rules";
 
@@ -347,9 +348,9 @@ function majorCase(text: string, ctx: Ctx): string {
   return ctx.format.major.case === "upper" ? text.toUpperCase() : sentenceCase(text, ctx.properNouns);
 }
 
-/** The statements before the references: a bold label run in, then the text. */
-function statements(input: AssemblyInput, ctx: Ctx): Paragraph[] {
-  return (input.paper?.statements ?? []).map(
+/** The paper's statements: a bold label run in, then the text. */
+function statements(list: NonNullable<NonNullable<AssemblyInput["paper"]>["statements"]>, ctx: Ctx): Paragraph[] {
+  return list.map(
     (s) =>
       new Paragraph({
         alignment: AlignmentType.JUSTIFIED,
@@ -390,6 +391,16 @@ function paperFlows(input: AssemblyInput, ctx: JournalCtx): Flow[] {
   let equationNo = 0;
   let tableNo = 0;
   let figureNo = 0;
+  const all = input.paper?.statements ?? [];
+  // Closing the Methods section; a paper that has none carries them before the references.
+  let forMethods = all.filter((s) => s.place === "METHODS");
+  let inMethods = false;
+  const closeMethods = () => {
+    if (!inMethods) return;
+    for (const item of statements(forMethods, ctx)) add(item);
+    forMethods = [];
+    inMethods = false;
+  };
 
   for (const section of input.chapters) {
     const parsed = parseChapter(section.text, section.number);
@@ -420,6 +431,8 @@ function paperFlows(input: AssemblyInput, ctx: JournalCtx): Flow[] {
           if (block.level === 2) {
             // A major heading: centred, in capitals, numbered I, II, III - so a Heading 1, which is
             // the level the gate judges as centred and capitalised.
+            closeMethods();
+            inMethods = forMethods.length > 0 && METHODS_HEADING.test(block.text);
             major++;
             subhead = 0;
             const text = `${decimal ? major : majorNumber(major)}. ${majorCase(block.text, ctx)}`;
@@ -505,7 +518,8 @@ function paperFlows(input: AssemblyInput, ctx: JournalCtx): Flow[] {
   }
 
   // The reference list closes the paper inside the columns, numbered [1], [2] as the accepted papers do.
-  for (const item of statements(input, ctx)) add(item);
+  closeMethods();
+  for (const item of statements([...all.filter((s) => s.place !== "METHODS"), ...forMethods], ctx)) add(item);
   for (const item of journalReferences(input, ctx, ctx.citeOrder?.() ?? null)) add(item);
   return flows.filter((f) => f.items.length > 0);
 }

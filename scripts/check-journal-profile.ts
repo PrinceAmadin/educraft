@@ -19,6 +19,8 @@ import { apaCitations, apaReference, ieeeReference, numberCitations, readVenue, 
 import { citationsIn } from "../src/lib/assembly/text-rules";
 import {
   AI_DECLARATION,
+  AI_DECLARATIONS,
+  aiDeclarationInPlace,
   GENERAL_MANUSCRIPT,
   JOURNAL_RULES,
   REQUIRED_RULES,
@@ -56,10 +58,10 @@ const rulesOf = (v: Partial<Record<JournalRuleKey, JournalRuleValue>>, confirmed
 const journal = (v: Partial<Record<JournalRuleKey, JournalRuleValue>>): PaperJournal => ({ id: "j1", name: "The Test Journal", rules: rulesOf(v) });
 
 // ── Rules: read, refused, never guessed ──────────────────────────────────────
-check("four rules are required", REQUIRED_RULES.join() === "layout,referenceStyle,abstractMaxWords,aiDeclaration", REQUIRED_RULES);
-check("a new journal is missing all four", missingRules({}).length === 4);
-check("an unconfirmed rule still counts as missing", missingRules(rulesOf({ layout: "IEEE" }, false)).length === 4);
-check("confirming removes it", missingRules(rulesOf({ layout: "IEEE" })).length === 3);
+check("five rules are required", REQUIRED_RULES.join() === "layout,referenceStyle,abstractMaxWords,aiDeclaration,aiPlacement", REQUIRED_RULES);
+check("a new journal is missing all five", missingRules({}).length === 5);
+check("an unconfirmed rule still counts as missing", missingRules(rulesOf({ layout: "IEEE" }, false)).length === 5);
+check("confirming removes it", missingRules(rulesOf({ layout: "IEEE" })).length === 4);
 check("a limit is a whole number in range", cleanRuleValue("abstractMaxWords", "250") === 250 && cleanRuleValue("abstractMaxWords", "about 250") === null && cleanRuleValue("abstractMaxWords", 5) === null && cleanRuleValue("abstractMaxWords", "") === null);
 check("a choice must be one of the choices", cleanRuleValue("layout", "IEEE") === "IEEE" && cleanRuleValue("layout", "THREE") === null);
 check("a list is split and de-duplicated", JSON.stringify(cleanRuleValue("declarations", "Funding, Funding; Ethics approval")) === '["Funding","Ethics approval"]');
@@ -96,7 +98,7 @@ check("the prompt forbids filling a gap, and names every rule", /never fill a ga
 const house = limitsFor(null);
 check("with no journal the house limits stand", house.abstract.min === 200 && house.abstract.max === 270 && house.keywords.max === 8 && house.words.max === 6000);
 check("the general manuscript keeps them too", JSON.stringify(limitsFor(GENERAL_MANUSCRIPT)) === JSON.stringify(house));
-const J = journal({ layout: "SINGLE", referenceStyle: "VANCOUVER", abstractMaxWords: 250, abstractMinWords: 150, aiDeclaration: "Before the references", abstractHeadings: ["Purpose", "Methods", "Results", "Conclusion"], keywordsMin: 3, keywordsMax: 5, titleMaxWords: 12, highlightsMin: 3, highlightsMax: 5, highlightMaxChars: 85, maxWords: 5000, maxPages: 14, declarations: ["Funding", "Competing interests"] });
+const J = journal({ layout: "SINGLE", referenceStyle: "VANCOUVER", abstractMaxWords: 250, abstractMinWords: 150, aiDeclaration: "Before the references", aiPlacement: "REFERENCES", abstractHeadings: ["Purpose", "Methods", "Results", "Conclusion"], keywordsMin: 3, keywordsMax: 5, titleMaxWords: 12, highlightsMin: 3, highlightsMax: 5, highlightMaxChars: 85, maxWords: 5000, maxPages: 14, declarations: ["Funding", "Competing interests"] });
 const L = limitsFor(J);
 check("the journal's limits replace them", L.abstract.max === 250 && L.abstract.hardMax === 250 && L.abstract.hardMin === 150 && L.keywords.max === 5 && L.words.max === 5000);
 check("an unconfirmed limit is not used", limitsFor({ ...J, rules: rulesOf({ abstractMaxWords: 100 }, false) }).abstract.max === 270);
@@ -184,6 +186,14 @@ check("a paper from before this is untouched (EC-00035)", paperReleaseProblems({
 check("the declaration is recognised", hasAiDeclaration(`${AI_DECLARATION.heading} ${AI_DECLARATION.text}`) && !hasAiDeclaration("We studied artificial intelligence in medicine."));
 check("a frozen journal reads back the same", JSON.stringify(readPaperJournal(JSON.parse(JSON.stringify(J)))?.rules) === JSON.stringify(readRules(J.rules)) && Object.keys(readRules(J.rules)).length === Object.keys(J.rules).length && readPaperJournal(null) === null);
 check("statements: what the journal asks for, then the AI declaration", paperStatements(J).map((s) => s.heading).join("|") === `Funding|Competing interests|${AI_DECLARATION.heading}` && paperStatements(null).length === 0);
+const LONG = "x".repeat(40) + " words that make a full paragraph under a heading, so it is read as a section and not a table cell.";
+const M = AI_DECLARATIONS.METHODS.text;
+check("in the Methods: accepted there, refused after the results, whatever the numbering", aiDeclarationInPlace(`III. DESIGN METHODOLOGY\n${LONG}\n${M}\nIV. RESULTS AND DISCUSSION\n${LONG}`, "METHODS") && !aiDeclarationInPlace(`3. Materials and methods\n${LONG}\n4. Results\n${LONG}\n${M}\nReferences`, "METHODS"));
+check("a table cell reading Results does not end the Methods", aiDeclarationInPlace(`3. Methodology\n${LONG}\nResults\n12\n14\n${M}\n4. Results\n${LONG}`, "METHODS"));
+check("a paper with no Methods section may carry it anywhere", aiDeclarationInPlace(`1. Introduction\n${LONG}\n${M}`, "METHODS"));
+check("acknowledgments: under the heading or run in", aiDeclarationInPlace(`ACKNOWLEDGMENTS\n${M}`, "ACKNOWLEDGMENTS") && aiDeclarationInPlace(`Acknowledgment: ${M}`, "ACKNOWLEDGMENTS") && !aiDeclarationInPlace(`Funding: none\n${LONG}\n${LONG}\n${M}`, "ACKNOWLEDGMENTS"));
+check("in the wrong place stops the release and says where", /wrong place.*in the acknowledgments/.test(paperReleaseProblems({ ...base, journal: { ...J, rules: { ...J.rules, ...rulesOf({ aiPlacement: "ACKNOWLEDGMENTS" }) } } }).join()));
+check("Claude is told not to write the statement itself", /do not write one/.test(notes));
 check("the structured abstract splits into its parts", abstractParts(structured, ["Purpose", "Methods", "Results", "Conclusion"])?.length === 4 && abstractParts("Results: x Purpose: y", ["Purpose", "Results"]) === null);
 
 // ── Citation styles ──────────────────────────────────────────────────────────
@@ -206,7 +216,7 @@ check("APA entry", line(apaReference(refs[1])) === "Okafor, C., Musa, A., & Eze,
 check("a venue that cannot be read is kept as written", readVenue("Proceedings of a Conference, pp. 3-9")?.rest === ", pp. 3-9" && readVenue(null) === null);
 
 // ── Starters ─────────────────────────────────────────────────────────────────
-check("no starter rule is confirmed for anyone", JOURNAL_STARTERS.every((j) => missingRules(rulesOf(j.rules, false)).length === 4));
+check("no starter rule is confirmed for anyone", JOURNAL_STARTERS.every((j) => missingRules(rulesOf(j.rules, false)).length === 5));
 check("every starter value fits its rule", JOURNAL_STARTERS.every((j) => Object.entries(j.rules).every(([k, v]) => cleanRuleValue(k, v) !== null)), JOURNAL_STARTERS.filter((j) => Object.entries(j.rules).some(([k, v]) => cleanRuleValue(k, v) === null)).map((j) => j.name));
 
 // ── One paper per layout, built and judged ───────────────────────────────────
@@ -216,7 +226,8 @@ void (async () => {
     ["general", GENERAL_MANUSCRIPT],
     ["single-numbered", J],
     ["single-apa", journal({ ...Object.fromEntries(Object.entries(J.rules).map(([k, r]) => [k, r!.value])), referenceStyle: "APA_7TH" })],
-    ["ieee", journal({ layout: "IEEE", referenceStyle: "IEEE", abstractMaxWords: 250, aiDeclaration: "In the acknowledgements" })],
+    ["single-methods", journal({ ...Object.fromEntries(Object.entries(J.rules).map(([k, r]) => [k, r!.value])), aiPlacement: "METHODS" })],
+    ["ieee", journal({ layout: "IEEE", referenceStyle: "IEEE", abstractMaxWords: 250, aiDeclaration: "In the acknowledgements", aiPlacement: "ACKNOWLEDGMENTS" })],
   ] as const) {
     const style = (j.rules.referenceStyle?.value as "APA_7TH" | "IEEE" | "VANCOUVER" | undefined) ?? null;
     const layout = (j.rules.layout?.value as "SINGLE" | "IEEE" | undefined) ?? null;
@@ -234,10 +245,16 @@ void (async () => {
     const failed = result.filter((c) => c.status === "FAIL").map((c) => `${c.id}: ${c.issues[0]?.message ?? ""}`);
     check(`${name}: fails no formatting rule`, failed.length === 0, failed);
     const xml = await (await JSZip.loadAsync(buffer)).file("word/document.xml")!.async("string");
-    const text = xml.replace(/<\/w:p>/g, "\n").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&quot;/g, '"');
+    const text = xml.replace(/<\/w:p>/g, "\n").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&apos;|\u2019/g, "'");
     const columns = /<w:cols[^>]*w:num="2"/.test(xml);
     check(`${name}: columns`, columns === (layout !== "SINGLE"));
-    check(`${name}: the AI declaration is before the references`, text.includes(AI_DECLARATION.heading) && text.indexOf(AI_DECLARATION.heading) < text.toUpperCase().lastIndexOf("REFERENCES"));
+    const place = (j.rules.aiPlacement?.value as keyof typeof AI_DECLARATIONS | undefined) ?? "REFERENCES";
+    const said = AI_DECLARATIONS[place];
+    const at = text.indexOf(`${said.heading}: ${said.text}`);
+    check(`${name}: the AI statement is printed once, before the references`, at > 0 && text.split("full responsibility").length === 2 && at < text.toUpperCase().lastIndexOf("REFERENCES"));
+    check(`${name}: the release check finds it in its place`, hasAiDeclaration(text) && aiDeclarationInPlace(text, place));
+    if (place === "METHODS") check(`${name}: it closes the Methods section`, at > text.search(/\n\d\. .*method/i) && at < text.search(/\n\d\. Results/i) && !aiDeclarationInPlace(text, "ACKNOWLEDGMENTS"), text.slice(at - 200, at + 400));
+    else check(`${name}: not where the Methods want it`, !aiDeclarationInPlace(text, "METHODS"));
     check(`${name}: both works are listed`, report.references.listed === 2, report.references.listed);
     if (layout === "SINGLE") check(`${name}: numbered headings in sentence case`, text.includes("1. Introduction") && text.includes("2.1 Earlier work"), text.slice(0, 900));
     if (layout === "IEEE") check(`${name}: Roman headings in capitals`, text.includes("I. INTRODUCTION"));
