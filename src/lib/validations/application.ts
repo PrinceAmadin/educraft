@@ -1,5 +1,6 @@
 import { namePartsShape, withComposedName } from "@/lib/validations/name-parts";
 import { z } from "zod";
+import { STATE_REGION } from "@/lib/universities";
 import { phoneSchema } from "@/lib/validations/clients";
 
 // The reach/strategy questions (reachRoles, reachSize, reachGroups,
@@ -57,10 +58,27 @@ export const ambassadorApplicationSchema = z
 
 export type AmbassadorApplicationInput = z.infer<typeof ambassadorApplicationSchema>;
 
-export const approveApplicationSchema = z.object({
-  /** Required only when the application has no linked university. */
-  universityId: z.string().min(1).optional(),
+/** A school that isn't in HQ yet, added as its first ambassador is approved. */
+export const newUniversitySchema = z.object({
+  name: z.string().trim().min(4, "Enter the university's full name").max(120),
+  abbreviation: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z][A-Z0-9-]{1,15}$/, "Enter a short name, like FULAFIA: letters and numbers, no spaces"),
+  type: z.enum(["FEDERAL", "STATE", "PRIVATE"]),
+  state: z.string().refine((s) => Object.hasOwn(STATE_REGION, s), "Choose the state"),
 });
+
+export type NewUniversityInput = z.infer<typeof newUniversitySchema>;
+
+/** One of the two is needed only when the application has no linked university. */
+export const approveApplicationSchema = z
+  .object({
+    universityId: z.string().min(1).optional(),
+    newUniversity: newUniversitySchema.optional(),
+  })
+  .refine((v) => !(v.universityId && v.newUniversity), "Pick a listed university or add a new one, not both");
 
 export const rejectApplicationSchema = z.object({
   note: z.string().trim().max(1000).optional().or(z.literal("")),

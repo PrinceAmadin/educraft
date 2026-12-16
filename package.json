@@ -75,6 +75,8 @@
     "check:login-codes": "tsx scripts/check-login-codes.ts",
     "check:prelim": "tsx scripts/check-preliminary-pages.ts",
     "check:billing": "tsx scripts/check-billing.ts",
+    "check:universities": "tsx scripts/check-universities.ts",
+    "universities:sync": "dotenv -e .env.local -- tsx scripts/sync-universities.ts",
     "check:cleanup": "tsx scripts/check-cleanup.ts",
     "check:cashflow": "tsx scripts/check-cashflow.ts",
     "check:cashflow-static": "tsx scripts/check-cashflow-static.ts",

@@ -921,3 +921,17 @@ Every new deck is now set in the General Template. Decks made before this keep t
 **Rule S3** now also fails a blank line under any heading, in the report check and in the Formatting service (`heading-gaps.ts`). Written into `prompts/shared/formatting_rules.md` and `CLAUDE.md`.
 
 **Checked:** EC-00032 built and measured in Microsoft Word 16 and in WPS Office, as opened and after two refreshes: every list starts one 2.0 line under its title. The STD and ENG golden fingerprints were re-recorded for this change only.
+
+## A university that isn't listed no longer blocks an approval (16 Dec 2026)
+
+**Founder:** an applicant (Michael Olaluwa Ezekiel, EC-A-00072) could not be approved because his school was not in HQ. The form had always let him type it ("Federal University of Lafia"); the approval dialog ignored it and only offered the list. An earlier applicant (EC-A-00051, typed "Adekunle ajasin University akungba akoko") was approved under Delta State University for the same reason.
+
+- **Approve** now shows what they typed. If HQ lists that school it is already picked; if not, the dialog is ready to add it (full name, short name, state, federal/state/private) and "Add university and approve" does both. The new school is in every picker from then on. The region comes from the state.
+- **Duplicates:** the same name (case, commas, "&", "uni" ignored) uses the listed school; a short name already in use is refused and names its owner.
+- **Application form:** a typed name that is exactly a listed school is linked on submit. The last option reads "Not listed? Type its name". Pickers also find a school by its former name (Samuel Adegboyega, Moses Orshio Adasu, Yakubu Gowon).
+- **The list:** 75 schools added from the founder's handwritten "schools to cover" page, 100 in all. One list, `prisma/universities.ts`, used by the seed and `npm run universities:sync` (dry run; `-- --apply` only ever adds).
+- **Client order forms** still accept listed schools only.
+
+**Checked:** `check:universities` (25). On a separate test database at 390 px: a new school added and approved, a taken short name refused, a matched school approved, a typed school on /apply.
+
+**Open:** number 92 on the page ("Adeche Momoh Uni") matches no university found; not added. Benue State University was renamed Moses Orshio Adasu University in 2025; HQ keeps the founder's name, which is what a report cover would print.
