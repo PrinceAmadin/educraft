@@ -19,6 +19,7 @@ import { clockPause, liveDeadline, type ClockPause } from "@/lib/pause-clock";
 import { NOT_SUB_ORDER } from "@/lib/presentation/sub-order";
 import { nextActionsFor } from "@/lib/services/next-action";
 import type { NextAction } from "@/lib/operations/next-action";
+import { teamThreadsWaiting, type TeamWaiting } from "@/lib/services/team-messages";
 
 /**
  * The COO's pipeline: counts per stage with what needs a look, and the
@@ -254,7 +255,7 @@ function daysAgo(hours: number): string {
 }
 
 /** `next` is what each project waits for (next-action.ts): the same sentence the project page opens with. */
-export function actionsForBoard(board: readonly BoardProject[], expected: ExpectedHours, now: Date = new Date(), next: ReadonlyMap<string, NextAction> = new Map()): ActionRequired {
+export function actionsForBoard(board: readonly BoardProject[], expected: ExpectedHours, now: Date = new Date(), next: ReadonlyMap<string, NextAction> = new Map(), teamWaiting: ReadonlyMap<string, TeamWaiting> = new Map()): ActionRequired {
   const items: ActionItem[] = [];
 
   for (const p of board) {
@@ -271,6 +272,9 @@ export function actionsForBoard(board: readonly BoardProject[], expected: Expect
     };
     const push = (key: string, severity: ActionSeverity, reason: string, action: ActionItem["action"], detail: string | null = null, ageHours = age.hours) =>
       items.push({ key: `${p.id}:${key}`, severity, ...base, reason, detail: detail ?? next.get(p.id)?.staff.title ?? null, action, ageHours });
+
+    const asked = teamWaiting.get(p.id);
+    if (asked) push("team", "attention", "MESSAGE FROM THE SPECIALIST", { label: "Reply", href: `${href}?tab=team` }, asked.preview, (now.getTime() - asked.since.getTime()) / 3_600_000);
 
     if (p.atRisk) push("at-risk", "urgent", "FLAGGED AT RISK", { label: "View", href }, p.atRiskNote);
 
@@ -391,11 +395,11 @@ export function actionsForBoard(board: readonly BoardProject[], expected: Expect
 
 export async function getActionRequired(now: Date = new Date()): Promise<ActionRequired> {
   const [board, expected] = await Promise.all([loadBoard(), getExpectedHours()]);
-  return actionsForBoard(board, expected, now, await nextActionsFor(board.map((p) => p.id)));
+  return actionsForBoard(board, expected, now, ...(await Promise.all([nextActionsFor(board.map((p) => p.id)), teamThreadsWaiting()])));
 }
 
 /** Both panels for the projects page, from one read of the board. */
 export async function getOperationsOverview(now: Date = new Date()): Promise<{ summary: PipelineSummary; actions: ActionRequired; expected: ExpectedHours }> {
   const [board, expected] = await Promise.all([loadBoard(), getExpectedHours()]);
-  return { summary: summarizeBoard(board, expected, now), actions: actionsForBoard(board, expected, now, await nextActionsFor(board.map((p) => p.id))), expected };
+  return { summary: summarizeBoard(board, expected, now), actions: actionsForBoard(board, expected, now, ...(await Promise.all([nextActionsFor(board.map((p) => p.id)), teamThreadsWaiting()]))), expected };
 }

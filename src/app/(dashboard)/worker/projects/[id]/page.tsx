@@ -47,6 +47,8 @@ import { PresentationCard } from "@/components/presentation/PresentationCard";
 import { hasDeckTab } from "@/lib/presentation/deck-plan";
 import { CorrectionsReceived } from "@/components/corrections/CorrectionsReceived";
 import { listStaffCorrections } from "@/lib/services/corrections/staff-view";
+import { getTeamThread, countUnreadTeam } from "@/lib/services/team-messages";
+import { TeamTab, teamLabel } from "@/components/messages/TeamTab";
 
 export const dynamic = "force-dynamic";
 
@@ -168,6 +170,7 @@ export default async function WorkerAssignmentPage({
     ? { audience: "specialist" as const, ...reportReviewSummary(reviewChapters) }
     : null;
 
+  const [team, unreadTeam] = await Promise.all([getTeamThread(project.id, "WORKER", { markRead: false }), countUnreadTeam(project.id, "WORKER")]);
   const tabs: ProjectTab[] = [
           {
             id: "brief",
@@ -324,6 +327,7 @@ export default async function WorkerAssignmentPage({
               </div>
             ),
           },
+    { id: "team", label: teamLabel(unreadTeam), content: <TeamTab side="WORKER" projectCode={project.projectId} initial={team} otherName={null} /> },
   ];
   const next = await nextActionFor(project.id);
 

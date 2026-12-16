@@ -22,7 +22,8 @@ interface PendingFile {
 const REFRESH_MS = 30_000;
 
 /**
- * One thread between a client and EduCraft, used on both sides. The viewer's
+ * One thread between a client and EduCraft, used on both sides (and, with `words`, the one between
+ * the specialist and the office). The viewer's
  * own messages sit on the right. It refreshes (and so marks the other side's
  * messages read) only while it is actually on screen: the admin project page
  * mounts every tab at once, hidden, and opening the page must not clear the
@@ -37,6 +38,7 @@ export function MessageThread({
   readOnly = false,
   uploadEndpoint,
   filesBase,
+  words,
 }: {
   /** GET returns { messages }, POST { body } returns { message }. */
   endpoint: string;
@@ -51,7 +53,10 @@ export function MessageThread({
   uploadEndpoint?: string;
   /** Where attachments download from, e.g. /api/client/projects/EC-00008/files */
   filesBase?: string;
+  /** Other wording than the client thread's: who the other side is, the empty box, and the line under it. */
+  words?: { other: string; placeholder: string; note: string | null };
 }) {
+  const inputId = React.useId();
   const [messages, setMessages] = React.useState<ThreadMessage[]>(initial);
   const rootRef = React.useRef<HTMLDivElement>(null);
   const [inView, setInView] = React.useState(false);
@@ -159,8 +164,16 @@ export function MessageThread({
       ) : (
         <ol className="space-y-3" aria-label="Messages">
           {messages.map((m) => {
+            if (m.event) {
+              return (
+                <li key={m.id} className="px-2 text-center text-[13px] text-muted-foreground">
+                  <span className="font-medium text-foreground">{m.event}</span> · {formatDateTime(m.createdAt)}
+                  {m.body ? <span className="mx-auto mt-1 block max-w-2xl whitespace-pre-wrap break-words text-left sm:text-center">{m.body}</span> : null}
+                </li>
+              );
+            }
             const mine = m.side === viewer;
-            const who = mine ? (viewer === "ADMIN" ? m.authorName ?? "You" : "You") : viewer === "CLIENT" ? "EduCraft" : otherName;
+            const who = mine ? (viewer === "ADMIN" ? m.authorName ?? "You" : "You") : words ? (m.authorName ?? words.other) : viewer === "CLIENT" ? "EduCraft" : otherName;
             return (
               <li key={m.id} className={cn("flex", mine ? "justify-end" : "justify-start")}>
                 <div
@@ -207,7 +220,8 @@ export function MessageThread({
           })}
         </ol>
       )}
-      <div ref={endRef} />
+      {/* The margin keeps the writing box in view too, clear of the phone's bottom bar. */}
+      <div ref={endRef} className="scroll-mb-60" />
 
       {readOnly ? null : (
       <form onSubmit={send} className="space-y-2">
@@ -248,7 +262,7 @@ export function MessageThread({
             ))}
           </ul>
         ) : null}
-        <label htmlFor="message-draft" className="sr-only">
+        <label htmlFor={inputId} className="sr-only">
           Your message
         </label>
         <div className="flex items-end gap-2">
@@ -275,22 +289,22 @@ export function MessageThread({
             </label>
           ) : null}
           <Textarea
-            id="message-draft"
+            id={inputId}
             value={draft}
             onChange={(e) => setDraft(e.target.value.slice(0, MESSAGE_MAX_LENGTH))}
             onKeyDown={(e) => {
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void send();
             }}
             rows={2}
-            placeholder={viewer === "CLIENT" ? "Write to EduCraft…" : `Reply to ${otherName}…`}
+            placeholder={words ? words.placeholder : viewer === "CLIENT" ? "Write to EduCraft…" : `Reply to ${otherName}…`}
             className="min-h-12 flex-1 resize-y"
           />
           <Button type="submit" size="icon" className="size-12 shrink-0" disabled={busy || uploading || (!draft.trim() && ready.length === 0)} aria-label="Send message">
             {busy ? <LuLoaderCircle className="size-5 animate-spin" aria-hidden /> : <LuSend className="size-5" aria-hidden />}
           </Button>
         </div>
-        {viewer === "CLIENT" ? (
-          <p className="text-xs text-muted-foreground">Our team usually replies within a few hours.</p>
+        {words?.note || (!words && viewer === "CLIENT") ? (
+          <p className="text-xs text-muted-foreground">{words?.note ?? "Our team usually replies within a few hours."}</p>
         ) : null}
       </form>
       )}

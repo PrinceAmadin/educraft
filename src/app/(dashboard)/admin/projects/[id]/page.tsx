@@ -77,6 +77,8 @@ import { generationDashboardFor } from "@/lib/services/generation-dashboard";
 import { getModeCard, isReportTemplate } from "@/lib/services/research-mode";
 import { cashflowForProjectId } from "@/lib/services/cashflow";
 import { personLegs } from "@/lib/finance/commission-config";
+import { getTeamThread, countUnreadTeam } from "@/lib/services/team-messages";
+import { TeamTab, teamLabel } from "@/components/messages/TeamTab";
 
 export const dynamic = "force-dynamic";
 
@@ -182,6 +184,7 @@ export default async function ProjectDetailPage({
     requiresNote: Boolean(r.requiresNote),
   }));
 
+  const [team, unreadTeam] = await Promise.all([getTeamThread(project.id, "STAFF", { markRead: false }), countUnreadTeam(project.id, "STAFF")]);
   const tabs: ProjectTab[] = [
     ...(registration
       ? [
@@ -331,6 +334,10 @@ export default async function ProjectDetailPage({
       label: unreadFromClient > 0 ? `Messages · ${unreadFromClient}` : "Messages",
       content: <ClientMessagesTab project={project} researchSummary={researchSummary} />,
     },
+    // The specialist and the office. Nobody to write to until somebody has the project.
+    ...(project.worker || team.length
+      ? [{ id: "team", label: teamLabel(unreadTeam), content: <TeamTab side="STAFF" projectCode={project.projectId} initial={team} otherName={project.worker?.fullName ?? null} /> }]
+      : []),
     {
       id: "notes",
       label: "Notes",

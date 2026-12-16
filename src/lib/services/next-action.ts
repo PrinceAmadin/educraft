@@ -12,6 +12,7 @@ import { formatTierFor } from "@/lib/formatting/rules";
 import { isSlidesOrder, isStandaloneSlidesOrder } from "@/lib/presentation/deck-plan";
 import { isOpenRegistration } from "@/lib/registration/rules";
 import { isReportTemplate } from "@/lib/services/research-mode";
+import { readApproval, readPaperJournal } from "@/lib/publication/journal-rules";
 
 type Checks = { items?: { id: string; status: string }[] } | null;
 
@@ -49,7 +50,7 @@ export async function nextActionsFor(projectDbIds: readonly string[]): Promise<M
       qaReview: { select: { reviewerName: true } },
       orchestratorRun: { select: { status: true, currentChapter: true, reason: true, reasonDetail: true } },
       pauses: { where: { status: { in: ["OPEN", "SUBMITTED"] } }, select: { status: true }, orderBy: { createdAt: "desc" }, take: 1 },
-      paperRuns: { select: { paperNumber: true, status: true, checks: true } },
+      paperRuns: { orderBy: { paperNumber: "asc" }, select: { paperNumber: true, status: true, checks: true, journal: true, authorApproval: true } },
       businessReportRun: { select: { status: true, checks: true } },
       presentationRuns: { orderBy: { deckNumber: "desc" }, select: { status: true, checks: true, completedAt: true } },
       formattingRun: { select: { editStatus: true } },
@@ -154,6 +155,9 @@ export async function nextActionsFor(projectDbIds: readonly string[]): Promise<M
         returnNote: p.status === "REVISION_NEEDED" ? (p.qaNotes ?? returnedNote) : p.status === "IN_PROGRESS" && kind !== "report" ? returnedNote : null,
         correctionWaiting: p.correctionSubmissions.length > 0,
         slidesOwed: kind !== "slides" && deck.some((d) => !d.versions.some((v) => v.status === "SUBMITTED" || v.status === "RELEASED")),
+        approvalMissing: p.paperRuns
+          .filter((r) => r.status === "COMPLETED" && readPaperJournal(r.journal) && !readApproval(r.authorApproval))
+          .map((r) => p.deliverables.find((d) => d.key === `paper${r.paperNumber}`)?.title ?? `Paper ${r.paperNumber}`),
         briefMissing: p.projectTitle ? null : "The project has no title yet",
         builtOn: isSlidesOrder(code, p.parentProjectId) ? (p.parentProject?.projectId ?? null) : null,
         ownTab: isOpenRegistration(p.registrationStage) ? { tab: "registration", label: "Registration" } : topicOpen ? { tab: "topic", label: "Topic" } : null,

@@ -40,7 +40,7 @@ import { getDashboardAlerts } from "@/lib/services/finance/dashboard";
  * finance act), and the QA lines (qa-late / qa-unassigned, the QA badge's) — is
  * left out.
  */
-const PROJECT_ACTION_KINDS = new Set(["confirm", "unassigned", "not-started", "revision-cap", "deliver", "corrections"]);
+const PROJECT_ACTION_KINDS = new Set(["confirm", "unassigned", "not-started", "team", "your-turn", "revision-cap", "deliver", "corrections"]);
 
 /** This month as a UTC `YYYY-MM` key — the finance-wide convention. */
 function currentMonthKey(): string {

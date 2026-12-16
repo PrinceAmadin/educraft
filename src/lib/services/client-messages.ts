@@ -33,6 +33,8 @@ export interface ThreadMessage {
   authorName: string | null;
   /** Files sent with it; download through the viewer's own files route. */
   attachments: { id: string; fileName: string; fileSize: number | null }[];
+  /** The team thread only: something that happened ("Sent to QA") rather than something somebody wrote. `body` is its note. */
+  event?: string;
 }
 
 /**

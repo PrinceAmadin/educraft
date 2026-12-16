@@ -58,6 +58,8 @@ export interface NextFacts {
   correctionWaiting: boolean;
   /** Defence slides this report also owes, not handed in yet. */
   slidesOwed: boolean;
+  /** Journal papers whose author has not approved them yet ("Paper 1"): they cannot be released without it. */
+  approvalMissing: string[];
   /** Why the brief cannot be confirmed yet. */
   briefMissing: string | null;
   /** Slides bought for a report are built on the report's own page. */
@@ -339,6 +341,7 @@ function decide(f: NextFacts): Pair {
       if (f.balanceStatus === "Paid") return pair("CFO", { title: "Approved", body: "QA approved your work. It goes to the client once their payment is confirmed." }, { title: "Waiting for finance to confirm the balance", body: "The client says they have paid. The work goes to them once the money is confirmed.", primary: tab("financials", "Open Financials") });
       return pair("CLIENT", { title: "Approved: waiting for the client's balance", body: "QA approved your work, and you are done for now. It goes to the client when they pay the balance." }, { title: "Waiting for the client's balance", body: "QA approved the work. It goes to the client by itself when they pay. HQ reminds them.", primary: null, secondary: tab("messages", "Message the client") });
     case "BALANCE_VERIFIED":
+      if (f.approvalMissing.length) return pair("COO", { title: "Approved", body: "QA approved your work. The office is getting the author's approval before it goes out." }, { title: `Your turn: record the author's approval of ${namesInWords(f.approvalMissing)}`, body: "A journal paper cannot be released until its author has approved it. Record who approved it on the Papers tab, then release it on the Documents tab.", primary: tab("papers", "Record the approval"), secondary: tab(DOCS, "Open Documents") });
       return pair("COO", { title: "Approved", body: "QA approved your work. The office is sending it to the client." }, { title: "Your turn: release the finished work", body: "It is approved and paid, but the client does not have it yet. Release it on the Documents tab.", primary: tab(DOCS, "Open Documents") });
     case "DELIVERED":
       return pair("NOBODY", { title: "Delivered", body: "The client has the work. If their supervisor asks for changes, you will be told." }, { title: "Delivered: the client has the work", body: "It is closed by itself after 30 quiet days. Close it now if the client is happy, or open a correction round if their supervisor asks for changes.", primary: null, secondary: { kind: "move", to: "COMPLETED", label: "Mark as completed" } });
@@ -391,6 +394,10 @@ export function journey(f: NextFacts): JourneyStep[] {
 
 export function nextAction(f: NextFacts): NextAction {
   const p = decide(f);
+  if (f.approvalMissing.length && ["SUBMITTED", "IN_QA_REVIEW", "APPROVED"].includes(f.status)) {
+    p.staff.body += `\n\nAlso needed before it can go out: the author's approval of ${namesInWords(f.approvalMissing)}. Record it on the Papers tab.`;
+    p.staff.secondary = tab("papers", "Record the author's approval");
+  }
   if (f.returnNote && p.worker.yours) p.worker.body += `\n\nWhat to change: ${f.returnNote}`;
   if (f.slidesOwed && (f.status === "IN_PROGRESS" || f.status === "REVISION_NEEDED")) {
     p.worker.body += "\n\nThis order also needs defence slides. Build them on the Presentation tab.";

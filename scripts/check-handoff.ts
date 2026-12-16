@@ -13,6 +13,8 @@ import { DELIVERY_CHECK_IDS, DELIVERY_CHECKLIST, allDeliveryChecksPassed, delive
 import { adminProjectPath, opensProjectsAsAdmin, workerProjectPath } from "../src/lib/project-links";
 import { nextAction, type DraftState, type NextButton, type NextFacts, type ReportFacts, type WorkKind, type WorkPart } from "../src/lib/operations/next-action";
 import { DEFAULT_STEP_TIMES, HOLD_AT, leftInWords, runDuration, runProgress, type RunTiming } from "../src/lib/generation/run-progress";
+import { teamEvents } from "../src/lib/operations/team-events";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { SERVICE_CATALOGUE } from "../prisma/catalogue";
 
 let passed = 0;
@@ -84,7 +86,7 @@ const TABS = {
 };
 const facts: NextFacts = {
   code: "EC-00067", status: "IN_PROGRESS", downpaymentStatus: "Verified", balanceStatus: "Verified", isProBono: false, workerName: "Ada Obi", kind: "paper",
-  parts: [{ title: "Paper 1", file: "NONE", draft: "READY" }], report: null, dataPause: null, reviewerName: null, returnNote: null, correctionWaiting: false, slidesOwed: false, briefMissing: null, builtOn: null, ownTab: null,
+  parts: [{ title: "Paper 1", file: "NONE", draft: "READY" }], report: null, dataPause: null, reviewerName: null, returnNote: null, correctionWaiting: false, slidesOwed: false, approvalMissing: [], briefMissing: null, builtOn: null, ownTab: null,
 };
 const STATUSES: ProjectStatus[] = ["NEW", "DOWNPAYMENT_VERIFIED", "REQUIREMENTS_CONFIRMED", "ASSIGNED", "IN_PROGRESS", "AWAITING_CLIENT_INPUT", "SUBMITTED", "IN_QA_REVIEW", "REVISION_NEEDED", "APPROVED", "BALANCE_VERIFIED", "DELIVERED", "SUPERVISOR_CORRECTIONS", "COMPLETED", "ON_HOLD", "CANCELLED", "REFUNDED", "DISPUTED"];
 const FILES: WorkPart["file"][] = ["NONE", "WAITING", "RETURNED", "RELEASED"];
@@ -134,6 +136,7 @@ for (const status of STATUSES) {
   for (const dataPause of ["OPEN", "SUBMITTED"] as const) for (const kind of ["report", "plain"] as WorkKind[]) walk(`${kind} ${status} data ${dataPause}`, { status, kind, dataPause, report: kind === "report" ? REPORTS[0] : null });
   walk(`topic ${status}`, { status, ownTab: { tab: "topic", label: "Topic" } });
   walk(`linked slides ${status}`, { status, kind: "slides", builtOn: "EC-00010" });
+  walk(`author approval ${status}`, { status, approvalMissing: ["Paper 1"] });
   walk(`corrections ${status}`, { status, correctionWaiting: true });
 }
 check("every kind, status and payment was walked", walked > 4000, walked);
@@ -153,6 +156,25 @@ check("slides still owed are mentioned", /defence slides/.test(at({ slidesOwed: 
 check("chapters: the specialist's come before the office's", at({ kind: "report", report: { run: "WAITING_FOR_APPROVAL", runDetail: null, total: 5, toFix: [2], awaiting: [1], approved: 0 } }).turn === "WORKER");
 
 check("a paper that stopped is the office's to start again", at({ parts: [{ title: "Paper 1", file: "NONE", draft: "STOPPED" }] }).turn === "COO");
+
+check("a paid journal paper waits for its author's approval, not for a release that would be refused", at({ status: "BALANCE_VERIFIED", approvalMissing: ["Paper 1"] }).staff.primary?.label === "Record the approval");
+
+// ── The team thread: hand-overs from what HQ already keeps, and never the client's ──
+{
+  const log = (toStatus: ProjectStatus, min: number, notes: string | null = null, fromStatus: ProjectStatus = "IN_PROGRESS") => ({ id: `l${min}`, fromStatus, toStatus, notes, at: new Date(Date.UTC(2026, 11, 15, 10, min)) });
+  const ver = (title: string, role: string, status: string, min: number, reviewNote: string | null = null, reviewed: number | null = null) => ({ id: `v${min}`, title, role, status, reviewNote, at: new Date(Date.UTC(2026, 11, 15, 10, min)), reviewedAt: reviewed === null ? null : new Date(Date.UTC(2026, 11, 15, 10, reviewed)) });
+  const events = teamEvents([log("ASSIGNED", 1, "cheap client, do it fast"), log("IN_PROGRESS", 2, null, "ASSIGNED"), log("SUBMITTED", 11), log("REVISION_NEEDED", 20, "Fix Table 2")], [ver("Paper 1", "SYSTEM", "SUPERSEDED", 5), ver("Paper 1", "WORKER", "RETURNED", 10, "Fix Table 2", 20)]);
+  const words = events.map((e) => e.event);
+  check("a hand-over reads in order", words.join(" | ") === "Given to the specialist | Accepted: work started | Paper 1 uploaded by the specialist | Sent to QA | Sent back", words);
+  check("the reviewer's note is shown once", events.filter((e) => /Table 2/.test(e.body)).length === 1);
+  check("other notes on a status stay with the office", !events.some((e) => /cheap/.test(e.body)));
+  check("a returned part with no status change is still told", teamEvents([], [ver("Chapter 2", "WORKER", "RETURNED", 10, "Cite it", 30)]).some((e) => e.event === "Chapter 2 sent back" && e.body === "Cite it"));
+  // Nothing a client can open may read the thread.
+  const filesIn = (p: string): string[] => (statSync(p).isDirectory() ? readdirSync(p).flatMap((f) => filesIn(`${p}/${f}`)) : [p]);
+  const clientFiles = ["src/app/(dashboard)/client", "src/app/api/client", "src/components/client", "src/lib/services/client-portal.ts", "src/lib/services/client-messages.ts", "src/lib/services/client-notify.ts"].flatMap(filesIn);
+  const leaks = clientFiles.filter((f) => /team-messages|TeamMessage|TeamTab/.test(readFileSync(f, "utf8")));
+  check("no client page, route or service touches the team thread", clientFiles.length > 20 && leaks.length === 0, leaks);
+}
 
 // ── The progress bar: never back, never done by time alone, honest about what is left ──
 {

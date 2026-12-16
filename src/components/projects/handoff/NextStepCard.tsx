@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ProjectStatus } from "@prisma/client";
-import { LuCheck, LuCircleAlert, LuLoaderCircle } from "react-icons/lu";
+import { LuCheck, LuCircleAlert, LuLoaderCircle, LuMessageSquare } from "react-icons/lu";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { openProjectTab } from "@/components/projects/ProjectTabs";
@@ -23,8 +23,9 @@ const TEXT = {
   heading: "What happens now",
   other: "Something else happened?",
   otherHint: "Moves that are not the usual next step.",
+  askOffice: "Not sure? Ask the COO",
+  messageWorker: "Message the specialist",
   failed: "That didn't go through. Try again.",
-  sent: "Done.",
   note: { AWAITING_CLIENT_INPUT: "What are you waiting for from the client?", REVISION_NEEDED: "What needs to change?", SUPERVISOR_CORRECTIONS: "What did the supervisor ask for?" } as Partial<Record<ProjectStatus, string>>,
   noteOther: "Add a note",
 } as const;
@@ -185,6 +186,13 @@ export function NextStepCard({
             </Button>
           </div>
         </form>
+      ) : null}
+
+      {tabs.includes("team") ? (
+        <button type="button" onClick={() => openProjectTab("team")} className="flex min-h-11 items-center gap-2 text-sm font-medium text-primary hover:underline focus-visible:underline focus-visible:outline-none">
+          <LuMessageSquare className="size-4 shrink-0" aria-hidden />
+          {side === "worker" ? TEXT.askOffice : TEXT.messageWorker}
+        </button>
       ) : null}
 
       {others.length && side === "admin" ? (

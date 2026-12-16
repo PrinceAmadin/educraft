@@ -45,10 +45,18 @@ export function ProjectTabs({ tabs, initial }: { tabs: ProjectTab[]; initial?: s
       const id = (e as CustomEvent<string>).detail;
       if (!valid.has(id)) return;
       select(id);
-      root.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-      // The tab itself may be off the side of a phone's tab row.
-      document.getElementById(`tab-${id}`)?.focus({ preventScroll: true });
-      document.getElementById(`tab-${id}`)?.scrollIntoView({ inline: "center", block: "nearest" });
+      // Once the panel is drawn: before that the page can be too short to scroll this far.
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          const tab = document.getElementById(`tab-${id}`);
+          tab?.focus({ preventScroll: true });
+          // The tab itself may be off the side of a phone's tab row. The row is moved by hand: a second
+          // scrollIntoView would cancel the page's own scroll.
+          const row = tab?.parentElement;
+          if (tab && row) row.scrollLeft = tab.offsetLeft - row.offsetLeft - (row.clientWidth - tab.clientWidth) / 2;
+          root.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+        })
+      );
     };
     window.addEventListener(OPEN_TAB, open);
     return () => window.removeEventListener(OPEN_TAB, open);

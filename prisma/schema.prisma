@@ -93,6 +93,7 @@ model User {
   /// older duplicates, if any, are all linked to the same User.
   clientProfiles    Client[]
   projectMessages   ProjectMessage[] @relation("ProjectMessageAuthor")
+  teamMessages      ProjectTeamMessage[] @relation("TeamMessageAuthor")
 
   notifications         Notification[]
   pushSubscriptions     PushSubscription[]
@@ -788,6 +789,7 @@ model Project {
   researchRerunRequests ResearchRerunRequest[]
   clientUpdates         ProjectUpdate[]
   messages              ProjectMessage[]
+  teamMessages          ProjectTeamMessage[]
   deliverables          ProjectDeliverable[]
   // Phase 4 (Operations Platform)
   notes                 ProjectNote[]
@@ -2562,6 +2564,29 @@ model ProjectMessage {
   readAt       DateTime?
   createdAt    DateTime      @default(now())
   files        ProjectFile[]
+
+  @@index([projectId, createdAt])
+  @@index([authorSide, readAt])
+}
+
+enum TeamSide {
+  WORKER
+  STAFF
+}
+
+/// The specialist <-> the office (the founder and the COO) on one project. The client never sees these.
+/// Hand-overs (given, sent to QA, sent back, approved) are read from ProjectStatusLog and DeliverableVersion, not stored here.
+model ProjectTeamMessage {
+  id           String    @id @default(cuid())
+  projectId    String
+  project      Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  authorUserId String
+  author       User      @relation("TeamMessageAuthor", fields: [authorUserId], references: [id])
+  authorSide   TeamSide
+  body         String
+  /// When the other side opened the thread after this was sent.
+  readAt       DateTime?
+  createdAt    DateTime  @default(now())
 
   @@index([projectId, createdAt])
   @@index([authorSide, readAt])
