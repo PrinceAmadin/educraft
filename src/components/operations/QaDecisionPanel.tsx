@@ -8,6 +8,8 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { QaChecklist } from "@/components/qa/QaChecklist";
 import { DeliveryChecklist } from "@/components/operations/DeliveryChecklist";
+import { TickGroup } from "@/components/operations/TickBox";
+import { combinedState, groupState, setAll } from "@/lib/operations/tick-groups";
 import { allDeliveryChecksPassed, deliveryChecksDone, type DeliveryCheckItem, type DeliveryChecklistState } from "@/lib/operations/qa-delivery-checklist";
 import { cn } from "@/lib/utils";
 import type { QaChecklistDef } from "@/lib/qa-checklists";
@@ -45,9 +47,11 @@ export const QA_DECISION_TEXT = {
             : { title: "The founder has been asked", body: "The work stays in review until they decide." },
 } as const;
 
+type SaveState = "idle" | "saving" | "saved" | "error";
+
 /**
- * The reviewer's screen: the service's content checklist, the delivery checks
- * for this kind of work, notes, and the four decisions. Approve and Minor
+ * The reviewer's screen: one box over every check, the delivery checks for this
+ * kind of work, the service's own checklist, notes, and the four decisions. Approve and Minor
  * fixes stay off until every delivery check is ticked.
  */
 export function QaDecisionPanel({
@@ -69,8 +73,11 @@ export function QaDecisionPanel({
   initialNotes: string | null;
 }) {
   const router = useRouter();
-  const checklistRef = React.useRef<Record<string, boolean>>(initialChecked);
+  const [checklist, setChecklist] = React.useState<Record<string, boolean>>(initialChecked);
   const [delivery, setDelivery] = React.useState<DeliveryChecklistState>(initialDelivery);
+  const [tickedAll, setTickedAll] = React.useState(false);
+  const [saveState, setSaveState] = React.useState<SaveState>("idle");
+  const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const [notes, setNotes] = React.useState(initialNotes ?? "");
   const [pending, setPending] = React.useState<Decision | null>(null);
   const [confirm, setConfirm] = React.useState<Decision | null>(null);
@@ -82,11 +89,56 @@ export function QaDecisionPanel({
   const done = deliveryChecksDone(delivery, items);
   const labels = QA_DECISION_TEXT.labels(delivers);
 
+  const deliveryIds = items.map((i) => i.id);
+  const contentIds = def.items.map((i) => i.id);
+  const everything = combinedState([groupState(delivery, deliveryIds), groupState(checklist, contentIds)]);
+  const totalDone = done + contentIds.filter((id) => checklist[id]).length;
+
+  React.useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    []
+  );
+
+  /** Both lists in one save, a moment after the last tick. */
+  function change(nextDelivery: DeliveryChecklistState, nextChecklist: Record<string, boolean>) {
+    setDelivery(nextDelivery);
+    setChecklist(nextChecklist);
+    if (timer.current) clearTimeout(timer.current);
+    setSaveState("saving");
+    timer.current = setTimeout(async () => {
+      timer.current = null;
+      try {
+        const res = await fetch(`/api/admin/qa/${projectCode}/checklist`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ checklist: nextChecklist, delivery: nextDelivery }),
+        });
+        if (!timer.current) setSaveState(res.ok ? "saved" : "error");
+      } catch {
+        if (!timer.current) setSaveState("error");
+      }
+    }, 600);
+  }
+
+  function toggleEverything() {
+    const value = everything !== "all";
+    setTickedAll(value);
+    change(setAll(delivery, deliveryIds, value), setAll(checklist, contentIds, value));
+  }
+
   async function submit(decision: Decision) {
     if ((decision === "revision" || decision === "escalate" || decision === "minor_fixes") && !notes.trim()) {
       setError(decision === "revision" ? "Add feedback so the worker knows what to fix." : decision === "escalate" ? "Explain why this needs a senior review." : "Say what you fixed.");
       setConfirm(null);
       return;
+    }
+    // The decision carries the latest ticks, so a save still waiting must not land after it.
+    if (timer.current) {
+      clearTimeout(timer.current);
+      timer.current = null;
+      setSaveState("idle");
     }
     setPending(decision);
     setError(null);
@@ -94,7 +146,7 @@ export function QaDecisionPanel({
       const res = await fetch(`/api/admin/qa/${projectCode}/decision`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision, notes: notes.trim(), checklist: checklistRef.current, delivery }),
+        body: JSON.stringify({ decision, notes: notes.trim(), checklist, delivery, tickedAll }),
       });
       const data = (await res.json().catch(() => null)) as { error?: string; status?: string } | null;
       if (!res.ok) throw new Error(data?.error ?? "Could not record the decision.");
@@ -130,20 +182,34 @@ export function QaDecisionPanel({
 
   return (
     <div className="space-y-8">
-      <div className="rounded-2xl bg-zone p-4 sm:p-5">
-        <DeliveryChecklist projectCode={projectCode} items={items} initial={initialDelivery} onChange={setDelivery} disabled={pending !== null} />
+      <div className="space-y-3">
+        <div className="rounded-2xl bg-zone p-2 sm:px-3">
+          <TickGroup strong state={everything} done={totalDone} total={deliveryIds.length + contentIds.length} disabled={pending !== null} onToggle={toggleEverything}>
+            {everything === "all" ? "Untick all" : "Tick all"}
+          </TickGroup>
+        </div>
+        <p className="min-h-5 px-1 text-xs text-muted-foreground" role="status">
+          {saveState === "saving" ? (
+            "Saving…"
+          ) : saveState === "saved" ? (
+            <span className="inline-flex items-center gap-1 text-success">
+              <LuCheck className="size-3.5" aria-hidden />
+              Saved
+            </span>
+          ) : saveState === "error" ? (
+            <span className="inline-flex items-center gap-1 text-danger">
+              <LuCircleAlert className="size-3.5" aria-hidden />
+              Not saved. Check your connection and tick again.
+            </span>
+          ) : null}
+        </p>
+        <div className="rounded-2xl bg-zone p-4 sm:p-5">
+          <DeliveryChecklist items={items} state={delivery} onChange={(next) => change(next, checklist)} disabled={pending !== null} />
+        </div>
       </div>
 
       <div className="rounded-2xl bg-zone p-4 sm:p-5">
-        <QaChecklist
-          projectCode={projectCode}
-          def={def}
-          initial={initialChecked}
-          onChange={(s) => {
-            checklistRef.current = s;
-          }}
-          disabled={pending !== null}
-        />
+        <QaChecklist def={def} state={checklist} onChange={(next) => change(delivery, next)} disabled={pending !== null} />
       </div>
 
       <div>

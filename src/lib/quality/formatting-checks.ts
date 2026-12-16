@@ -1367,7 +1367,7 @@ export function runFormattingChecks(
           fail("T2", "The table has lines beyond the three rules.", where),
         );
       const headerRow = (t.xml.match(/<w:tr>[\s\S]*?<\/w:tr>/) ?? [""])[0];
-      if (!/<w:tcBorders>[\s\S]*?<w:bottom w:val="single"/.test(headerRow))
+      if (!/<w:tcBorders>[\s\S]*?<w:bottom [^>]*w:val="single"/.test(headerRow))
         issues.push(
           fail("T2", "There is no rule under the header row.", where),
         );
@@ -1964,7 +1964,7 @@ export function runFormattingChecks(
   }
   push(
     "TOC3",
-    mainToc && /<w:fldChar w:fldCharType="begin"/.test(xml)
+    mainToc && /<w:fldChar [^>]*w:fldCharType="begin"/.test(xml)
       ? []
       : [fail("TOC3", "The Table of Contents is typed text, not a field.")],
     {

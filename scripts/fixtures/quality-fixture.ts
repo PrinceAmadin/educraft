@@ -10,6 +10,8 @@
 
 import { countWords } from "../../src/lib/generation/chapter-plan";
 
+import type { AssemblyInput } from "../../src/lib/assembly/assemble";
+
 export const FIXTURE_TITLE = "Mobile Money Adoption and the Performance of Market Traders in Lagos State";
 
 export const FIXTURE_OBJECTIVES = [
@@ -418,4 +420,29 @@ export function fixtureChapters(): FixtureChapter[] {
       sections: [...text.matchAll(/^\[H2\] (\d+\.\d+) (.+)$/gm)].map((m) => ({ number: m[1], heading: m[2] })),
     },
   }));
+}
+
+/** The whole fixture report as the assembly takes it (scripts/check-doc-editor.ts builds it into a Word file). */
+export function fixtureInput(): AssemblyInput {
+  return {
+    projectCode: "EC-QA-CHECK",
+    title: FIXTURE_TITLE,
+    student: { name: "Ada Obi", matric: "190404001" },
+    university: "University of Lagos",
+    faculty: "Management Sciences",
+    department: "Business Administration",
+    supervisor: "Dr. K. Bello",
+    hod: "Prof. T. Adeyemi",
+    submission: new Date("2026-10-15T12:00:00Z"),
+    dedication: { type: "God", details: null },
+    acknowledgementNote: "Thank Dr. Bello and my parents",
+    mode: 2,
+    section: "BUSINESS",
+    referencingStyle: "APA_7TH",
+    citationPlacement: "NOT_APPLICABLE",
+    thematicTitles: { chapter3: null, chapter4: null },
+    chapters: fixtureChapters().map((c) => ({ number: c.number, text: c.text })),
+    references: FIXTURE_REFERENCES,
+    includePrelims: true,
+  };
 }
