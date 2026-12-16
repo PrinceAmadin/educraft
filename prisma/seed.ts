@@ -35,6 +35,7 @@ const UNIVERSITIES = [
   { name: "Babcock University", abbreviation: "BABCOCK", type: UniversityType.PRIVATE, state: "Ogun", region: Region.SOUTH_WEST },
   { name: "Federal University of Technology, Akure", abbreviation: "FUTA", type: UniversityType.FEDERAL, state: "Ondo", region: Region.SOUTH_WEST },
   { name: "Federal University of Technology, Owerri", abbreviation: "FUTO", type: UniversityType.FEDERAL, state: "Imo", region: Region.SOUTH_EAST },
+  { name: "Federal University of Lafia", abbreviation: "FULAFIA", type: UniversityType.FEDERAL, state: "Nasarawa", region: Region.NORTH_CENTRAL },
 ];
 
 /* ── SETTINGS ─────────────────────────────────────────────── */
