@@ -305,7 +305,7 @@ async function main() {
   const listAt = doc.indexOf(">LIST OF APPENDICES<");
   check("LIST OF APPENDICES: in the preliminary pages, after the List of Figures if any, before Chapter One", listAt > 0 && listAt < doc.indexOf("CHAPTER ONE"));
   const listBlock = doc.slice(listAt, doc.indexOf("fldCharType=\"end\"", listAt));
-  eq("LIST OF APPENDICES: filled with all six, at the TOC1 level", (listBlock.match(/<w:pStyle w:val="TOC1"\/><\/w:pPr><w:r><w:t xml:space="preserve">APPENDIX [A-F]: /g) ?? []).length, 6);
+  eq("LIST OF APPENDICES: filled with all six, at the TOC1 level", (listBlock.match(/<w:pStyle w:val="TOC1"\/><\/w:pPr>(?:<w:r>(?:(?!<w:t)[\s\S])*?separate"\/><\/w:r>)?<w:r><w:t xml:space="preserve">APPENDIX [A-F]: /g) ?? []).length, 6);
   const contentsAt = doc.indexOf(">TABLE OF CONTENTS<");
   const contentsBlock = doc.slice(contentsAt, doc.indexOf("fldCharType=\"end\"", contentsAt));
   check("TABLE OF CONTENTS: the appendices are listed too", contentsBlock.includes("APPENDIX F: USER MANUAL"));

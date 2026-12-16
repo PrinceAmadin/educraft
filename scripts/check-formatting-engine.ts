@@ -110,6 +110,7 @@ async function main() {
   await breaks("C1", "a table that is not there", (x) => x.replace("keep rats away", "keep rats away, as Table 2.7 shows"));
   await breaks("R2", "references out of order", (x) => x.replace("Adeyemi, F. (2019)", "Zubair, F. (2019)"));
   await breaks("R3", "no hanging indent", withPPr("Adeyemi, F. (2019)", '<w:ind w:left="0" w:hanging="0"/>'));
+  await breaks("S3", "a blank line under a contents title", (x) => x.replace(/(>LIST OF FIGURES<\/w:t><\/w:r><\/w:p>)/, "$1<w:p/>"));
   await breaks("TOC5", "dotted lines in the contents", (x) => {
     const s = x.indexOf("Dedication") > 0 ? x.indexOf("Dedication") : x.indexOf("DEDICATION", x.indexOf("TOC "));
     const at = x.indexOf("</w:t>", s);

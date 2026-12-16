@@ -356,7 +356,7 @@ Each form step validates independently. Data is preserved on back-navigation. Mo
 
 When creating or checking .docx files:
 - Font: Times New Roman 12pt (body AND headings)
-- Line spacing: 2.0 throughout (strict — no extra spacing above/below headings)
+- Line spacing: 2.0 throughout (strict — no extra spacing above/below headings, and no blank line under a heading, the preliminary pages included: rule S3)
 - Margins: 1.0 inch all sides
 - Alignment: Justified body, Centred H1 (UPPER CASE), Left H2 (Title Case), Left H3 (Sentence case)
 - No paragraph indentation

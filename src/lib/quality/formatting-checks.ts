@@ -17,6 +17,7 @@ import type {
   AssemblyReport,
 } from "@/lib/assembly/assemble";
 import { FORMAT_PROFILES, allowedSizes } from "@/lib/assembly/format-profile";
+import { headingsWithBlankLine } from "@/lib/assembly/heading-gaps";
 import { parseChapter } from "@/lib/assembly/parse-chapter";
 import { defaultParagraphStyle } from "@/lib/assembly/finalize-docx";
 import {
@@ -438,7 +439,7 @@ export const FORMATTING_FIX: Record<string, string> = {
   F6: "Remove the underline; headings are bold only.",
   S1: "Set line spacing to Double (2.0).",
   S2: "Set Spacing Before to 0 pt on the heading.",
-  S3: "Set Spacing After to 0 pt on the heading.",
+  S3: "Set Spacing After to 0 pt on the heading, and delete any blank line under it.",
   S4: "Set the heading's line spacing to Double.",
   S5: "Set Spacing Before and After to 0 pt.",
   MG: "Set the margin to 1.0 inch (Layout, Margins).",
@@ -834,7 +835,11 @@ export function runFormattingChecks(
   // "no space before or after" is the double-spaced report's rule, and a paper set that way reads as one block.
   const journalSpacingNa = "A journal paper spaces its headings and paragraphs, as the accepted papers do.";
   push("S2", headingSpacing("before", "S2"), { pass: "No space before any heading.", na: journalSpacingNa }, { na: publication });
-  push("S3", headingSpacing("after", "S3"), { pass: "No space after any heading.", na: journalSpacingNa }, { na: publication });
+  // A blank line under a heading is space after it, whatever the heading's own setting says (founder, 16 Dec 2026).
+  const blankUnder = publication
+    ? []
+    : headingsWithBlankLine(xml, (id) => HEADING_STYLES.includes(id) || id === "AppendixHeading").map((t) => fail("S3", `There is a blank line under the heading "${t}".`));
+  push("S3", [...headingSpacing("after", "S3"), ...blankUnder], { pass: "No space after any heading.", na: journalSpacingNa }, { na: publication });
   push(
     "S4",
     headingSpacing("line", "S4"),
