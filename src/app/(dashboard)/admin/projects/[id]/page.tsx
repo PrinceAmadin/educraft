@@ -77,7 +77,7 @@ import { generationDashboardFor } from "@/lib/services/generation-dashboard";
 import { getModeCard, isReportTemplate } from "@/lib/services/research-mode";
 import { cashflowForProjectId } from "@/lib/services/cashflow";
 import { personLegs } from "@/lib/finance/commission-config";
-import { getTeamThread, countUnreadTeam } from "@/lib/services/team-messages";
+import { countUnread, getChat } from "@/lib/services/chat";
 import { TeamTab, teamLabel } from "@/components/messages/TeamTab";
 
 export const dynamic = "force-dynamic";
@@ -116,7 +116,7 @@ export default async function ProjectDetailPage({
   if (reportProject) await ensureChapterDrafts(project.id).catch((error) => console.warn("[chapter review] drafts not checked", error instanceof Error ? error.message : error));
   const [researchSummary, unreadFromClient, deliverables, ops, expected, modeCard, pauses, secondary, generation, prelims, repriceServices, supplier] = await Promise.all([
     getResearchSummary(project.id),
-    db.projectMessage.count({ where: { projectId: project.id, authorSide: "CLIENT", readAt: null } }),
+    countUnread(project.id, "PROJECT_CLIENT", "STAFF"),
     listDeliverablesForAdmin(project.id),
     getProjectOps(project.id),
     getExpectedHours(),
@@ -184,7 +184,7 @@ export default async function ProjectDetailPage({
     requiresNote: Boolean(r.requiresNote),
   }));
 
-  const [team, unreadTeam] = await Promise.all([getTeamThread(project.id, "STAFF", { markRead: false }), countUnreadTeam(project.id, "STAFF")]);
+  const [team, unreadTeam] = await Promise.all([getChat(project.id, "PROJECT_TEAM", { userId: session?.user?.id ?? "", side: "STAFF", founder: isSuperAdmin }), countUnread(project.id, "PROJECT_TEAM", "STAFF")]);
   const tabs: ProjectTab[] = [
     ...(registration
       ? [
@@ -335,8 +335,8 @@ export default async function ProjectDetailPage({
       content: <ClientMessagesTab project={project} researchSummary={researchSummary} />,
     },
     // The specialist and the office. Nobody to write to until somebody has the project.
-    ...(project.worker || team.length
-      ? [{ id: "team", label: teamLabel(unreadTeam), content: <TeamTab side="STAFF" projectCode={project.projectId} initial={team} otherName={project.worker?.fullName ?? null} /> }]
+    ...(project.worker || team!.items.length
+      ? [{ id: "team", label: teamLabel(unreadTeam), content: <TeamTab side="STAFF" projectCode={project.projectId} initial={team!} otherName={project.worker?.fullName ?? null} founder={isSuperAdmin} /> }]
       : []),
     {
       id: "notes",

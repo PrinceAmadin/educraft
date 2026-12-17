@@ -102,7 +102,8 @@ export function canUpload(role: UploaderRole, purpose: UploadPurpose, ctx: Uploa
     if (role === "CLIENT") return ctx.ownsProject === true && (ctx.activeDataPause === true || ctx.questionnaireWithClient === true);
     return role === "WORKER" || role === "ADMIN";
   }
-  return role === "CLIENT" || role === "ADMIN";
+  // message: the client chat (client, staff) and the Team chat (the specialist, staff); the chat routes check which.
+  return role === "CLIENT" || role === "ADMIN" || role === "WORKER";
 }
 
 /** Program code accepted at a data pause, as plain text (no HTML, no SVG, nothing a browser runs). */
@@ -141,7 +142,8 @@ export const AUDIO_EXTENSIONS = ["ogg", "opus", "webm", "m4a", "mp3", "wav", "aa
 
 const EXTENSIONS: Record<StoredPurpose, readonly string[]> = {
   deliverable: ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "zip", "png", "jpg", "jpeg"],
-  message: ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "png", "jpg", "jpeg", "webp"],
+  // Chat files: documents, photos and voice notes (17 Dec 2026).
+  message: ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "png", "jpg", "jpeg", "webp", ...AUDIO_EXTENSIONS],
   // Written by the server only, never uploaded: judgment PDFs (D3b), the fetched Mode 5 dataset (D5) and the diagrams HQ draws (chapter-figures.ts).
   source: ["pdf", "csv", "png"],
   // What Claude can read directly (PDF, images) or what we turn into text (Word, Excel, CSV).

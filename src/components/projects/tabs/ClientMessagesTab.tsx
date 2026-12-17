@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { LuExternalLink, LuMessageCircle } from "react-icons/lu";
-import { getThread } from "@/lib/services/client-messages";
+import { getChat } from "@/lib/services/chat";
+import { auth } from "@/lib/auth";
 import { listUpdates } from "@/lib/services/client-updates";
-import { MessageThread } from "@/components/messages/MessageThread";
+import { ChatView } from "@/components/chat/ChatView";
 import { PostUpdateForm } from "@/components/projects/client/PostUpdateForm";
 import { AdminUpdatesList } from "@/components/projects/client/AdminUpdatesList";
 import { ExpectedDeliveryEditor } from "@/components/projects/client/ExpectedDeliveryEditor";
@@ -30,8 +31,9 @@ export async function ClientMessagesTab({
   project: ProjectDetail;
   researchSummary: ResearchSummary | null;
 }) {
-  const [messages, updates, research] = await Promise.all([
-    getThread(project.id, "ADMIN", { markRead: false }),
+  const session = await auth();
+  const [chat, updates, research] = await Promise.all([
+    getChat(project.id, "PROJECT_CLIENT", { userId: session?.user?.id ?? "", side: "STAFF", founder: session?.user?.role === "SUPER_ADMIN" }),
     listUpdates(project.id, { includeHidden: true, take: 60 }),
     db.researchJob.findUnique({
       where: { projectId: project.id },
@@ -78,15 +80,18 @@ export async function ClientMessagesTab({
             </Link>
           </div>
         </div>
-        <MessageThread
-          endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/messages`}
-          viewer="ADMIN"
-          initial={messages}
-          otherName={firstName}
-          emptyHint="No messages yet. Anything you write here reaches the client's dashboard and email."
-          uploadEndpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/upload`}
-          filesBase={`/api/admin/projects/${encodeURIComponent(project.projectId)}/files`}
-        />
+        <div className="max-w-3xl">
+          <ChatView
+            endpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/chat/client`}
+            initial={chat!}
+            placeholder={`Message ${firstName}`}
+            emptyHint="No messages yet. Anything you write here reaches the client's dashboard and email."
+            note={`${firstName} sees this on their dashboard and gets an email.`}
+            uploadEndpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/upload`}
+            filesBase={`/api/admin/projects/${encodeURIComponent(project.projectId)}/files`}
+            founder={session?.user?.role === "SUPER_ADMIN"}
+          />
+        </div>
       </section>
 
       <section className="space-y-4">

@@ -19,7 +19,7 @@ import { clockPause, liveDeadline, type ClockPause } from "@/lib/pause-clock";
 import { NOT_SUB_ORDER } from "@/lib/presentation/sub-order";
 import { nextActionsFor } from "@/lib/services/next-action";
 import type { NextAction } from "@/lib/operations/next-action";
-import { teamThreadsWaiting, type TeamWaiting } from "@/lib/services/team-messages";
+import { teamThreadsWaiting, type TeamWaiting } from "@/lib/services/chat";
 
 /**
  * The COO's pipeline: counts per stage with what needs a look, and the

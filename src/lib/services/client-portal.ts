@@ -26,6 +26,7 @@ import { deliverableGate, type LockReason } from "@/lib/files/policy";
 import { notReadyHint } from "@/lib/client-document-text";
 import { isWordFile } from "@/lib/chapter-review";
 import { NOT_SUB_ORDER } from "@/lib/presentation/sub-order";
+import { unreadByProject } from "@/lib/services/chat";
 
 /**
  * Everything a client page reads comes through here. Two rules:
@@ -325,12 +326,7 @@ export function describeUnlocks(titles: string[]): string | null {
 
 async function unreadFromEduCraft(projectDbIds: string[]): Promise<Map<string, number>> {
   if (projectDbIds.length === 0) return new Map();
-  const groups = await db.projectMessage.groupBy({
-    by: ["projectId"],
-    where: { projectId: { in: projectDbIds }, authorSide: "ADMIN", readAt: null },
-    _count: { _all: true },
-  });
-  return new Map(groups.map((g) => [g.projectId, g._count._all]));
+  return unreadByProject(projectDbIds, "PROJECT_CLIENT", "CLIENT");
 }
 
 export async function getClientProjectView(scope: ClientScope, code: string): Promise<ClientProjectView | null> {

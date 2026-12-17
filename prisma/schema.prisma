@@ -94,6 +94,10 @@ model User {
   clientProfiles    Client[]
   projectMessages   ProjectMessage[]     @relation("ProjectMessageAuthor")
   teamMessages      ProjectTeamMessage[] @relation("TeamMessageAuthor")
+  chatMessages      ChatMessage[]        @relation("ChatAuthor")
+  chatPins          ChatMessage[]        @relation("ChatPinner")
+  chatReactions     ChatReaction[]
+  chatReads         ConversationRead[]
 
   notifications         Notification[]
   pushSubscriptions     PushSubscription[]
@@ -791,6 +795,7 @@ model Project {
   clientUpdates         ProjectUpdate[]
   messages              ProjectMessage[]
   teamMessages          ProjectTeamMessage[]
+  conversations         Conversation[]
   deliverables          ProjectDeliverable[]
   // Phase 4 (Operations Platform)
   notes                 ProjectNote[]
@@ -958,6 +963,9 @@ model ProjectFile {
   deliverable        ProjectDeliverable? @relation(fields: [deliverableId], references: [id])
   messageId          String?
   message            ProjectMessage?     @relation(fields: [messageId], references: [id])
+  /// Sent in a chat (the Team chat, the client chat, later the messenger's own chats).
+  chatMessageId      String?
+  chatMessage        ChatMessage?        @relation(fields: [chatMessageId], references: [id])
   version            DeliverableVersion? @relation("VersionFile")
   /// Chapter gate: this file is the formatted copy of that version.
   formattedFor       DeliverableVersion? @relation("VersionFormattedCopy")
@@ -974,6 +982,7 @@ model ProjectFile {
   @@index([projectId, category])
   @@index([deliverableId])
   @@index([messageId])
+  @@index([chatMessageId])
   @@index([pauseId])
 }
 
@@ -2618,6 +2627,98 @@ model ProjectTeamMessage {
 
   @@index([projectId, createdAt])
   @@index([authorSide, readAt])
+}
+
+// ─── CHAT (the base of EduCraft's own messenger, 17 Dec 2026) ───────────────
+
+enum ConversationKind {
+  /// The specialist and the office on one project. The client never sees it.
+  PROJECT_TEAM
+  /// The client and EduCraft on one project. Workers never see it.
+  PROJECT_CLIENT
+}
+
+enum ChatSide {
+  WORKER
+  STAFF
+  CLIENT
+}
+
+enum ChatMessageKind {
+  TEXT
+  VOICE
+  FILE
+}
+
+/// One chat. A project chat's members are worked out from the project each time (src/lib/chat/rules.ts), never stored.
+model Conversation {
+  id            String             @id @default(cuid())
+  kind          ConversationKind
+  projectId     String?
+  project       Project?           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title         String?
+  lastMessageAt DateTime?
+  createdAt     DateTime           @default(now())
+  /// Bumped by anything a viewer must see again (a message, an edit, a reaction, a read): open chats poll it.
+  updatedAt     DateTime           @updatedAt
+  messages      ChatMessage[]
+  reads         ConversationRead[]
+
+  @@unique([kind, projectId])
+}
+
+/// When each person last read a chat (unread counts per person; the messenger's lists).
+model ConversationRead {
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastReadAt     DateTime
+
+  @@id([conversationId, userId])
+}
+
+model ChatMessage {
+  id               String          @id @default(cuid())
+  conversationId   String
+  conversation     Conversation    @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  authorUserId     String
+  author           User            @relation("ChatAuthor", fields: [authorUserId], references: [id])
+  authorSide       ChatSide
+  kind             ChatMessageKind @default(TEXT)
+  body             String          @default("")
+  /// A voice note's length in seconds.
+  voiceDurationSec Int?
+  replyToId        String?
+  replyTo          ChatMessage?    @relation("ChatReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies          ChatMessage[]   @relation("ChatReply")
+  /// Two grey ticks: the other side's screen has loaded it.
+  deliveredAt      DateTime?
+  /// Two blue ticks: someone on the other side has had the chat open on screen.
+  readAt           DateTime?
+  editedAt         DateTime?
+  /// "This message was deleted" for everyone; the row and its files are kept for disputes.
+  deletedAt        DateTime?
+  pinnedAt         DateTime?
+  pinnedById       String?
+  pinnedBy         User?           @relation("ChatPinner", fields: [pinnedById], references: [id])
+  createdAt        DateTime        @default(now())
+  files            ProjectFile[]
+  reactions        ChatReaction[]
+
+  @@index([conversationId, createdAt])
+  @@index([authorSide, readAt])
+}
+
+model ChatReaction {
+  messageId String
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emoji     String
+  createdAt DateTime    @default(now())
+
+  @@id([messageId, userId])
 }
 
 /// Client-facing emails sent, so they can be rate limited (Gmail allows ~500 a

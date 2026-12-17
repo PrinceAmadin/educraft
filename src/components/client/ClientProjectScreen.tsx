@@ -9,7 +9,8 @@ import type { ClientProjectView } from "@/lib/services/client-portal";
 import { getClientPayments, papersFromReport } from "@/lib/services/client-portal";
 import { PAPERS_ORDER_TEXT } from "@/lib/publication/papers-order-rules";
 import { listUpdates } from "@/lib/services/client-updates";
-import { getThread } from "@/lib/services/client-messages";
+import { getChat } from "@/lib/services/chat";
+import { auth } from "@/lib/auth";
 import { ClientRegistrationCard, RegistrationSummary } from "@/components/client/ClientRegistrationCard";
 import { getRegistrationView } from "@/lib/services/registration-view";
 import { REGISTRATION_TEXT } from "@/lib/registration/rules";
@@ -19,7 +20,7 @@ import { ClientActivityFeed } from "@/components/client/ClientActivityFeed";
 import { ClientPaymentsPanel } from "@/components/client/ClientPaymentsPanel";
 import { ClientSlidesCharges } from "@/components/client/ClientSlidesCharges";
 import { ClientPayButton } from "@/components/client/ClientPayButton";
-import { MessageThread } from "@/components/messages/MessageThread";
+import { ChatView } from "@/components/chat/ChatView";
 import { ClientDocumentsTab } from "@/components/client/ClientDocumentsTab";
 import { ClientSupervisorTab } from "@/components/client/ClientSupervisorTab";
 import { ClientCorrectionsCard } from "@/components/corrections/ClientCorrectionsCard";
@@ -374,19 +375,20 @@ async function PaymentsTab({
 
 async function MessagesTab({ view, preview }: { view: ClientProjectView; preview: boolean }) {
   // The client opening this tab reads EduCraft's messages; an admin preview must not.
-  const messages = await getThread(view.id, "CLIENT", { markRead: !preview });
+  const session = preview ? null : await auth();
+  const chat = await getChat(view.id, "PROJECT_CLIENT", { userId: session?.user?.id ?? "preview", side: "CLIENT" });
   return (
     <section className="space-y-4">
       <p className="text-sm text-muted-foreground">
         Questions about your project? Write to the EduCraft team here, and attach files if you need to. We&apos;ll reply
         on this page and let you know.
       </p>
-      <MessageThread
-        endpoint={`/api/client/projects/${encodeURIComponent(view.code)}/messages`}
-        viewer="CLIENT"
-        initial={messages}
-        otherName="EduCraft"
-        emptyHint="No messages yet."
+      <ChatView
+        endpoint={`/api/client/projects/${encodeURIComponent(view.code)}/chat/client`}
+        initial={chat!}
+        placeholder="Message EduCraft"
+        emptyHint="No messages yet. Write to us, send a photo or a file, or tap the mic for a voice note."
+        note="Our team usually replies within a few hours."
         readOnly={preview}
         uploadEndpoint={`/api/client/projects/${encodeURIComponent(view.code)}/upload`}
         filesBase={`/api/client/projects/${encodeURIComponent(view.code)}/files`}

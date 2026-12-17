@@ -3,7 +3,7 @@ import { requireWorker } from "@/lib/api";
 import { db } from "@/lib/db";
 import { handleUploadRequest } from "@/lib/files/upload-route";
 import { reportUploadRefusal } from "@/lib/services/company-collection";
-import { REPORT_TARGET } from "@/lib/files/paths";
+import { MESSAGE_TARGET, REPORT_TARGET } from "@/lib/files/paths";
 import { canSubmitDeliverable, whySubmitClosed } from "@/lib/services/deliverables";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +24,8 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     role: "WORKER",
     projectDbId: project.id,
     checkTarget: async (purpose, targetId) => {
+      // A file or voice note for the Team chat (the client chat is never theirs: the chat routes refuse it).
+      if (purpose === "message") return targetId === MESSAGE_TARGET ? null : "Invalid upload.";
       if (purpose === "report") return targetId === REPORT_TARGET ? reportUploadRefusal(project.id) : "Invalid upload.";
       if (purpose === "data") {
         // D3c/D4: the specialist's own files, only into this project's active pause once its request is ready.

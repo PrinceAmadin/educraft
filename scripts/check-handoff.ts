@@ -172,7 +172,7 @@ check("a paid journal paper waits for its author's approval, not for a release t
   // Nothing a client can open may read the thread.
   const filesIn = (p: string): string[] => (statSync(p).isDirectory() ? readdirSync(p).flatMap((f) => filesIn(`${p}/${f}`)) : [p]);
   const clientFiles = ["src/app/(dashboard)/client", "src/app/api/client", "src/components/client", "src/lib/services/client-portal.ts", "src/lib/services/client-messages.ts", "src/lib/services/client-notify.ts"].flatMap(filesIn);
-  const leaks = clientFiles.filter((f) => /team-messages|TeamMessage|TeamTab/.test(readFileSync(f, "utf8")));
+  const leaks = clientFiles.filter((f) => /PROJECT_TEAM|chat\/team|TeamTab|team_attachment/.test(readFileSync(f, "utf8")));
   check("no client page, route or service touches the team thread", clientFiles.length > 20 && leaks.length === 0, leaks);
 }
 

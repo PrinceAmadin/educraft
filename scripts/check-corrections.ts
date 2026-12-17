@@ -115,7 +115,7 @@ check("the correction kind takes every file the rules call an input",
   ["a.ogg", "a.opus", "a.webm", "a.m4a", "a.mp3", "a.wav", "a.aac", "a.docx", "a.pdf", "a.png", "a.jpg", "a.jpeg", "a.webp"].every((f) => contentTypeFor("correction", f) !== null));
 check("…and nothing the rules refuse", ["a.doc", "a.mp4", "a.html", "a.svg", "a.zip"].every((f) => contentTypeFor("correction", f) === null));
 check("voice notes are served as audio", contentTypeFor("correction", "a.ogg") === "audio/ogg" && contentTypeFor("correction", "a.m4a") === "audio/mp4" && contentTypeFor("correction", "a.webm") === "audio/webm");
-check("message attachments still take no audio", contentTypeFor("message", "a.ogg") === null);
+check("chat attachments take voice notes too (17 Dec 2026: WhatsApp-style chat)", contentTypeFor("message", "a.ogg") === "audio/ogg");
 check("25 MB per correction file", maxBytesFor("correction") === 25 * 1024 * 1024);
 check("the picker accepts .ogg and .docx", acceptAttribute("correction").includes(".ogg") && acceptAttribute("correction").includes(".docx"));
 check("a correction path parses", parsePrivatePath("projects/cmabc12345/correction/cmsub12345/0123456789abcdef01234567.ogg")?.purpose === "correction");

@@ -96,6 +96,7 @@ export async function fileForClient(scope: ClientScope, code: string, fileId: st
     select: {
       ...fileSelect,
       messageId: true,
+      chatMessage: { select: { conversation: { select: { kind: true } } } },
       project: { select: { projectId: true, status: true, downpaymentStatus: true, balanceStatus: true, deliveredOnTrustAt: true } },
       version: {
         select: {
@@ -116,8 +117,8 @@ export async function fileForClient(scope: ClientScope, code: string, fileId: st
   });
   if (!file) return { kind: "missing" };
 
-  // An attachment in the client's own thread (either side's).
-  if (file.messageId) {
+  // An attachment in the client's own chat (either side's). Never one from the Team chat.
+  if (file.messageId || file.chatMessage?.conversation.kind === "PROJECT_CLIENT") {
     return { kind: "ok", file, downloadAs: file.fileName };
   }
 
