@@ -129,6 +129,8 @@ export const qaDecisionSchema = z
     score: z.coerce.number().int().min(0).max(100).optional(),
     checklist: z.record(z.string().max(60), z.boolean()).optional(),
     delivery: deliveryChecklistSchema.optional(),
+    /** The reviewer used "Tick all": kept on the project's QA note. */
+    tickedAll: z.boolean().optional(),
   })
   .superRefine((v, ctx) => {
     if ((v.decision === "revision" || v.decision === "escalate") && !v.notes?.trim()) {

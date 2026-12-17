@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { ViewLink } from "@/components/documents/viewer/ViewLink";
 import { useRouter } from "next/navigation";
 import { LuChevronDown, LuCircleAlert, LuCircleCheck, LuDownload, LuInfo, LuLoaderCircle, LuRefreshCw, LuSend, LuWandSparkles } from "react-icons/lu";
 import { DownloadLink } from "@/components/shared/DownloadLink";
@@ -257,10 +258,13 @@ export function FormattingCard({ endpoint }: { endpoint: string }) {
             )}
             <div className="flex flex-wrap gap-2">
               {data.draft ? (
+                <>
+                <ViewLink href={`${endpoint}/docx`} title={data.files[0]?.fileName ?? "Formatted document"} className={buttonVariants({ variant: "outline", className: "min-h-11" })} />
                 <DownloadLink href={`${endpoint}/docx`} className={buttonVariants({ className: "min-h-11" })}>
                   <LuDownload className="size-4" aria-hidden />
                   {editing ? TEXT.editDownload : TEXT.download}
                 </DownloadLink>
+                </>
               ) : null}
               <Button
                 type="button"

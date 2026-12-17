@@ -1,6 +1,7 @@
-import { PrismaClient, PricingModel, UniversityType, Region, UserRole } from "@prisma/client";
+import { PrismaClient, PricingModel, UserRole } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { SERVICE_CATALOGUE } from "./catalogue";
+import { UNIVERSITIES } from "./universities";
 
 const db = new PrismaClient();
 
@@ -9,33 +10,6 @@ const db = new PrismaClient();
    `npm run catalogue:sync` can never drift apart. */
 
 const SERVICES = SERVICE_CATALOGUE;
-
-/* ── UNIVERSITIES ─────────────────────────────────────────── */
-
-const UNIVERSITIES = [
-  { name: "University of Benin", abbreviation: "UNIBEN", type: UniversityType.FEDERAL, state: "Edo", region: Region.SOUTH_SOUTH },
-  { name: "Edo University Iyamho", abbreviation: "EUI", type: UniversityType.STATE, state: "Edo", region: Region.SOUTH_SOUTH },
-  { name: "Benson Idahosa University", abbreviation: "BIU", type: UniversityType.PRIVATE, state: "Edo", region: Region.SOUTH_SOUTH },
-  { name: "University of Lagos", abbreviation: "UNILAG", type: UniversityType.FEDERAL, state: "Lagos", region: Region.SOUTH_WEST },
-  { name: "University of Ibadan", abbreviation: "UI", type: UniversityType.FEDERAL, state: "Oyo", region: Region.SOUTH_WEST },
-  { name: "Obafemi Awolowo University", abbreviation: "OAU", type: UniversityType.FEDERAL, state: "Osun", region: Region.SOUTH_WEST },
-  { name: "Afe Babalola University", abbreviation: "ABUAD", type: UniversityType.PRIVATE, state: "Ekiti", region: Region.SOUTH_WEST },
-  { name: "University of Nigeria, Nsukka", abbreviation: "UNN", type: UniversityType.FEDERAL, state: "Enugu", region: Region.SOUTH_EAST },
-  { name: "Nnamdi Azikiwe University", abbreviation: "UNIZIK", type: UniversityType.FEDERAL, state: "Anambra", region: Region.SOUTH_EAST },
-  { name: "University of Port Harcourt", abbreviation: "UNIPORT", type: UniversityType.FEDERAL, state: "Rivers", region: Region.SOUTH_SOUTH },
-  { name: "Delta State University", abbreviation: "DELSU", type: UniversityType.STATE, state: "Delta", region: Region.SOUTH_SOUTH },
-  { name: "Ambrose Alli University", abbreviation: "AAU", type: UniversityType.STATE, state: "Edo", region: Region.SOUTH_SOUTH },
-  { name: "Federal University of Petroleum Resources", abbreviation: "FUPRE", type: UniversityType.FEDERAL, state: "Delta", region: Region.SOUTH_SOUTH },
-  { name: "Ahmadu Bello University", abbreviation: "ABU", type: UniversityType.FEDERAL, state: "Kaduna", region: Region.NORTH_WEST },
-  { name: "University of Ilorin", abbreviation: "UNILORIN", type: UniversityType.FEDERAL, state: "Kwara", region: Region.NORTH_CENTRAL },
-  { name: "University of Jos", abbreviation: "UNIJOS", type: UniversityType.FEDERAL, state: "Plateau", region: Region.NORTH_CENTRAL },
-  { name: "Bayero University Kano", abbreviation: "BUK", type: UniversityType.FEDERAL, state: "Kano", region: Region.NORTH_WEST },
-  { name: "University of Maiduguri", abbreviation: "UNIMAID", type: UniversityType.FEDERAL, state: "Borno", region: Region.NORTH_EAST },
-  { name: "Covenant University", abbreviation: "CU", type: UniversityType.PRIVATE, state: "Ogun", region: Region.SOUTH_WEST },
-  { name: "Babcock University", abbreviation: "BABCOCK", type: UniversityType.PRIVATE, state: "Ogun", region: Region.SOUTH_WEST },
-  { name: "Federal University of Technology, Akure", abbreviation: "FUTA", type: UniversityType.FEDERAL, state: "Ondo", region: Region.SOUTH_WEST },
-  { name: "Federal University of Technology, Owerri", abbreviation: "FUTO", type: UniversityType.FEDERAL, state: "Imo", region: Region.SOUTH_EAST },
-];
 
 /* ── SETTINGS ─────────────────────────────────────────────── */
 

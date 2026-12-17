@@ -1,5 +1,6 @@
 "use client";
 
+import { ViewLink } from "@/components/documents/viewer/ViewLink";
 import * as React from "react";
 import { LuExternalLink, LuFileText, LuPlus, LuScale, LuTrash2 } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
@@ -90,6 +91,8 @@ function SourceRow({
             <Chip tone={source.recordType === "Thesis" ? "zone" : "primary"}>{source.recordType === "Thesis" ? "Thesis" : "Primary record"}</Chip>
           )}
           {isCase && source.confirmed && (source.hasPdf || source.officialUrl) ? (
+            <>
+            {source.hasPdf ? <ViewLink href={`/api/admin/projects/${projectId}/mode/sources/${source.id}/file`} title="Judgment" className="inline-flex min-h-8 items-center gap-1 text-xs font-medium text-primary hover:underline" /> : null}
             <a
               href={`/api/admin/projects/${projectId}/mode/sources/${source.id}/file`}
               className="inline-flex min-h-8 items-center gap-1 text-xs font-medium text-primary hover:underline"
@@ -97,6 +100,7 @@ function SourceRow({
               <LuFileText className="size-3.5" aria-hidden />
               Judgment PDF
             </a>
+            </>
           ) : null}
           {found ? (
             <a

@@ -4,6 +4,7 @@ import { FINISHED_WORK_WHERE } from "@/lib/deliverables";
 import { transitionProject, TransitionError } from "@/lib/services/projects";
 import { notifyRole, notifyUsers } from "@/lib/services/notifications";
 import { checklistForTemplate, type QaChecklistDef } from "@/lib/qa-checklists";
+import { tickedHow } from "@/lib/operations/tick-groups";
 import {
   allDeliveryChecksPassed,
   deliveryChecklistState,
@@ -431,9 +432,9 @@ export async function submitQaDecisionOps(idOrCode: string, body: QaDecisionBody
       authorType: "SYSTEM",
       content:
         decision === "approve"
-          ? `QA approved, all ${items.length} delivery checks passed`
+          ? `QA approved, all ${items.length} delivery checks passed${tickedHow(body.tickedAll)}`
           : decision === "minor_fixes"
-            ? `QA approved after minor fixes by the reviewer${notes ? `: ${notes.slice(0, 300)}` : ""}`
+            ? `QA approved after minor fixes by the reviewer${tickedHow(body.tickedAll)}${notes ? `: ${notes.slice(0, 300)}` : ""}`
             : decision === "revision"
               ? `QA sent the work back for revision${notes ? `: ${notes.slice(0, 300)}` : ""}`
               : `QA escalated for senior review${notes ? `: ${notes.slice(0, 300)}` : ""}`,

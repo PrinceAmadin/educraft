@@ -4,6 +4,7 @@ import * as React from "react";
 import { LuCheck, LuChevronsUpDown, LuPlus } from "react-icons/lu";
 import { fieldClasses } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { universityMatchesQuery } from "@/lib/universities";
 
 /** Sentinel value for "my university isn't listed". */
 export const OTHER_UNIVERSITY = "__other__";
@@ -25,13 +26,15 @@ interface UniversityComboboxProps {
   allowOther?: boolean;
   invalid?: boolean;
   placeholder?: string;
+  /** Extra classes for the list, e.g. a lower height inside a dialog. */
+  listClassName?: string;
 }
 
 /**
  * University picker that supports both typing and scrolling.
  *
  * Type to filter by name or abbreviation ("uniben", "benin"), or open the list
- * and scroll it. "Other (not listed)" sits at the end of every result set so
+ * and scroll it. "Not listed? Type its name" sits at the end of every result set so
  * nobody is stuck when their school is missing; choosing it hands whatever was
  * typed back to the form to prefill the free-text field.
  *
@@ -48,6 +51,7 @@ export function UniversityCombobox({
   allowOther = true,
   invalid = false,
   placeholder = "Type or choose your university",
+  listClassName,
 }: UniversityComboboxProps) {
   const listId = `${id}-listbox`;
   const rootRef = React.useRef<HTMLDivElement>(null);
@@ -59,17 +63,13 @@ export function UniversityCombobox({
   const selected = universities.find((u) => u.id === value);
   const display =
     value === OTHER_UNIVERSITY
-      ? "Other (not listed)"
+      ? "Not listed (typed below)"
       : selected
         ? `${selected.name} (${selected.abbreviation})`
         : "";
 
   const q = query.trim().toLowerCase();
-  const matches = q
-    ? universities.filter(
-        (u) => u.name.toLowerCase().includes(q) || u.abbreviation.toLowerCase().includes(q)
-      )
-    : universities;
+  const matches = q ? universities.filter((u) => universityMatchesQuery(u, q)) : universities;
 
   const options = [
     ...matches.map((u) => ({ value: u.id, label: u.name, hint: u.abbreviation })),
@@ -77,7 +77,7 @@ export function UniversityCombobox({
       ? [
           {
             value: OTHER_UNIVERSITY,
-            label: q && matches.length === 0 ? `Use “${query.trim()}”` : "Other (not listed)",
+            label: q && matches.length === 0 ? `Use “${query.trim()}”` : "Not listed? Type its name",
             hint: "",
           },
         ]
@@ -193,7 +193,10 @@ export function UniversityCombobox({
           ref={listRef}
           role="listbox"
           aria-label="Universities"
-          className="absolute inset-x-0 top-full z-overlay mt-1.5 max-h-72 overflow-y-auto overscroll-contain rounded-xl bg-popover p-1 text-popover-foreground shadow-lift"
+          className={cn(
+            "absolute inset-x-0 top-full z-overlay mt-1.5 max-h-72 overflow-y-auto overscroll-contain rounded-xl bg-popover p-1 text-popover-foreground shadow-lift",
+            listClassName
+          )}
         >
           {options.length === 0 ? (
             <li className="px-3 py-3 text-sm text-muted-foreground">No university matches.</li>

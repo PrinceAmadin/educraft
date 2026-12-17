@@ -15,10 +15,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   }
 
   const parsed = approveApplicationSchema.safeParse(body ?? {});
-  if (!parsed.success) return badRequest("Invalid request", parsed.error.flatten());
+  if (!parsed.success) return badRequest(parsed.error.issues[0]?.message ?? "Invalid request", parsed.error.flatten());
 
   try {
-    const result = await approveApplication(params.id, guard.session.userId, parsed.data.universityId);
+    const result = await approveApplication(params.id, guard.session.userId, parsed.data);
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
     if (error instanceof ApplicationError) {

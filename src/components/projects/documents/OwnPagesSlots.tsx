@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { ViewLink } from "@/components/documents/viewer/ViewLink";
 import { useRouter } from "next/navigation";
 import { LuFileText, LuLoaderCircle, LuTrash2 } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
@@ -107,6 +108,7 @@ function Slot({
             <LuFileText className="size-4 shrink-0" aria-hidden />
             <span className="break-all">{file.fileName}</span>
           </DownloadLink>
+          <ViewLink href={`/api/admin/projects/${code}/files/${encodeURIComponent(file.fileId)}`} title={title} fileName={file.fileName} className="inline-flex min-h-10 items-center gap-1.5 text-sm font-medium text-primary hover:underline" />
           <span className="font-mono text-xs text-muted-foreground">
             {file.size != null ? `${humanSize(file.size)} · ` : ""}
             {formatDate(file.uploadedAt)}

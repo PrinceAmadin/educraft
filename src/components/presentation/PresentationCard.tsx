@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { ViewLink } from "@/components/documents/viewer/ViewLink";
 import { LuChevronDown, LuCircleAlert, LuCircleCheck, LuDownload, LuExternalLink, LuImage, LuLoaderCircle, LuPresentation, LuRefreshCw, LuSparkles, LuTriangleAlert, LuUpload } from "react-icons/lu";
 import { DownloadLink } from "@/components/shared/DownloadLink";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -438,6 +439,7 @@ function DeckBlock({ deck, endpoint, projectCode, handIn, standalone, state, spe
         </div>
         {deck.status === "COMPLETED" ? (
           <div className="flex flex-wrap gap-2">
+            <ViewLink href={`${endpoint}/${deck.deckNumber}/pptx`} title="Slides" className={buttonVariants({ size: "sm", variant: "outline" })} />
             <DownloadLink href={`${endpoint}/${deck.deckNumber}/pptx`} className={buttonVariants({ size: "sm" })}>
               <LuDownload className="h-4 w-4" aria-hidden />
               {PRESENTATION_CARD_TEXT.download}
@@ -505,6 +507,7 @@ function DeckBlock({ deck, endpoint, projectCode, handIn, standalone, state, spe
       {deck.diagramFor !== null ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gold/10 p-4">
           <p className="min-w-0 flex-1 basis-64 text-sm text-foreground">{PRESENTATION_CARD_TEXT.diagram(deck.diagramFor)}</p>
+          <ViewLink href={`${endpoint}/${deck.deckNumber}/diagram`} title="Diagram" className={buttonVariants({ size: "sm", variant: "outline" })} />
           <DownloadLink href={`${endpoint}/${deck.deckNumber}/diagram`} className={buttonVariants({ size: "sm", variant: "outline" })}>
             <LuDownload className="h-4 w-4" aria-hidden />
             {PRESENTATION_CARD_TEXT.diagramDownload}

@@ -17,7 +17,8 @@ import { claimSlotClicks } from "@/lib/click-tracking/record-click";
 import { recountAmbassador } from "@/lib/services/ambassador-platform/conversions";
 import { creditForApproval, creditFromCard } from "@/lib/services/growth/recruit-credit";
 import type { SendFn } from "@/lib/services/client-otp";
-import type { AmbassadorApplicationInput, EditApplicationInput } from "@/lib/validations/application";
+import type { AmbassadorApplicationInput, EditApplicationInput, NewUniversityInput } from "@/lib/validations/application";
+import { STATE_REGION, findListedUniversity, normaliseUniversity } from "@/lib/universities";
 import { namePartsForUser, recordNameParts, recordPreferredName } from "@/lib/services/call-name";
 
 export class ApplicationError extends Error {
@@ -41,6 +42,43 @@ export interface ApplyContext {
    * browser sends.
    */
   recruitCardCode?: string | null;
+}
+
+/** The listed school this typed name IS, so a school HQ already has is never left as loose text. */
+async function listedUniversityId(typed: string | null | undefined): Promise<string | null> {
+  if (!typed?.trim()) return null;
+  const list = await db.university.findMany({ select: { id: true, name: true, abbreviation: true } });
+  return findListedUniversity(typed, list)?.id ?? null;
+}
+
+/** Adds a school to HQ's list, for every picker from then on. One already listed under that name is used instead. */
+async function addUniversity(input: NewUniversityInput): Promise<{ id: string; abbreviation: string }> {
+  const list = await db.university.findMany({ select: { id: true, name: true, abbreviation: true } });
+  const same = list.find((u) => normaliseUniversity(u.name) === normaliseUniversity(input.name));
+  if (same) return same;
+  const taken = list.find((u) => u.abbreviation.toUpperCase() === input.abbreviation);
+  if (taken) {
+    throw new ApplicationError(`${input.abbreviation} is already ${taken.name}. Pick that one, or give the new university another short name.`);
+  }
+  try {
+    return await db.university.create({
+      data: {
+        name: input.name,
+        abbreviation: input.abbreviation,
+        type: input.type,
+        state: input.state,
+        region: STATE_REGION[input.state]!,
+        status: "Active",
+        entryDate: new Date(),
+      },
+      select: { id: true, abbreviation: true },
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      throw new ApplicationError(`${input.abbreviation} was just added by someone else. Reload the page and pick it.`);
+    }
+    throw error;
+  }
 }
 
 // ── Public submit ────────────────────────────────────────────
@@ -114,6 +152,7 @@ export async function submitApplication(
     });
     universityId = uni?.id ?? null;
   }
+  universityId ??= await listedUniversityId(input.otherUniversity);
 
   // The slot is picked here, not trusted from the browser: the first vacant
   // slot (or the next number), held for this application until it is decided.
@@ -408,6 +447,7 @@ export async function editApplication(applicationId: string, input: EditApplicat
       universityId = uni.id;
     }
     const other = input.otherUniversity?.trim() || null;
+    universityId ??= await listedUniversityId(other);
     if (!universityId && !other) throw new ApplicationError("Pick a university, or type the one that isn't listed");
     data.university = universityId ? { connect: { id: universityId } } : { disconnect: true };
     data.otherUniversity = universityId ? null : other;
@@ -470,7 +510,7 @@ export async function editApplication(applicationId: string, input: EditApplicat
 export async function approveApplication(
   applicationId: string,
   reviewerId: string,
-  universityIdOverride?: string
+  choice: { universityId?: string; newUniversity?: NewUniversityInput } = {}
 ): Promise<{
   ambassadorId: string;
   referralCode: string;
@@ -509,15 +549,15 @@ export async function approveApplication(
     throw new ApplicationError("This application has already been reviewed");
   }
 
-  const universityId = application.universityId ?? universityIdOverride;
-  if (!universityId) {
-    throw new ApplicationError("Pick a university for this ambassador before approving");
+  const listedId = application.universityId ?? choice.universityId;
+  if (!listedId && !choice.newUniversity) {
+    throw new ApplicationError("Pick or add a university for this ambassador before approving");
   }
-  const uni = await db.university.findUnique({
-    where: { id: universityId },
-    select: { id: true, abbreviation: true },
-  });
+  const uni = listedId
+    ? await db.university.findUnique({ where: { id: listedId }, select: { id: true, abbreviation: true } })
+    : await addUniversity(choice.newUniversity!);
   if (!uni) throw new ApplicationError("That university does not exist");
+  const universityId = uni.id;
 
   // The slot held since they applied — unless someone filled it meanwhile
   // (admin edit in Manage), in which case they get the next free one.

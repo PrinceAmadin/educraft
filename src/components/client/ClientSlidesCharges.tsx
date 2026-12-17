@@ -1,5 +1,6 @@
-import { LuDownload, LuPresentation, LuReceipt } from "react-icons/lu";
-import { DownloadLink } from "@/components/shared/DownloadLink";
+import { LuPresentation, LuReceipt } from "react-icons/lu";
+import { DownloadIcon } from "@/components/documents/viewer/FileRow";
+import { ViewLink } from "@/components/documents/viewer/ViewLink";
 import { ClientPayButton } from "@/components/client/ClientPayButton";
 import { formatDate, formatNaira } from "@/lib/utils";
 import { SUB_ORDER_TEXT } from "@/lib/presentation/sub-order";
@@ -49,14 +50,13 @@ export async function ClientSlidesCharges({ reportId, preview }: { reportId: str
                     {formatDate(p.date)}
                     {p.method ? ` · ${p.method}` : ""}
                   </span>
-                  <DownloadLink
-                    href={`/api/client/projects/${encodeURIComponent(c.code)}/payments/${p.id}/receipt`}
-                    className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium text-primary transition-colors hover:bg-zone"
-                  >
-                    <LuReceipt className="size-4" aria-hidden />
-                    {T.receipt}
-                    <LuDownload className="size-3.5" aria-hidden />
-                  </DownloadLink>
+                  <span className="flex items-center">
+                    <ViewLink href={`/api/client/projects/${encodeURIComponent(c.code)}/payments/${p.id}/receipt`} title={T.receipt} className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium text-primary transition-colors hover:bg-zone">
+                      <LuReceipt className="size-4" aria-hidden />
+                      {T.receipt}
+                    </ViewLink>
+                    <DownloadIcon href={`/api/client/projects/${encodeURIComponent(c.code)}/payments/${p.id}/receipt`} title={T.receipt} className="text-primary" />
+                  </span>
                 </div>
               ))}
           </li>

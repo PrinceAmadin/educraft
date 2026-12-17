@@ -34,7 +34,7 @@ import { BANNED_OPENERS, META_PHRASES, PROMOTIONAL, TRANSITION_WORDS, fixMechani
 import { proseParagraphs, splitSentences } from "../src/lib/quality/prose";
 import { parseStoredPath } from "../src/lib/files/paths";
 import { generatedReportPath } from "../src/lib/services/deliverables";
-import { FIXTURE_OBJECTIVES, FIXTURE_REFERENCES, FIXTURE_TITLE, fixtureChapters, type FixtureChapter } from "./fixtures/quality-fixture";
+import { FIXTURE_OBJECTIVES, FIXTURE_REFERENCES, FIXTURE_TITLE, fixtureChapters, fixtureInput, type FixtureChapter } from "./fixtures/quality-fixture";
 import { QUESTIONNAIRE_FIXTURE } from "./fixtures/questionnaire-fixture";
 import { E_OBJECTIVES, E_REFERENCES, E_THEMATIC, E_TITLE, endnotesChapters } from "./fixtures/endnotes-fixture";
 
@@ -130,28 +130,7 @@ async function checkWrittenPrelims() {
 // ─── The fixture report and a pure run of the gate ───────────────────────────
 
 function inputFor(chapters: FixtureChapter[], over: Partial<AssemblyInput> = {}): AssemblyInput {
-  return {
-    projectCode: "EC-QA-CHECK",
-    title: FIXTURE_TITLE,
-    student: { name: "Ada Obi", matric: "190404001" },
-    university: "University of Lagos",
-    faculty: "Management Sciences",
-    department: "Business Administration",
-    supervisor: "Dr. K. Bello",
-    hod: "Prof. T. Adeyemi",
-    submission: new Date("2026-10-15T12:00:00Z"),
-    dedication: { type: "God", details: null },
-    acknowledgementNote: "Thank Dr. Bello and my parents",
-    mode: 2,
-    section: "BUSINESS",
-    referencingStyle: "APA_7TH",
-    citationPlacement: "NOT_APPLICABLE",
-    thematicTitles: { chapter3: null, chapter4: null },
-    chapters: chapters.map((c) => ({ number: c.number, text: c.text })),
-    references: FIXTURE_REFERENCES,
-    includePrelims: true,
-    ...over,
-  };
+  return { ...fixtureInput(), chapters: chapters.map((c) => ({ number: c.number, text: c.text })), ...over };
 }
 
 /** Every objective reported in Chapter Four and achieved in Chapter Five (what a good trace looks like). */

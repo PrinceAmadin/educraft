@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { DownloadIcon } from "@/components/documents/viewer/FileRow";
+import { ViewLink } from "@/components/documents/viewer/ViewLink";
 import { DownloadLink } from "@/components/shared/DownloadLink";
-import { LuBookOpen, LuDownload, LuExternalLink, LuFileArchive, LuFileText, LuLock } from "react-icons/lu";
+import { LuBookOpen, LuDownload, LuExternalLink, LuFileArchive, LuFileText, LuLock, LuEye } from "react-icons/lu";
 import type { ClientDocument, ClientProjectView } from "@/lib/services/client-portal";
 import { getClientDocuments } from "@/lib/services/client-portal";
 import { getClientResearch } from "@/lib/services/client-research";
@@ -88,6 +90,7 @@ export async function ClientDocumentsTab({
                 Download all {research.downloadableCount} papers (zip)
               </DownloadLink>
             ) : null}
+            <ViewLink href={`${api}/research/references`} title="Reference list" className="inline-flex min-h-11 items-center gap-2 rounded-lg px-4 text-sm font-medium text-primary transition-colors hover:bg-elevated" />
             <DownloadLink
               href={`${api}/research/references`}
               className={cn(
@@ -123,6 +126,10 @@ export async function ClientDocumentsTab({
                   ) : null}
                 </div>
                 {p.downloadable ? (
+                  <div className="flex shrink-0 items-center">
+                  <ViewLink href={`${api}/research/papers/${p.id}`} title={p.title} aria-label={`View ${p.title}`} className="inline-flex size-11 items-center justify-center rounded-lg text-primary transition-colors hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <LuEye className="size-4" aria-hidden />
+                  </ViewLink>
                   <DownloadLink
                     href={`${api}/research/papers/${p.id}`}
                     className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -130,6 +137,7 @@ export async function ClientDocumentsTab({
                   >
                     <LuDownload className="size-4" aria-hidden />
                   </DownloadLink>
+                  </div>
                 ) : null}
               </li>
             ))}
@@ -176,13 +184,10 @@ function DocumentRow({
           </p>
         </div>
         {d.state === "open" && href ? (
-          <DownloadLink
-            href={href}
-            className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover"
-          >
-            <LuDownload className="size-4" aria-hidden />
-            Download
-          </DownloadLink>
+          <div className="flex shrink-0 items-center gap-1">
+            <ViewLink href={href} title={d.title} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+            <DownloadIcon href={href} title={d.title} className="text-primary" />
+          </div>
         ) : d.state === "locked" && (owedOnce || d.lockReason === "balance") ? (
           <Link
             href={`${basePath}?tab=payments`}
@@ -200,10 +205,13 @@ function DocumentRow({
           <ul className="mt-1.5 space-y-1">
             {d.earlier.map((v) => (
               <li key={v.fileId}>
-                <DownloadLink href={`${api}/files/${v.fileId}`} className="inline-flex min-h-8 items-center gap-1.5 text-xs text-primary hover:underline">
-                  <LuDownload className="size-3.5" aria-hidden />
-                  Version {v.releaseNo} · {formatDate(v.releasedAt)}
-                </DownloadLink>
+                <span className="flex items-center gap-1">
+                  <ViewLink href={`${api}/files/${v.fileId}`} title={`${d.title}, version ${v.releaseNo}`} className="inline-flex min-h-11 items-center gap-1.5 text-xs text-primary hover:underline">
+                    <LuEye className="size-3.5" aria-hidden />
+                    Version {v.releaseNo} · {formatDate(v.releasedAt)}
+                  </ViewLink>
+                  <DownloadIcon href={`${api}/files/${v.fileId}`} title={`${d.title}, version ${v.releaseNo}`} />
+                </span>
               </li>
             ))}
           </ul>

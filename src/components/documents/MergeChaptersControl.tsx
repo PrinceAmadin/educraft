@@ -1,6 +1,7 @@
 "use client";
 
 import { DownloadLink } from "@/components/shared/DownloadLink";
+import { ViewLink } from "@/components/documents/viewer/ViewLink";
 import { useMemo, useState } from "react";
 import { LuDownload } from "react-icons/lu";
 import { Select } from "@/components/ui/select";
@@ -90,6 +91,7 @@ export function MergeChaptersControl({
             ))}
           </Select>
         </label>
+        <ViewLink href={`${href}?${query.toString()}`} title={MERGE_TEXT.button(from, validTo)} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium text-primary transition-colors hover:bg-elevated sm:w-auto" />
         <DownloadLink
           href={`${href}?${query.toString()}`}
           className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover sm:w-auto"

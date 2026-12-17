@@ -1,6 +1,7 @@
 "use client";
 
 import { DownloadLink } from "@/components/shared/DownloadLink";
+import { FileRow } from "@/components/documents/viewer/FileRow";
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -9,7 +10,7 @@ import {
   LuArchiveRestore,
   LuCircleAlert,
   LuCircleCheck,
-  LuDownload,
+  LuFileText,
   LuHammer,
   LuLoaderCircle,
   LuLock,
@@ -227,11 +228,11 @@ export function DeliverableReviewCard({
         <ChapterReviewPanel projectCode={projectCode} deliverable={d} pending={pending} isSuperAdmin={isSuperAdmin} onApproved={(url) => setWaUrl(url)} />
       ) : pending ? (
         <div className="space-y-3 rounded-2xl bg-zone p-4">
-          <DownloadLink
+          <FileRow title={`${d.title}, upload ${pending.version}`} fileName={pending.fileName}
             href={`/api/admin/projects/${code}/files/${pending.fileId}`}
             className="flex items-center gap-3 text-sm text-foreground hover:underline"
           >
-            <LuDownload className="size-4 shrink-0 text-primary" aria-hidden />
+            <LuFileText className="size-4 shrink-0 text-primary" aria-hidden />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{pending.fileName}</span>
               <span className="block text-xs text-muted-foreground">
@@ -240,7 +241,7 @@ export function DeliverableReviewCard({
                 {pending.fileSize ? ` · ${humanSize(pending.fileSize)}` : ""}
               </span>
             </span>
-          </DownloadLink>
+          </FileRow>
           {pending.workerNote ? (
             <p className="whitespace-pre-wrap text-sm text-foreground">
               <span className="meta-label mr-1.5">Note</span>
@@ -341,17 +342,17 @@ export function DeliverableReviewCard({
           <ul className="mt-1.5 space-y-0.5">
             {released.map((v) => (
               <li key={v.id}>
-                <DownloadLink
+                <FileRow title={`${d.title}, version ${v.releaseNo}`} fileName={v.formattedFile ? `${d.title}.docx` : v.fileName}
                   href={`/api/admin/projects/${code}/files/${v.formattedFile?.id ?? v.fileId}`}
                   className="flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-elevated"
                 >
-                  <LuDownload className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <LuFileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                   <span className="min-w-0 flex-1 truncate text-foreground">
                     Version {v.releaseNo} · {v.formattedFile ? `${CHAPTER_REVIEW_TEXT.check.formattedCopy} · ` : ""}
                     {v.fileName}
                   </span>
                   <span className="shrink-0 text-xs text-muted-foreground">{formatDate(v.releasedAt)}</span>
-                </DownloadLink>
+                </FileRow>
                 {v.formattedFile ? (
                   <DownloadLink href={`/api/admin/projects/${code}/files/${v.fileId}`} className="ml-9 inline-flex min-h-8 items-center text-xs text-muted-foreground hover:underline">
                     {CHAPTER_REVIEW_TEXT.check.specialistFile}
@@ -633,8 +634,8 @@ function ChapterReviewPanel({
 
       {upload ? (
         <div className="space-y-3">
-          <DownloadLink href={`/api/admin/projects/${code}/files/${upload.fileId}`} className="flex items-center gap-3 text-sm text-foreground hover:underline">
-            <LuDownload className="size-4 shrink-0 text-primary" aria-hidden />
+          <FileRow title={`${d.title}, upload ${upload.version}`} fileName={upload.fileName} href={`/api/admin/projects/${code}/files/${upload.fileId}`} className="flex items-center gap-3 text-sm text-foreground hover:underline">
+            <LuFileText className="size-4 shrink-0 text-primary" aria-hidden />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{upload.fileName}</span>
               <span className="block text-xs text-muted-foreground">
@@ -642,7 +643,7 @@ function ChapterReviewPanel({
                 {upload.fileSize ? ` · ${humanSize(upload.fileSize)}` : ""}
               </span>
             </span>
-          </DownloadLink>
+          </FileRow>
           {upload.workerNote ? (
             <p className="whitespace-pre-wrap text-sm text-foreground">
               <span className="meta-label mr-1.5">Specialist&apos;s note</span>
@@ -662,13 +663,13 @@ function ChapterReviewPanel({
             />
           ) : null}
           {upload.formattedFile ? (
-            <DownloadLink href={`/api/admin/projects/${code}/files/${upload.formattedFile.id}`} className="flex items-center gap-3 text-sm text-foreground hover:underline">
-              <LuDownload className="size-4 shrink-0 text-primary" aria-hidden />
+            <FileRow title={`${d.title}, ${CHAPTER_REVIEW_TEXT.check.formattedCopy.toLowerCase()}`} fileName={`${d.title}.docx`} href={`/api/admin/projects/${code}/files/${upload.formattedFile.id}`} className="flex items-center gap-3 text-sm text-foreground hover:underline">
+              <LuFileText className="size-4 shrink-0 text-primary" aria-hidden />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{CHAPTER_REVIEW_TEXT.check.formattedCopy}</span>
                 <span className="block text-xs text-muted-foreground">The checked Word file the client and the specialist get once you approve it</span>
               </span>
-            </DownloadLink>
+            </FileRow>
           ) : null}
         </div>
       ) : aiChecking && (!draft || state === "WRITING") ? (
@@ -683,23 +684,23 @@ function ChapterReviewPanel({
       ) : draft && draft.status === "SUPERSEDED" && state === "WRITING" ? (
         <div className="space-y-1.5" data-chapter-replaced>
           <p className="text-sm text-foreground">{CHAPTER_REVIEW_TEXT.replacedDraft}</p>
-          <DownloadLink href={`/api/admin/projects/${code}/files/${draft.fileId}`} className="flex items-center gap-3 text-sm text-muted-foreground hover:underline">
-            <LuDownload className="size-4 shrink-0" aria-hidden />
+          <FileRow title={`${d.title}, earlier draft`} fileName={draft.fileName} href={`/api/admin/projects/${code}/files/${draft.fileId}`} className="flex items-center gap-3 text-sm text-muted-foreground hover:underline">
+            <LuFileText className="size-4 shrink-0" aria-hidden />
             <span className="min-w-0 flex-1">
               <span className="block truncate">{draft.fileName}</span>
               <span className="block text-xs">Earlier draft · {formatDate(draft.createdAt)}{draft.reviewNote ? ` · ${draft.reviewNote}` : ""}</span>
             </span>
-          </DownloadLink>
+          </FileRow>
         </div>
       ) : draft && (state === "DRAFT_READY" || state === "RETURNED" || state === "WRITING" || (state === "UPDATE_WAITING" && draftTarget)) ? (
         <div className="space-y-2">
-          <DownloadLink href={`/api/admin/projects/${code}/files/${draft.fileId}`} className="flex items-center gap-3 text-sm text-foreground hover:underline">
-            <LuDownload className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <FileRow title={`${d.title}, AI draft`} fileName={draft.fileName} href={`/api/admin/projects/${code}/files/${draft.fileId}`} className="flex items-center gap-3 text-sm text-foreground hover:underline">
+            <LuFileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{draft.fileName}</span>
               <span className="block text-xs text-muted-foreground">AI draft · {formatDate(draft.createdAt)} · approve it as it is, or let the specialist upload a corrected version</span>
             </span>
-          </DownloadLink>
+          </FileRow>
           {d.aiText?.check ? (
             <ChapterCheckResult
               check={d.aiText.check}

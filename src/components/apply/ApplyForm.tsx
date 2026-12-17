@@ -95,7 +95,7 @@ export function ApplyForm({
     if (i === 2 && !getValues("universityId") && !getValues("otherUniversity")?.trim()) {
       setError(
         "universityId",
-        { message: "Select your university (or choose Other and type it in)" },
+        { message: "Choose your university. If it isn't listed, type its name" },
         { shouldFocus: true },
       );
       ok = false;

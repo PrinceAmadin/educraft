@@ -1,12 +1,13 @@
 "use client";
 
+import { ViewLink } from "@/components/documents/viewer/ViewLink";
 import * as React from "react";
 import {
   LuArrowRightLeft,
   LuCircleCheck,
   LuClipboardList,
   LuCopy,
-  LuDownload,
+  LuDownload, LuEye,
   LuExternalLink,
   LuLoaderCircle,
   LuPlus,
@@ -238,10 +239,10 @@ export function QuestionnaireCard({ initial, endpoint, filesBase, approver = fal
                   </p>
                   <p className="mt-1 whitespace-pre-wrap text-foreground">{c.note || "(no note)"}</p>
                   {c.fileId ? (
-                    <a className="mt-1 inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline" href={`${filesBase}/files/${encodeURIComponent(c.fileId)}`}>
-                      <LuDownload className="size-3.5" aria-hidden />
+                    <ViewLink href={`${filesBase}/files/${encodeURIComponent(c.fileId)}`} title="Marked-up copy" className="mt-1 inline-flex items-center gap-1 text-primary underline-offset-2 hover:underline">
+                      <LuEye className="size-3.5" aria-hidden />
                       Marked-up copy
-                    </a>
+                    </ViewLink>
                   ) : null}
                 </li>
               ))}
@@ -276,9 +277,9 @@ export function QuestionnaireCard({ initial, endpoint, filesBase, approver = fal
                 <span>{ORIGIN_TEXT[v.origin] ?? v.origin}</span>
                 {v.by ? <span>by {v.by}</span> : null}
                 <span>{formatDateTime(v.at)}</span>
-                <a className="text-primary underline-offset-2 hover:underline" href={`${endpoint}?docx=1&version=${v.version}`}>
-                  Word file
-                </a>
+                <ViewLink href={`${endpoint}?docx=1&version=${v.version}`} title={`Questionnaire, version ${v.version}`} className="text-primary underline-offset-2 hover:underline">
+                  Open
+                </ViewLink>
               </li>
             ))}
           </ul>
@@ -363,6 +364,7 @@ function Actions({
           </>
         )}
         {q.status === "SENT" ? <p className="w-full text-sm text-muted-foreground">{STAFF_TEXT.sentToClient}</p> : null}
+        <ViewLink href={`${endpoint}?docx=1`} title="Questionnaire" className="inline-flex min-h-10 items-center gap-2 rounded-md px-3 text-sm font-medium text-primary hover:bg-card" />
         <a href={`${endpoint}?docx=1`} className="inline-flex min-h-10 items-center gap-2 rounded-md px-3 text-sm font-medium text-primary hover:bg-card">
           <LuDownload className="size-4" aria-hidden />
           {STAFF_TEXT.download}

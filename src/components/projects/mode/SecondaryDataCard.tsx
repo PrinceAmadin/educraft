@@ -1,5 +1,6 @@
 "use client";
 
+import { ViewLink } from "@/components/documents/viewer/ViewLink";
 import * as React from "react";
 import { LuChartLine, LuChevronDown, LuCircleCheck, LuDownload, LuFileSpreadsheet, LuLoaderCircle, LuRefreshCw, LuTriangleAlert, LuUpload } from "react-icons/lu";
 import { CompanyCollectionPanel } from "@/components/projects/mode/CompanyCollectionPanel";
@@ -395,6 +396,7 @@ function DatasetDetails({ data, filesBase }: { data: SecondaryDataResponse; file
       ) : null}
 
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <ViewLink href={`${filesBase}/files/${encodeURIComponent(data.fileId)}`} title="Data set" className="inline-flex min-h-[44px] items-center gap-2 text-sm font-medium text-primary hover:underline focus-visible:underline focus-visible:outline-none" />
         <a
           href={`${filesBase}/files/${encodeURIComponent(data.fileId)}`}
           className="inline-flex min-h-[44px] items-center gap-2 text-sm font-medium text-primary hover:underline focus-visible:underline focus-visible:outline-none"

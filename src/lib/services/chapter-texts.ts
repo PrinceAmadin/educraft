@@ -23,6 +23,7 @@ import { maxBytesFor } from "@/lib/files/policy";
 import { readFileBytes } from "@/lib/files/storage";
 import { draftSourceHash } from "@/lib/quality/chapter-hash";
 import { ensureReadback } from "@/lib/services/chapter-readback";
+import { chapterTextHash } from "@/lib/quality/chapter-hash";
 
 export type ChapterTextSource = "ai" | "canonical" | "approved" | "latest";
 
@@ -94,6 +95,17 @@ const scopedKey = (versionId: string, key: string) => `${versionId}/${key}`;
  */
 export function scopeImageKeys(text: string, versionId: string, keys: readonly string[]): string {
   return text.replace(/^\[IMAGE:\s*([^|\]]+?)\s*\|/gm, (line, key: string) => (keys.includes(key.trim()) ? line.replace(key, scopedKey(versionId, key.trim())) : line));
+}
+
+/**
+ * What an upload's chapter check is keyed by: the hash of its read-back text, pictures scoped to the
+ * version (null = a file that cannot be carried, or not read yet). A check belongs to the TEXT, not the
+ * upload: the same text uploaded again is the same check (ChapterCheck is unique per text), so every
+ * reader of an upload's check finds it by this hash, never by the version that happened to run it.
+ */
+export function uploadCheckHash(versionId: string, readback: { blocking: readonly string[]; assets: readonly { key: string }[] } | null, text: string | null): string | null {
+  if (!readback || !text || readback.blocking.length) return null;
+  return chapterTextHash(scopeImageKeys(text, versionId, readback.assets.map((a) => a.key)));
 }
 
 /** The pictures of one uploaded version, keyed as scopeImageKeys writes them. */

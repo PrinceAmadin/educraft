@@ -24,6 +24,9 @@ import { toWaNumber, waLink } from "@/lib/whatsapp";
 import { formatDate } from "@/lib/utils";
 import { editApplicationSchema, type EditApplicationInput } from "@/lib/validations/application";
 import type { ApplicationRow } from "@/lib/services/applications";
+import { STATES, UNIVERSITY_TYPES, suggestShortName, suggestUniversity } from "@/lib/universities";
+
+const NO_SCHOOL = { name: "", abbreviation: "", state: "", type: "" };
 
 export function ApplicationReview({
   rows,
@@ -38,7 +41,21 @@ export function ApplicationReview({
   const [modal, setModal] = React.useState<
     { row: ApplicationRow; action: "approve" | "reject" | "edit" } | null
   >(null);
+  // A listed university's id, OTHER_UNIVERSITY for one to add, or "".
   const [universityId, setUniversityId] = React.useState("");
+  const [school, setSchool] = React.useState(NO_SCHOOL);
+  const adding = universityId === OTHER_UNIVERSITY;
+  const schoolReady = adding ? Object.values(school).every((v) => v.trim()) : Boolean(universityId);
+
+  /** Starts from what the applicant typed: the listed school it matches, or a new one ready to add. */
+  function openApproval(row: ApplicationRow) {
+    const typed = row.otherUniversity?.trim() ?? "";
+    const listed = suggestUniversity(typed, universities);
+    setUniversityId(listed?.id ?? (typed ? OTHER_UNIVERSITY : ""));
+    setSchool({ ...NO_SCHOOL, name: typed, abbreviation: suggestShortName(typed, universities.map((u) => u.abbreviation)) });
+    setModal({ row, action: "approve" });
+    setError(null);
+  }
   const [note, setNote] = React.useState("");
   // After an approval: the pre-filled WhatsApp welcome for the HOG to send. We
   // try to open it automatically, but also show a one-tap link, because a
@@ -161,11 +178,7 @@ export function ApplicationReview({
                 <Button
                   size="sm"
                   disabled={busy !== null}
-                  onClick={() => {
-                    setModal({ row, action: "approve" });
-                    setUniversityId("");
-                    setError(null);
-                  }}
+                  onClick={() => openApproval(row)}
                 >
                   <LuCheck className="size-4" aria-hidden />
                   Approve
@@ -200,7 +213,18 @@ export function ApplicationReview({
         }}
       >
         <DialogContent
-          className={modal?.action === "edit" ? "max-w-xl" : undefined}
+          className={
+            modal?.action === "edit"
+              ? "max-w-xl"
+              : // Short dialog: let the university list hang below it instead of being cut off.
+                modal?.action === "approve" && !adding && !approved
+                ? "overflow-visible"
+                : undefined
+          }
+          // Focusing the picker would open its list over the school already matched.
+          onOpenAutoFocus={(e) => {
+            if (modal?.action === "approve") e.preventDefault();
+          }}
           // The welcome panel only closes with Done: a stray tap outside used to
           // dismiss it before the WhatsApp message was sent.
           onInteractOutside={(e) => {
@@ -285,27 +309,88 @@ export function ApplicationReview({
                 className="space-y-3"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  run(modal.row.id, "approve", universityId ? { universityId } : {});
+                  const body = !modal.row.needsUniversity ? {} : adding ? { newUniversity: school } : { universityId };
+                  run(modal.row.id, "approve", body);
                 }}
               >
                 {modal.row.needsUniversity ? (
-                  <label className="block">
-                    <span className="mb-1 block text-[13px] font-medium text-foreground">
-                      University (the applicant chose &ldquo;Other&rdquo;)
-                    </span>
-                    <Select
-                      value={universityId}
-                      onChange={(e) => setUniversityId(e.target.value)}
-                      required
-                    >
-                      <option value="">Select a university</option>
-                      {universities.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.name} ({u.abbreviation})
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
+                  <div className="space-y-4">
+                    {modal.row.otherUniversity ? (
+                      <p className="text-sm text-muted-foreground">
+                        They typed: <span className="font-medium text-foreground">{modal.row.otherUniversity}</span>
+                      </p>
+                    ) : null}
+                    <Field label="University" htmlFor="appr-uni">
+                      <UniversityCombobox
+                        id="appr-uni"
+                        placeholder="Type or choose a university"
+                        listClassName={adding ? undefined : "max-h-[30dvh]"}
+                        universities={universities}
+                        value={universityId}
+                        onChange={(v, typed) => {
+                          setUniversityId(v);
+                          if (v === OTHER_UNIVERSITY && typed) setSchool((prev) => ({ ...prev, name: typed }));
+                        }}
+                      />
+                    </Field>
+                    {adding ? (
+                      <>
+                        <p className="text-sm text-muted-foreground">
+                          This adds the university to HQ, so the next person finds it in the list. Check the spelling:
+                          the name is printed on report covers.
+                        </p>
+                        <Field label="Full name" htmlFor="appr-name" required>
+                          <Input
+                            id="appr-name"
+                            value={school.name}
+                            maxLength={120}
+                            onChange={(e) => setSchool({ ...school, name: e.target.value })}
+                          />
+                        </Field>
+                        <Field label="Short name" htmlFor="appr-short" required>
+                          <Input
+                            id="appr-short"
+                            value={school.abbreviation}
+                            maxLength={16}
+                            placeholder="e.g. UNIBEN"
+                            onChange={(e) =>
+                              setSchool({ ...school, abbreviation: e.target.value.toUpperCase().replace(/\s/g, "") })
+                            }
+                          />
+                        </Field>
+                        <div className="grid grid-cols-2 gap-3">
+                          <Field label="State" htmlFor="appr-state" required>
+                            <Select
+                              id="appr-state"
+                              value={school.state}
+                              onChange={(e) => setSchool({ ...school, state: e.target.value })}
+                            >
+                              <option value="">Choose</option>
+                              {STATES.map((s) => (
+                                <option key={s} value={s}>
+                                  {s}
+                                </option>
+                              ))}
+                            </Select>
+                          </Field>
+                          <Field label="Type" htmlFor="appr-type" required>
+                            <Select
+                              id="appr-type"
+                              value={school.type}
+                              onChange={(e) => setSchool({ ...school, type: e.target.value })}
+                            >
+                              <option value="">Choose</option>
+                              {UNIVERSITY_TYPES.map((t) => (
+                                <option key={t.value} value={t.value}>
+                                  {t.label}
+                                </option>
+                              ))}
+                            </Select>
+                          </Field>
+                        </div>
+                      </>
+                    ) : null}
+                  </div>
                 ) : (
                   <p className="text-sm text-muted-foreground">
                     University: {modal.row.university}
@@ -319,10 +404,10 @@ export function ApplicationReview({
                   <Button
                     type="submit"
                     size="sm"
-                    disabled={busy !== null || (modal.row.needsUniversity && !universityId)}
+                    disabled={busy !== null || (modal.row.needsUniversity && !schoolReady)}
                   >
                     {busy ? <LuLoaderCircle className="size-4 animate-spin" aria-hidden /> : null}
-                    Approve
+                    {modal.row.needsUniversity && adding ? "Add university and approve" : "Approve"}
                   </Button>
                 </div>
               </form>
