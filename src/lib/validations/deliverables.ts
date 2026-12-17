@@ -22,6 +22,8 @@ export const reviewVersionSchema = z.object({
   readbackHash: z.string().trim().max(64).optional(),
   /** Chapter gate: the founder approves a chapter whose check failed, with a written reason. */
   overrideReason: z.string().trim().min(10, "Say why, in a sentence.").max(1000).optional(),
+  /** Phase 5: a chapter approved while QA reviews the report, which is then rebuilt. */
+  qaCorrection: z.boolean().optional(),
 });
 
 /** The COO's correction notes on an approved chapter (or on the AI draft before the specialist uploads). */

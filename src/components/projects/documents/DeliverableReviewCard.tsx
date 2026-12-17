@@ -1,5 +1,7 @@
 "use client";
 
+import { isQaCorrection, QA_CORRECTION_TEXT } from "@/lib/operations/qa-correction";
+import { rebuildReport } from "@/components/operations/QaCorrectionPanel";
 import { EditLink } from "@/components/documents/editor/EditLink";
 import { DownloadLink } from "@/components/shared/DownloadLink";
 import { FileRow } from "@/components/documents/viewer/FileRow";
@@ -229,7 +231,7 @@ export function DeliverableReviewCard({
       </header>
 
       {d.review ? (
-        <ChapterReviewPanel projectCode={projectCode} deliverable={d} pending={pending} isSuperAdmin={isSuperAdmin} onApproved={(url) => setWaUrl(url)} />
+        <ChapterReviewPanel projectCode={projectCode} deliverable={d} pending={pending} isSuperAdmin={isSuperAdmin} inQa={isQaCorrection(projectStatus)} onApproved={(url) => setWaUrl(url)} />
       ) : pending ? (
         <div className="space-y-3 rounded-2xl bg-zone p-4">
           <FileRow title={`${d.title}, upload ${pending.version}`} fileName={pending.fileName}
@@ -544,12 +546,15 @@ function ChapterReviewPanel({
   deliverable: d,
   pending,
   isSuperAdmin,
+  inQa,
   onApproved,
 }: {
   projectCode: string;
   deliverable: DeliverableView;
   pending: VersionView | null;
   isSuperAdmin: boolean;
+  /** Phase 5: QA is reviewing the report; approving is a QA correction and the report is rebuilt. */
+  inQa: boolean;
   onApproved: (whatsappUrl: string | null) => void;
 }) {
   const router = useRouter();
@@ -567,6 +572,7 @@ function ChapterReviewPanel({
   const [overrideReason, setOverrideReason] = React.useState("");
   const [busy, setBusy] = React.useState<string | null>(null);
   const [problems, setProblems] = React.useState<string[]>([]);
+  const [qaNote, setQaNote] = React.useState<{ ok: boolean; text: string } | null>(null);
 
   const readback = target?.readback ?? null;
   const blocked = Boolean(readback && (readback.blocking.length || readback.summary?.placeholders.length));
@@ -606,11 +612,18 @@ function ChapterReviewPanel({
       decision: "approve",
       readbackHash: readback?.hash,
       ...(override ? { overrideReason: override } : {}),
+      ...(inQa ? { qaCorrection: true } : {}),
     });
     if (!data) return;
     setMode("none");
     setOverrideReason("");
     onApproved(typeof data.whatsappUrl === "string" ? data.whatsappUrl : null);
+    if (inQa) {
+      // The approved chapter changes the report QA is reviewing: rebuild it at once.
+      setQaNote({ ok: true, text: QA_CORRECTION_TEXT.rebuilding });
+      setQaNote(await rebuildReport(code));
+      router.refresh();
+    }
   }
 
   async function sendNotes() {
@@ -629,6 +642,8 @@ function ChapterReviewPanel({
 
   return (
     <div className="space-y-3 rounded-2xl bg-zone p-4" data-chapter-review={state}>
+      {inQa && (upload || state === "DRAFT_READY") ? <p className="rounded-xl bg-primary/5 p-3 text-[13px] text-foreground">{QA_CORRECTION_TEXT.approveInQa}</p> : null}
+      {qaNote ? <p className={qaNote.ok ? "text-[13px] text-muted-foreground" : "text-[13px] text-danger"} aria-live="polite">{qaNote.text}</p> : null}
       {d.review!.changeNote ? (
         <div className="rounded-xl bg-danger/10 p-3">
           <p className="meta-label text-danger">Your requested changes{d.review!.changeNoteAt ? ` · ${formatDate(d.review!.changeNoteAt)}` : ""}</p>

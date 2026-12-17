@@ -9,6 +9,8 @@ import { QaDecisionPanel } from "@/components/operations/QaDecisionPanel";
 import { QaReadingSplit } from "@/components/operations/QaReadingSplit";
 import { ViewLink } from "@/components/documents/viewer/ViewLink";
 import { viewerKind } from "@/lib/documents/viewer-kinds";
+import { QaCorrectionPanel } from "@/components/operations/QaCorrectionPanel";
+import { qaCorrectionView } from "@/lib/services/operations/qa-reviews";
 import { QaStartReview } from "@/components/qa/QaStartReview";
 import { StatusBadge } from "@/components/projects/StatusBadge";
 import { buttonVariants } from "@/components/ui/button";
@@ -53,6 +55,8 @@ export default async function QaReviewPage({ params }: { params: { id: string } 
     return href ? [{ title: u.title, href, fileName: u.file.fileName }] : [];
   });
   const inReview = project.status === "IN_QA_REVIEW";
+  // Phase 5: a report built from chapters is corrected through its chapters while QA reviews it.
+  const correction = inReview ? await qaCorrectionView(project.id) : null;
   const submitted = project.status === "SUBMITTED";
   const reviewerLabel = review?.reviewerName ? (review.reviewerId === session?.user?.id ? "You" : review.reviewerName) : "Not yet assigned";
   const gatesRan = review != null && (review.formattingScore != null || review.structuralPass != null || review.referenceVerPass != null || review.voiceCheckPass != null);
@@ -164,6 +168,11 @@ export default async function QaReviewPage({ params }: { params: { id: string } 
         </aside>
 
         <section>
+          {correction ? (
+            <div className="mb-6">
+              <QaCorrectionPanel projectCode={project.projectId} chapters={correction.chapters} stale={correction.stale} />
+            </div>
+          ) : null}
           {inReview ? (
             <QaDecisionPanel projectCode={project.projectId} def={checklist} items={deliveryItems} delivers={deliversOnApproval} initialChecked={checked} initialDelivery={delivery} initialNotes={project.qaNotes} />
           ) : submitted ? (

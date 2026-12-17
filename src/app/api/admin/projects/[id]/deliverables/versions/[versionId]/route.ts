@@ -33,6 +33,7 @@ export async function POST(req: NextRequest, { params }: { params: { id: string;
       readbackHash: parsed.data.readbackHash ?? null,
       overrideReason: parsed.data.overrideReason ?? null,
       isSuperAdmin: guard.session.role === "SUPER_ADMIN",
+      qaCorrection: parsed.data.qaCorrection === true,
     });
     return NextResponse.json(result);
   } catch (error) {

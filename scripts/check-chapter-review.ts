@@ -7,6 +7,8 @@
  *   npm run check:chapter-review
  */
 
+import { readFileSync } from "node:fs";
+import { isQaCorrection, QA_CORRECTION_TEXT } from "../src/lib/operations/qa-correction";
 import {
   approvalRefusals,
   approvedVersion,
@@ -153,6 +155,21 @@ check("never blames the quality check", ["SUBMITTED", "IN_QA_REVIEW", "IN_PROGRE
   const newer = v({});
   check("approved, nothing newer: the approved one", currentVersion([ok, ai])?.id === ok.id);
   check("approved, a newer upload waits: the newer one", currentVersion([newer, ok])?.id === newer.id);
+}
+
+// Phase 5 (16 Dec 2026): a chapter corrected while QA reviews the report.
+check("a QA correction is allowed once QA has started reviewing", !refuse({ projectStatus: "IN_QA_REVIEW", qaCorrection: true }).includes(CHAPTER_REVIEW_TEXT.refuse.inQa));
+check("a QA correction is still refused before QA starts (SUBMITTED)", refuse({ projectStatus: "SUBMITTED", qaCorrection: true }).includes(CHAPTER_REVIEW_TEXT.refuse.inQa));
+check("a QA correction still needs a clean read-back", refuse({ projectStatus: "IN_QA_REVIEW", qaCorrection: true, readback: { ...clean, blocking: ["A table has no caption"] } }).includes("A table has no caption"));
+check("a QA correction still needs the passed chapter check", refuse({ projectStatus: "IN_QA_REVIEW", qaCorrection: true, check: { status: "FAILED", lines: ["ST3"] } }).length > 0);
+check("a QA correction is only a QA correction in QA", isQaCorrection("IN_QA_REVIEW") && !isQaCorrection("IN_PROGRESS") && !isQaCorrection("SUBMITTED"));
+check("a rebuilt report older than a corrected chapter is named", builtFromIsStale({ "1": "a", "2": "b" }, new Map([[1, "a"], [2, "c"]])).join() === "2");
+check("the refusal names the corrected chapter", /Chapter 3 was corrected/.test(QA_CORRECTION_TEXT.stale([3])) && /Chapters 2 and 4 were/.test(QA_CORRECTION_TEXT.stale([2, 4])));
+{
+  const qa = readFileSync("src/lib/services/operations/qa-reviews.ts", "utf8");
+  check("QA approval refuses a report older than its chapters", /reportOlderThanChapters\(project\.id\)/.test(qa) && /QA_CORRECTION_TEXT\.stale/.test(qa));
+  const gate = readFileSync("src/lib/quality-gate.ts", "utf8");
+  check("a rebuild during QA is recorded and clears the ticks", /duringQa/.test(gate) && /clearQaTicks\(project\.id/.test(gate));
 }
 
 if (failures.length) {

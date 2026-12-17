@@ -1,4 +1,7 @@
 import { Prisma, type ProjectStatus } from "@prisma/client";
+import { chapterReviewApplies, currentApprovals } from "@/lib/services/deliverables";
+import { builtFromIsStale } from "@/lib/chapter-review";
+import { QA_CORRECTION_TEXT } from "@/lib/operations/qa-correction";
 import { db } from "@/lib/db";
 import { FINISHED_WORK_WHERE } from "@/lib/deliverables";
 import { transitionProject, TransitionError } from "@/lib/services/projects";
@@ -380,6 +383,10 @@ export async function submitQaDecisionOps(idOrCode: string, body: QaDecisionBody
   const items = deliveryItemsFor(project.service);
   const allChecksPassed = allDeliveryChecksPassed(delivery, items);
 
+  if (decision === "approve" || decision === "minor_fixes") {
+    const stale = await reportOlderThanChapters(project.id);
+    if (stale.length) throw new TransitionError(QA_CORRECTION_TEXT.stale(stale));
+  }
   if ((decision === "approve" || decision === "minor_fixes") && !allChecksPassed) {
     throw new TransitionError(
       `All ${items.length} delivery checks must be ticked before approval (${deliveryChecksDone(delivery, items)} of ${items.length} done). Tick an item that does not apply once you have confirmed that.`
@@ -488,4 +495,39 @@ export async function setQaReviewer(workerId: string, actor: Actor, isQaReviewer
     await notifyUsers([worker.userId], { title: "You are now a QA reviewer", message: "The COO can assign you projects to review.", type: "info" });
   }
   return { isQaReviewer };
+}
+
+/**
+ * Phase 5: the chapters the report under review was NOT built from (a chapter approved again since, during
+ * the QA review). Empty when the report is current, or when it is not built from chapters.
+ */
+export async function reportOlderThanChapters(projectDbId: string): Promise<number[]> {
+  if (!(await chapterReviewApplies(projectDbId))) return [];
+  const latest = await db.deliverableVersion.findFirst({
+    where: { deliverable: { projectId: projectDbId, kind: "FINAL", archivedAt: null } },
+    orderBy: { createdAt: "desc" },
+    select: { builtFrom: true },
+  });
+  if (!latest?.builtFrom) return [];
+  return builtFromIsStale(latest.builtFrom, await currentApprovals(projectDbId));
+}
+
+/**
+ * Phase 5: what the QA page offers on a report built from chapters: each chapter's file to edit (its newest
+ * version), and the chapters corrected since the report under review was built. Null for other work.
+ */
+export async function qaCorrectionView(projectDbId: string): Promise<{ chapters: { chapter: number; title: string; fileId: string }[]; stale: number[] } | null> {
+  if (!(await chapterReviewApplies(projectDbId))) return null;
+  const rows = await db.projectDeliverable.findMany({
+    where: { projectId: projectDbId, kind: "CHAPTER", archivedAt: null },
+    orderBy: { sortOrder: "asc" },
+    select: { chapter: true, title: true, versions: { orderBy: { version: "desc" }, take: 1, select: { fileId: true, formattedFileId: true, file: { select: { fileName: true } } } } },
+  });
+  const chapters = rows.flatMap((r) => {
+    const v = r.versions[0];
+    if (!v || r.chapter == null || !/\.docx$/i.test(v.file.fileName)) return [];
+    // The checked copy is what the report is built from once it exists.
+    return [{ chapter: r.chapter, title: r.title, fileId: v.formattedFileId ?? v.fileId }];
+  });
+  return { chapters, stale: await reportOlderThanChapters(projectDbId) };
 }

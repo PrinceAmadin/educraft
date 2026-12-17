@@ -251,6 +251,11 @@ export interface ApprovalFacts {
   override?: boolean;
   /** The AI draft is not the chapter's current text (a newer draft is being made). */
   draftStale?: boolean;
+  /**
+   * Phase 5 (16 Dec 2026): the founder or the COO corrects a chapter while QA reviews the report. Allowed
+   * only once the review has started (IN_QA_REVIEW); the report is then rebuilt and QA reviews the new one.
+   */
+  qaCorrection?: boolean;
 }
 
 /** Why the COO cannot approve this version (empty = they can). */
@@ -258,7 +263,7 @@ export function approvalRefusals(f: ApprovalFacts): string[] {
   const t = CHAPTER_REVIEW_TEXT.refuse;
   if (f.version.status !== "SUBMITTED") return [t.notWaiting];
   const out: string[] = [];
-  if (f.projectStatus === "SUBMITTED" || f.projectStatus === "IN_QA_REVIEW") out.push(t.inQa);
+  if (f.projectStatus === "SUBMITTED" || (f.projectStatus === "IN_QA_REVIEW" && !f.qaCorrection)) out.push(t.inQa);
   if (isAiDraft(f.version) && f.draftStale) out.push(t.draftStale);
   if (!isWordFile(f.version.fileName)) out.push(t.notWord);
   else if (!f.readback) out.push(t.notRead);

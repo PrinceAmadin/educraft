@@ -312,7 +312,9 @@ async function runLocked(
   const approvedReport = !chapterReview.applies || (chapterReview.allSettled && input.source === "approved");
   const inProgress = project.status === "IN_PROGRESS" || project.status === "REVISION_NEEDED";
   const afterQa = project.status === "APPROVED" || project.status === "BALANCE_VERIFIED" || project.status === "DELIVERED" || project.status === "SUPERVISOR_CORRECTIONS";
-  const canSubmit = score.passed && approvedReport && Boolean(project.workerId) && (inProgress || (opts.rebuild === true && afterQa));
+  // Phase 5: a rebuild while QA reviews (a chapter was corrected) becomes the report under review.
+  const duringQa = opts.rebuild === true && project.status === "IN_QA_REVIEW";
+  const canSubmit = score.passed && approvedReport && Boolean(project.workerId) && (inProgress || (opts.rebuild === true && afterQa) || duringQa);
   // A report that passes while chapters still wait for approval is not sent: the note says which.
   const reviewNotes = score.passed && !approvedReport && inProgress ? [CHAPTER_REVIEW_TEXT.notAllApproved(chapterReview.pending)] : [];
   const stored: StoredReport = {
@@ -340,6 +342,8 @@ async function runLocked(
         builtFrom: input.builtFrom ?? null,
         moveToQa: inProgress,
       });
+      // The ticks were for the report QA had; the rebuilt one is reviewed afresh.
+      if (duringQa) await clearQaTicks(project.id, actor.name);
       // A rebuild after QA is recorded for release; there is no recall window and no move.
       if (!inProgress) return getQualityReport(project.id, { autoSubmitError: null, includeCost: actor.role !== "WORKER" });
       const at = new Date();
@@ -621,3 +625,14 @@ export async function regenerateChapterForQuality(
 }
 
 export { RECALL_WINDOW_MINUTES };
+
+/** Phase 5: a rebuilt report replaces the one QA was reviewing, so QA's ticks start again. */
+async function clearQaTicks(projectDbId: string, by: string): Promise<void> {
+  await db.$transaction([
+    db.qaReview.updateMany({ where: { projectId: projectDbId }, data: { deliveryChecklist: Prisma.DbNull, allChecksPassed: false } }),
+    db.project.update({ where: { id: projectDbId }, data: { qaChecklist: Prisma.DbNull } }),
+    db.projectNote.create({
+      data: { projectId: projectDbId, kind: "QA", content: "The report was rebuilt after a chapter correction during QA. The QA ticks were cleared for the new version.", authorType: "SYSTEM", authorId: null, authorName: by },
+    }),
+  ]);
+}

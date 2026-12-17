@@ -209,7 +209,7 @@ export async function chapterReviewApplies(projectDbId: string): Promise<boolean
 }
 
 /** Every chapter's approved version now (what a complete document must have been built from). */
-async function currentApprovals(projectDbId: string): Promise<Map<number, string>> {
+export async function currentApprovals(projectDbId: string): Promise<Map<number, string>> {
   const project = await db.project.findUnique({ where: { id: projectDbId }, select: { chapterCount: true, additionalData: true, service: { select: { serviceCode: true } } } });
   if (!project) return new Map();
   const expected = expectedChapters({ serviceCode: project.service.serviceCode, additionalData: project.additionalData, chapterCount: project.chapterCount });
@@ -753,7 +753,8 @@ export async function submitGeneratedReport(input: {
   const project = await db.project.findUnique({ where: { id: input.projectDbId }, select: { id: true, projectId: true, status: true } });
   if (!project) throw new DeliverableError("Project not found", 404);
   const moveToQa = input.moveToQa !== false;
-  if (moveToQa ? !FINAL_TO_QA_STATUSES.includes(project.status) : !QA_PASSED_STATUSES.includes(project.status)) {
+  // Not moving: a rebuild after QA, or (phase 5) during the QA review after a chapter correction.
+  if (moveToQa ? !FINAL_TO_QA_STATUSES.includes(project.status) : !QA_PASSED_STATUSES.includes(project.status) && project.status !== "IN_QA_REVIEW") {
     throw new DeliverableError(whySubmitClosed("FINAL", project.status), 409);
   }
   // Deliverables are made when a page first lists them; the gate may be the first to need the complete document.
@@ -858,6 +859,8 @@ export async function reviewVersion(input: {
   overrideReason?: string | null;
   /** The reviewer is the super admin (the only one who may give an override). */
   isSuperAdmin?: boolean;
+  /** Phase 5: a chapter correction made during the QA review (the report is rebuilt afterwards). */
+  qaCorrection?: boolean;
 }): Promise<ReviewResult> {
   const version = await db.deliverableVersion.findFirst({
     where: {
@@ -968,6 +971,7 @@ export async function reviewVersion(input: {
       check,
       override: Boolean(override),
       draftStale: ai?.stale ?? false,
+      qaCorrection: input.qaCorrection === true,
     });
     if (refusals.length) throw new DeliverableError(refusals[0], 409, "APPROVAL_REFUSED", { refusals });
     if (override && check?.status === "FAILED") {
