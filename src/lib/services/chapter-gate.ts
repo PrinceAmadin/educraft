@@ -45,7 +45,7 @@ import { knownCommonCitation } from "@/lib/quality/known-citations";
 import type { QualityItem } from "@/lib/quality/types";
 import { getApprovedBrief } from "@/lib/research/source-stage-actions";
 import { getApprovedModeSettings } from "@/lib/services/research-mode";
-import { loadChapterTexts, scopeImageKeys, versionChapterText } from "@/lib/services/chapter-texts";
+import { loadChapterTexts, uploadCheckHash, versionChapterText } from "@/lib/services/chapter-texts";
 import { ensureReadback } from "@/lib/services/chapter-readback";
 import { generatedReportPath } from "@/lib/services/deliverables";
 import { notifyOperations, notifyRole, notifyUsers } from "@/lib/services/notifications";
@@ -352,6 +352,18 @@ async function execute(s: Subject, textHash: string, c: { id: string; lease: Dat
   return readCheck(c.id);
 }
 
+/** An upload whose text was checked on another upload: its formatted copy, if it has none yet (free layers only). */
+async function ensureFormattedCopy(s: Subject): Promise<void> {
+  const version = await db.deliverableVersion.findUnique({ where: { id: s.versionId! }, select: { formattedFile: { select: { deletedAt: true } } } });
+  if (version?.formattedFile && !version.formattedFile.deletedAt) return;
+  try {
+    const evaluated = await evaluateChapter(s, false, { ai: false });
+    await storeFormattedCopy(s, evaluated.buffer, evaluated.title, evaluated.code);
+  } catch (error) {
+    console.warn(`${TAG} ${s.projectDbId} ch${s.chapter}: the formatted copy of a re-upload was not stored`, error instanceof Error ? error.message : error);
+  }
+}
+
 /** The upload's checked Word file, kept as its formatted copy (what is downloaded once it is approved). */
 async function storeFormattedCopy(s: Subject, buffer: Uint8Array, title: string, code: string): Promise<void> {
   const version = await db.deliverableVersion.findUnique({ where: { id: s.versionId! }, select: { formattedFile: { select: { id: true, blobPathname: true } } } });
@@ -433,7 +445,23 @@ export async function startChapterCheck(
   const textHash = chapterTextHash(s.text);
   const c = await claim(s, textHash, Boolean(opts.force));
   if (c.kind === "running") return { outcome: { state: "running" }, work: null };
-  if (c.kind === "settled") return { outcome: { state: "settled", check: c.row }, work: null };
+  if (c.kind === "settled") {
+    // The same text uploaded again (EC-00032 Chapter 1, 16 Dec 2026: six uploads of one text): the check is
+    // the text's and is not run again, but this upload still needs its own formatted copy, built by the free
+    // layers (no Claude call), and the COO is told it is ready as for a fresh check.
+    if (s.subject === "UPLOAD" && s.versionId && s.deliverableId && c.row.versionId !== s.versionId) {
+      const row = c.row;
+      return {
+        outcome: { state: "settled", check: row },
+        work: async () => {
+          await ensureFormattedCopy(s);
+          await afterCheck(s, row);
+          return row;
+        },
+      };
+    }
+    return { outcome: { state: "settled", check: c.row }, work: null };
+  }
   return {
     outcome: { state: "running" },
     work: async () => {
@@ -569,8 +597,7 @@ export async function chapterGateCurrentUploadHash(projectDbId: string, chapter:
   void projectDbId;
   void chapter;
   const { readback, text } = await ensureReadback(versionId).catch(() => ({ readback: null, text: null }));
-  if (!readback || !text || readback.blocking.length) return null;
-  return chapterTextHash(scopeImageKeys(text, versionId, readback.assets.map((a) => a.key)));
+  return uploadCheckHash(versionId, readback, text);
 }
 
 /**

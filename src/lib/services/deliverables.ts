@@ -25,7 +25,8 @@ import {
   type ChapterReviewState,
 } from "@/lib/chapter-review";
 import { ensureReadback, readBackVersion, readbackFacts, readStoredReadback, type StoredReadback } from "@/lib/services/chapter-readback";
-import { chapterReviewItems } from "@/lib/services/chapter-texts";
+import { chapterReviewItems, uploadCheckHash } from "@/lib/services/chapter-texts";
+import { READER_VERSION } from "@/lib/assembly/read-chapter-docx";
 import { siteUrl } from "@/lib/site-url";
 import { documentReadyMessage, toWaNumber, waLink } from "@/lib/whatsapp";
 import { recordUpdate } from "@/lib/services/client-updates";
@@ -342,6 +343,25 @@ async function chapterGateViews(
   ]);
   const uploads = new Map<string, CheckView>();
   for (const r of uploadRows) if (r.versionId && !uploads.has(r.versionId)) uploads.set(r.versionId, checkView(r, withCost));
+  // An upload whose text was checked on another upload (the same file sent again) shares that check: found by
+  // its stored read-back's hash. Without this it read "Being checked" for ever (EC-00032 Chapter 1, 16 Dec 2026).
+  const unmatched = uploadIds.filter((id) => !uploads.has(id));
+  if (unmatched.length) {
+    const chapterOf = new Map(rows.flatMap((d) => d.versions.map((v) => [v.id, d.chapter] as const)));
+    const stored = await db.deliverableVersion.findMany({ where: { id: { in: unmatched } }, select: { id: true, readback: true, readbackText: true, readerVersion: true } });
+    const hashes = new Map<string, string>();
+    for (const v of stored) {
+      const h = v.readerVersion === READER_VERSION ? uploadCheckHash(v.id, readStoredReadback(v.readback), v.readbackText) : null;
+      if (h) hashes.set(v.id, h);
+    }
+    if (hashes.size) {
+      const shared = await db.chapterCheck.findMany({ where: { projectId: projectDbId, subject: "UPLOAD", textHash: { in: [...new Set(hashes.values())] } } });
+      for (const [id, h] of hashes) {
+        const r = shared.find((k) => k.textHash === h && k.chapterNumber === chapterOf.get(id));
+        if (r) uploads.set(id, checkView(r, withCost));
+      }
+    }
+  }
 
   const aiText = new Map<number, AiTextView>();
   if (!project) return { uploads, aiText, fixes };
@@ -660,15 +680,15 @@ export async function submitHqCopy(input: {
  */
 async function uploadCheck(projectDbId: string, chapter: number | null, versionId: string): Promise<{ status: "RUNNING" | "PASSED" | "FAILED" | "ERROR"; lines: string[] } | null> {
   if (!chapter) return null;
-  const row = await db.chapterCheck.findFirst({
-    where: { projectId: projectDbId, chapterNumber: chapter, subject: "UPLOAD", versionId },
-    orderBy: { createdAt: "desc" },
-    select: { status: true, failures: true, textHash: true },
-  });
-  if (!row) return null;
+  // By the text, never by the version: the same text uploaded again shares the one check (uploadCheckHash).
   const { chapterGateCurrentUploadHash } = await import("@/lib/services/chapter-gate");
   const current = await chapterGateCurrentUploadHash(projectDbId, chapter, versionId);
-  if (current && current !== row.textHash) return null;
+  if (!current) return null;
+  const row = await db.chapterCheck.findUnique({
+    where: { projectId_chapterNumber_subject_textHash: { projectId: projectDbId, chapterNumber: chapter, subject: "UPLOAD", textHash: current } },
+    select: { status: true, failures: true },
+  });
+  if (!row) return null;
   const failures = Array.isArray(row.failures) ? (row.failures as unknown as QualityItem[]) : [];
   return { status: row.status, lines: failureLines(failures, 8) };
 }

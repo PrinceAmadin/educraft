@@ -935,3 +935,13 @@ Every new deck is now set in the General Template. Decks made before this keep t
 **Checked:** `check:universities` (25). On a separate test database at 390 px: a new school added and approved, a taken short name refused, a matched school approved, a typed school on /apply.
 
 **Open:** number 92 on the page ("Adeche Momoh Uni") matches no university found; not added. Benue State University was renamed Moses Orshio Adasu University in 2025; HQ keeps the founder's name, which is what a report cover would print.
+
+## 17 Dec 2026 — A re-uploaded chapter is never stuck on "Being checked" (EC-00032 Chapter 1)
+
+**What broke:** the founder uploaded his corrected Chapter 1 and ticked "Approve it now"; it read "Being checked" for hours and approval said "This version has not been checked yet". Six uploads (versions 6–11, 16 Dec) carried the **same text**. A `ChapterCheck` is unique per text (`projectId, chapterNumber, subject, textHash`), so only version 6 got a row (PASSED, 19:32); every later upload's claim found that settled row and ran nothing — but the card (`chapterGateViews`) and approval (`uploadCheck`) looked the check up **by `versionId`**, found none, and waited for ever. Nothing ever re-asks for an UPLOAD check, so it could not heal.
+
+**Fix:** a check belongs to the text. `uploadCheckHash()` (`chapter-texts.ts`) is the one formula; approval reads the row by the text's unique key; the card falls back to the stored read-back's hash for any upload with no row of its own. `startChapterCheck` on a settled check of another upload now builds that upload's own formatted copy (free layers, no Claude call) and tells the COO it is ready, as a fresh check does.
+
+**The specialist's record (founder, 17 Dec):** the returns he sent while fighting the fault were the system's fault, not the specialist's. Cleared on the live DB: versions 9 and 10 RETURNED → SUPERSEDED with their notes removed, the two "Changes requested: Chapter 1" and two "Revision needed" alerts deleted, `revisionCount` 2 → 0 (the 15 Dec send-back was the topic change's new chapters, also not the specialist's), and a worker note recording why. The project stays REVISION_NEEDED: that is the pipeline's way back to SUBMITTED once the complete report is rebuilt. The worker is ECW-0001 (the founder's own worker record).
+
+**Checks:** type-check clean, `check:chapter-gate` 77, `check:chapter-review` 52.
