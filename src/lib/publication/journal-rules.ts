@@ -244,7 +244,9 @@ export function paperLimits(j: PaperJournal | null, house: Omit<PaperLimits, "ti
 
 const MADE = "(?:simulated|synthetic|synthesi[sz]ed|computer[- ]generated|artificially generated|virtual|modelled|modeled)";
 const THINGS = "(?:data|datasets?|data ?sets?|records?|observations?|values|measurements?|samples?|subjects?|participants?|patients?|mice|animals?|cohorts?|profiles?|responses)";
-const SIMULATED = new RegExp(`\\b${MADE}\\s+(?:\\w+\\s+){0,2}?${THINGS}\\b|\\b${THINGS}\\s+(?:were|was|are|is)\\s+(?:\\w+\\s+){0,2}?${MADE}\\b|\\b(?:mice|animals?|subjects?|patients?|participants?|data|records|measurements)\\s+(?:were|was)\\s+generated\\s+from\\b`, "i");
+// "simulated-data setting"; and a subject several words before its verb, inside one clause: "the marker
+// values used as model inputs and outcome components were simulated for each mouse" (EC-00069, 17 Dec).
+const SIMULATED = new RegExp(`\\b${MADE}[\\s-]+(?:\\w+\\s+){0,2}?${THINGS}\\b|\\b${THINGS}\\s+(?:(?!(?:were|was|are|is|been)\\b)[\\w'()-]+\\s+){0,10}?(?:were|was|are|is|been)\\s+(?:\\w+\\s+){0,2}?${MADE}\\b|\\b(?:mice|animals?|subjects?|patients?|participants?|data|records|measurements)\\s+(?:were|was)\\s+generated\\s+from\\b`, "i");
 
 /** True when the text says its study data were simulated: the paper must then say so too. */
 export function saysSimulated(text: string): boolean {

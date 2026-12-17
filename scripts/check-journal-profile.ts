@@ -106,6 +106,8 @@ check("a short limit alone gives a range below it", (() => { const a = limitsFor
 
 // ── Simulated data ───────────────────────────────────────────────────────────
 for (const t of ["seven of the eight measurements were simulated from group statistics", "a synthetic dataset of 35 records", "The data were simulated.", "35 modelled mice", "values were computer generated", "simulated biomarker measurements"]) check(`says simulated: ${t}`, saysSimulated(t));
+for (const t of ["the tail suspension, forced swim and five marker values used as model inputs and outcome components were simulated for each mouse", "no measurable value beyond group membership in this simulated-data setting"]) check(`says simulated (EC-00069): ${t.slice(0, 40)}`, saysSimulated(t));
+for (const t of ["the data were collected, and the circuit was simulated in Proteus", "patients attended the clinic. The network was simulated in NS-3"]) check(`does not say simulated across clauses: ${t.slice(0, 40)}`, !saysSimulated(t));
 for (const t of ["the circuit was simulated in Proteus", "simulation software", "synthetic rubber was tested", "data were collected from 35 patients", "a simulated annealing search"]) check(`does not: ${t}`, !saysSimulated(t));
 
 // ── The plan and the paper ───────────────────────────────────────────────────
