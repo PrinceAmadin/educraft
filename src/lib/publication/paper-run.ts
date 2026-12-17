@@ -80,6 +80,7 @@ import { PaperSourceError, paperMedia, pdfAttachment, resolvePaperSource } from 
 import { DEFAULT_STEP_TIMES, type RunTiming } from "@/lib/generation/run-progress";
 import { usualStepTimes } from "@/lib/services/run-timing";
 import { notifyRunStopped } from "@/lib/services/run-stopped";
+import type { RepairLog } from "@/lib/repair/engine";
 
 const TEMPLATE_PATH = path.join(process.cwd(), "prompts", "publication", "MASTER PUBLICATION PAPER GENERATION TEMPLATE.docx");
 /** A lease longer than a function can live (300 s): the slice that holds it cannot be outlived by it. */
@@ -346,7 +347,13 @@ async function partStep(run: PaperRun, project: PaperProject, lease: Lease, dead
   }
   await owned(lease, { partialOutput: paper, fullOutput: paper, partCursor: parts.length, status: "COMPLETED", completedAt: new Date(), failedSteps: 0, lastError: null });
   // The checks need the built document; a failure here never undoes a written paper.
-  await refreshPaperChecks(run.id).catch((e) => console.error("[paper] checks failed", e));
+  const checked = await refreshPaperChecks(run.id).catch((e) => {
+    console.error("[paper] checks failed", e);
+    return null;
+  });
+  // Fix only what failed, in place and automatically (17 Dec 2026): never a rewrite.
+  const repair = await import("./paper-repair");
+  if (repair.paperHasFixable(checked)) await repair.startPaperRepair(run.id, "HQ, automatically").catch((e) => console.error("[paper] the repair did not start", e));
   if (run.startedById) {
     await notifyUsers([run.startedById], {
       type: "info",
@@ -596,6 +603,9 @@ export interface PaperView {
   approval: AuthorApproval | null;
   /** While it is being written: what the progress bar is worked out from. */
   timing: RunTiming | null;
+  /** The shared repair engine: how the last "fix in place" went, and whether anything is fixable now. */
+  repair: RepairLog | null;
+  fixable: boolean;
 }
 
 /** The order's papers for the tab. A run whose chain broke is carried on here (never more than once a minute). */
@@ -613,11 +623,13 @@ export async function paperViews(projectDbId: string, opts: { restartStalled?: b
   const now = Date.now();
   const times = runs.some((r) => ACTIVE.includes(r.status)) ? await usualStepTimes("publication", (step) => /^paper\d+_plan$/.test(step)) : DEFAULT_STEP_TIMES;
   const papers: PaperView[] = [];
+  const { readRepairLog, paperRepairKey, paperHasFixable: repairable } = await import("./paper-repair");
+  const repairs = new Map(await Promise.all(runs.map(async (r) => [r.id, await readRepairLog(paperRepairKey(r.id))] as const)));
   for (let n = 1; n <= Math.max(ordered, ...runs.map((r) => r.paperNumber)); n++) {
     const run = runs.find((r) => r.paperNumber === n);
     const cost = costs.filter((c) => c.step.startsWith(`paper${n}_`)).reduce((a, c) => a + (c._sum.costNaira ?? 0), 0);
     if (!run) {
-      papers.push({ paper: n, status: "NOT_STARTED", stopped: false, title: null, focus: null, requestedFocus: null, sourceLabel: null, partCursor: 0, partCount: 0, lastError: null, startedAt: null, completedAt: null, checks: null, summary: null, costNaira: cost, journal: null, highlights: [], approval: null, timing: null });
+      papers.push({ paper: n, status: "NOT_STARTED", stopped: false, title: null, focus: null, requestedFocus: null, sourceLabel: null, partCursor: 0, partCount: 0, lastError: null, startedAt: null, completedAt: null, checks: null, summary: null, costNaira: cost, journal: null, highlights: [], approval: null, timing: null, repair: null, fixable: false });
       continue;
     }
     const plan = run.plan as Partial<PaperPlan> | null;
@@ -643,6 +655,8 @@ export async function paperViews(projectDbId: string, opts: { restartStalled?: b
       journal: readPaperJournal(run.journal),
       highlights: plan?.highlights ?? [],
       approval: readApproval(run.authorApproval),
+      repair: repairs.get(run.id) ?? null,
+      fixable: repairable(checks),
       timing: ACTIVE.includes(run.status)
         ? {
             phase: run.status === "WRITING" ? "PARTS" : run.status === "PLANNING" || run.lockedUntil ? "PLAN" : "WAITING",

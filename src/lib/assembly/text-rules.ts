@@ -165,9 +165,9 @@ export function superscriptNotes(segs: Seg[]): Seg[] {
 
 /**
  * An em dash, an en dash or a spaced hyphen used as a sentence separator becomes
- * a comma. Number ranges (2000–2023, pp. 12–15), compounds (co-operative,
- * Nigeria–Ghana) and anything inside [square brackets] (the placeholders) are
- * left alone.
+ * a comma. A compound joined by an en dash (Nigeria–Ghana) takes a hyphen. Number
+ * ranges (2000–2023, pp. 12–15) and anything inside [square brackets] (the
+ * placeholders) are left alone.
  */
 export function fixSentenceDashes(text: string): { text: string; fixed: number } {
   let fixed = 0;
@@ -187,6 +187,12 @@ export function fixSentenceDashes(text: string): { text: string; fixed: number }
       .replace(/(?<=[A-Za-z)'’"”])\s+-{1,2}\s+(?=[A-Za-z('‘"“])/g, () => {
         fixed++;
         return ", ";
+      })
+      // A compound joined by an en dash ("train–test", "Nigeria–Ghana") takes a hyphen: rule P2 reads any
+      // letter–dash–letter as a separator, so the dash itself could never pass (EC-00069, 17 Dec 2026).
+      .replace(/(?<=\p{L})–(?=\p{L})/gu, () => {
+        fixed++;
+        return "-";
       });
   });
   // A dash that ended a clause may leave ", ," or ",." behind.

@@ -14,6 +14,7 @@ import { CheckboxRow } from "@/components/forms/CheckboxRow";
 import { JOURNAL_TEXT } from "@/lib/publication/journal-rules";
 import { formatDateTime } from "@/lib/utils";
 import type { PaperView } from "@/lib/publication/paper-run";
+import { RepairStatus } from "@/components/repair/RepairStatus";
 import type { PaperCheck } from "@/lib/publication/paper-rules";
 import { RunProgress, useRefreshWhen } from "@/components/generation/RunProgress";
 
@@ -216,6 +217,10 @@ function PaperBlock({ view, endpoint, projectCode, handIn, onChange, specialist,
           </div>
         ) : null}
       </div>
+
+      {view.status === "COMPLETED" ? (
+        <RepairStatus log={view.repair} fixable={view.fixable} canFix={!specialist} showCost={showCost} onPoll={onChange} onFix={() => post({ action: "repair", paper: n }, "repair")} />
+      ) : null}
 
       {view.timing ? (
         <RunProgress

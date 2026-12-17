@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { resolveGenerationProject } from "@/lib/generation/generate-chapter";
 import { projectNotFound } from "@/lib/generation/route-helpers";
 import { paperHandInStates } from "@/lib/services/hand-in-state";
+import { startPaperRepair } from "@/lib/publication/paper-repair";
 import { PaperRunError, approvePaper, paperViews, refreshPaperChecks, startPaper } from "@/lib/publication/paper-run";
 
 export const dynamic = "force-dynamic";
@@ -36,6 +37,8 @@ const bodySchema = z.discriminatedUnion("action", [
     journalId: z.string().max(60).optional().nullable(),
   }),
   z.object({ action: z.literal("recheck"), paper: z.number().int().min(1).max(20) }),
+  // Fix only what failed, in place, and check again (the shared repair engine). Spends Claude credits.
+  z.object({ action: z.literal("repair"), paper: z.number().int().min(1).max(20) }),
   z.object({
     action: z.literal("approve"),
     paper: z.number().int().min(1).max(20),
@@ -66,6 +69,14 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       const actor = await db.user.findUnique({ where: { id: guard.session.userId }, select: { displayName: true, email: true } });
       await approvePaper({ projectDbId: project.id, paper, author, how, actor: { id: guard.session.userId, name: actor?.displayName || actor?.email || "Staff" } });
       return NextResponse.json({ approved: true });
+    }
+    if (parsed.data.action === "repair") {
+      const run = await db.paperRun.findUnique({ where: { projectId_paperNumber: { projectId: project.id, paperNumber: parsed.data.paper } }, select: { id: true } });
+      if (!run) return NextResponse.json({ error: `Paper ${parsed.data.paper} has not been written yet.` }, { status: 404 });
+      const actor = await db.user.findUnique({ where: { id: guard.session.userId }, select: { displayName: true, email: true } });
+      const started = await startPaperRepair(run.id, actor?.displayName || actor?.email || "Staff");
+      if (!started) return NextResponse.json({ error: "A fix is already running for this paper, or it is not finished yet." }, { status: 409 });
+      return NextResponse.json({ started: true }, { status: 202 });
     }
     if (parsed.data.action === "recheck") {
       const run = await db.paperRun.findUnique({

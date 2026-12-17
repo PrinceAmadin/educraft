@@ -110,7 +110,7 @@ eq("P2 spaced em dash", fixSentenceDashes("adoption rose — especially among wo
 eq("P2 unspaced em dash", fixSentenceDashes("traders—mostly women—use it").text, "traders, mostly women, use it");
 eq("P2 spaced hyphen", fixSentenceDashes("the result - as expected - was clear").text, "the result, as expected, was clear");
 eq("P2 keeps ranges", fixSentenceDashes("from 2000–2023 and pp. 12 – 15").text, "from 2000–2023 and pp. 12 – 15");
-eq("P2 keeps compounds", fixSentenceDashes("co-operative and Nigeria–Ghana trade").text, "co-operative and Nigeria–Ghana trade");
+eq("P2 hyphenates an en-dash compound, which rule P2 would otherwise fail", fixSentenceDashes("co-operative and Nigeria–Ghana trade").text, "co-operative and Nigeria-Ghana trade");
 eq("P2 keeps placeholders", fixSentenceDashes("[DATA NOT PROVIDED — COO TO REVIEW]").text, "[DATA NOT PROVIDED — COO TO REVIEW]");
 eq("P2 counts", fixSentenceDashes("a — b — c").fixed, 2);
 
