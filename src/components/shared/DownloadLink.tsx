@@ -4,6 +4,7 @@ import * as React from "react";
 import { LuCircleAlert, LuLoaderCircle } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { fetchFile, FileRefused, saveFile } from "@/lib/files/fetch-file";
 
 /**
  * A download that never leaves the page. A plain <a href> to a download route
@@ -32,22 +33,9 @@ export function DownloadLink({
     if (busy) return;
     setBusy(true);
     try {
-      const res = await fetch(href, { credentials: "same-origin" });
-      if (!res.ok) {
-        setError(await refusalText(res));
-        return;
-      }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = fileNameFrom(res.headers.get("content-disposition")) ?? "EduCraft file";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch {
-      setError("The download didn't go through. Check your connection and try again.");
+      saveFile(await fetchFile(href));
+    } catch (err) {
+      setError(err instanceof FileRefused ? err.message : "The download didn't go through. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
@@ -77,34 +65,4 @@ export function DownloadLink({
       </Dialog>
     </>
   );
-}
-
-async function refusalText(res: Response): Promise<string> {
-  const text = await res.text().catch(() => "");
-  try {
-    const data = JSON.parse(text) as { error?: unknown };
-    if (typeof data.error === "string" && data.error.trim()) return data.error;
-  } catch {
-    // not JSON
-  }
-  if (res.status === 401) return "Your session has ended. Sign in again and retry.";
-  if (res.status === 403) return "You don't have access to this file.";
-  if (res.status === 404) return "This file could not be found. It may have been replaced.";
-  if (res.status === 429) return "Too many downloads in a short time. Wait a minute and try again.";
-  return "The file could not be prepared. Try again in a moment.";
-}
-
-/** filename*=UTF-8''… first (the real name), else filename="…". */
-function fileNameFrom(disposition: string | null): string | null {
-  if (!disposition) return null;
-  const star = /filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/.exec(disposition);
-  if (star) {
-    try {
-      return decodeURIComponent(star[1].trim().replace(/^"|"$/g, ""));
-    } catch {
-      // fall through
-    }
-  }
-  const plain = /filename\s*=\s*"?([^";]+)"?/.exec(disposition);
-  return plain ? plain[1].trim() : null;
 }

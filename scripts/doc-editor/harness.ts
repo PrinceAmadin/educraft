@@ -14,7 +14,7 @@ const toB64 = (bytes: Uint8Array) => {
 };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
+/* The library objects are read loosely here: this file only runs in the test browser. */
 async function ready(snapshot: () => any, opened: (s: any) => boolean): Promise<any> {
   for (let i = 0; i < 400; i++) {
     const s = snapshot();

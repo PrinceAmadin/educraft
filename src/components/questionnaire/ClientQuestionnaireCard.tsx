@@ -1,5 +1,6 @@
 "use client";
 
+import { ViewLink } from "@/components/documents/viewer/ViewLink";
 import * as React from "react";
 import { LuCircleCheck, LuClipboardList, LuCopy, LuDownload, LuLoaderCircle, LuPaperclip, LuPencil } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
@@ -76,16 +77,22 @@ export function ClientQuestionnaireCard({ projectCode, initial, preview = false 
       ) : null}
 
       {view.canDownload && view.format === "PRINTED" ? (
+        <div className="flex flex-wrap gap-2">
+        <ViewLink href={`${endpoint}?docx=1`} title="Questionnaire" className="inline-flex min-h-12 items-center gap-2 rounded-lg bg-card px-4 text-sm font-semibold text-primary shadow-soft" />
         <a href={`${endpoint}?docx=1`} className="inline-flex min-h-12 items-center gap-2 rounded-lg bg-card px-4 text-sm font-semibold text-primary shadow-soft">
           <LuDownload className="size-4" aria-hidden />
           {CLIENT_TEXT.download}
         </a>
+        </div>
       ) : null}
       {view.canDownload && view.format === "ONLINE" && view.status !== "COLLECTING" && view.status !== "CLOSED" ? (
+        <div className="flex flex-wrap gap-2">
+        <ViewLink href={`${endpoint}?docx=1`} title="Questionnaire" className="inline-flex min-h-12 items-center gap-2 rounded-lg bg-card px-4 text-sm font-semibold text-primary shadow-soft" />
         <a href={`${endpoint}?docx=1`} className="inline-flex min-h-12 items-center gap-2 rounded-lg bg-card px-4 text-sm font-semibold text-primary shadow-soft">
           <LuDownload className="size-4" aria-hidden />
           {CLIENT_TEXT.download}
         </a>
+        </div>
       ) : null}
 
       {view.previewPath ? <PreviewLink path={view.previewPath} openLabel={CLIENT_TEXT.preview} copyLabel={CLIENT_TEXT.copyPreview} hint={CLIENT_TEXT.previewHint} /> : null}

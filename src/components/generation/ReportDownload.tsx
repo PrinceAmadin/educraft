@@ -1,6 +1,7 @@
 "use client";
 
 import { DownloadLink } from "@/components/shared/DownloadLink";
+import { ViewLink } from "@/components/documents/viewer/ViewLink";
 import { LuDownload } from "react-icons/lu";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -60,6 +61,8 @@ export function ReportDownload({
         }
       >
         {live ? (
+          <>
+            <ViewLink href={href} title={label} className={cn(buttonVariants({ variant: "outline" }), "h-12 w-full sm:h-11 sm:w-auto")} />
           <DownloadLink
             href={href}
             className={cn(buttonVariants({ variant: workingCopy ? "outline" : "default" }), "h-12 w-full sm:h-11 sm:w-auto")}
@@ -67,6 +70,7 @@ export function ReportDownload({
             <LuDownload aria-hidden />
             {label}
           </DownloadLink>
+          </>
         ) : (
           <Button
             disabled

@@ -72,6 +72,7 @@
     "check:handoff": "tsx scripts/check-handoff.ts",
     "check:qa-ticks": "tsx scripts/check-qa-ticks.ts",
     "check:doc-editor": "tsx scripts/check-doc-editor.ts",
+    "check:doc-viewer": "tsx scripts/check-doc-viewer.ts",
     "check:balance-hold": "tsx scripts/check-balance-hold.ts",
     "check:corrections": "tsx scripts/check-corrections.ts",
     "check:login-codes": "tsx scripts/check-login-codes.ts",

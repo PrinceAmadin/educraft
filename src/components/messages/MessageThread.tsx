@@ -1,5 +1,6 @@
 "use client";
 
+import { FileRow } from "@/components/documents/viewer/FileRow";
 import * as React from "react";
 import { LuCircleAlert, LuFileText, LuLoaderCircle, LuPaperclip, LuSend, LuX } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
@@ -200,9 +201,9 @@ export function MessageThread({
                         return (
                           <li key={a.id}>
                             {filesBase && !readOnly ? (
-                              <a href={`${filesBase}/${a.id}`} className={cn(cls, "hover:underline")}>
+                              <FileRow href={`${filesBase}/${a.id}`} title={a.fileName} fileName={a.fileName} className={cn(cls, "min-h-11 hover:underline")}>
                                 {inner}
-                              </a>
+                              </FileRow>
                             ) : (
                               <span className={cls}>{inner}</span>
                             )}

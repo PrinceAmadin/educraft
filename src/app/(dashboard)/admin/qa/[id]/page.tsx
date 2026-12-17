@@ -1,10 +1,14 @@
+import { ProjectFileRow } from "@/components/documents/viewer/ProjectFileRow";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { LuArrowLeft, LuCircleAlert, LuCircleCheck, LuDownload, LuFile, LuTriangleAlert } from "react-icons/lu";
+import { LuArrowLeft, LuCircleAlert, LuCircleCheck, LuDownload, LuTriangleAlert } from "react-icons/lu";
 import { auth } from "@/lib/auth";
 import { getQaReviewDetail } from "@/lib/services/operations/qa-reviews";
 import { QaDecisionPanel } from "@/components/operations/QaDecisionPanel";
+import { QaReadingSplit } from "@/components/operations/QaReadingSplit";
+import { ViewLink } from "@/components/documents/viewer/ViewLink";
+import { viewerKind } from "@/lib/documents/viewer-kinds";
 import { QaStartReview } from "@/components/qa/QaStartReview";
 import { StatusBadge } from "@/components/projects/StatusBadge";
 import { buttonVariants } from "@/components/ui/button";
@@ -43,6 +47,11 @@ export default async function QaReviewPage({ params }: { params: { id: string } 
   const reviewed = new Set(underReview.map((u) => u.file.id));
   const otherFiles = project.files.filter((f) => !reviewed.has(f.id));
   const routeBase = `/api/admin/projects/${encodeURIComponent(project.projectId)}`;
+  // What the reader beside the checklist can open: files HQ holds, of a type it can show.
+  const docs = underReview.flatMap((u) => {
+    const href = u.file.storage === "PRIVATE_BLOB" && viewerKind(u.file.fileName) ? fileHref(u.file, routeBase) : null;
+    return href ? [{ title: u.title, href, fileName: u.file.fileName }] : [];
+  });
   const inReview = project.status === "IN_QA_REVIEW";
   const submitted = project.status === "SUBMITTED";
   const reviewerLabel = review?.reviewerName ? (review.reviewerId === session?.user?.id ? "You" : review.reviewerName) : "Not yet assigned";
@@ -105,8 +114,9 @@ export default async function QaReviewPage({ params }: { params: { id: string } 
         ) : null}
       </div>
 
-      <div className="grid gap-8 lg:grid-cols-[300px_1fr]">
-        <aside className="space-y-6 lg:sticky lg:top-20 lg:self-start">
+      <QaReadingSplit docs={docs}>
+      <div className={cn("grid gap-8 lg:grid-cols-[300px_1fr]", docs.length > 0 && "xl:grid-cols-1")}>
+        <aside className={cn("space-y-6 lg:sticky lg:top-20 lg:self-start", docs.length > 0 && "xl:static")}>
           {underReview.length || project.status === "SUBMITTED" || project.status === "IN_QA_REVIEW" ? <UnderReview items={underReview} routeBase={routeBase} /> : null}
 
           <section>
@@ -181,6 +191,7 @@ export default async function QaReviewPage({ params }: { params: { id: string } 
           )}
         </section>
       </div>
+      </QaReadingSplit>
     </div>
   );
 }
@@ -228,10 +239,16 @@ function UnderReview({ items, routeBase }: { items: { title: string; version: nu
                 </p>
                 {u.note ? <p className="mt-1 whitespace-pre-wrap text-[13px] text-foreground">{u.note}</p> : null}
                 {href ? (
-                  <a href={href} target={u.file.storage === "PRIVATE_BLOB" ? undefined : "_blank"} rel="noopener noreferrer" className={cn(buttonVariants({ size: "sm" }), "mt-2")}>
-                    <LuDownload className="size-4" aria-hidden />
-                    Download {u.title}
-                  </a>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {u.file.storage === "PRIVATE_BLOB" ? (
+                      <ViewLink href={href} title={u.title} fileName={u.file.fileName} className={cn(buttonVariants({ size: "sm" }), "h-11")} />
+                    ) : null}
+                    <a href={href} target={u.file.storage === "PRIVATE_BLOB" ? undefined : "_blank"} rel="noopener noreferrer" className={cn(buttonVariants({ size: "sm", variant: "outline" }), "h-11")}>
+                      <LuDownload className="size-4" aria-hidden />
+                      Download
+                      <span className="sr-only"> {u.title}</span>
+                    </a>
+                  </div>
                 ) : (
                   <p className="mt-1 text-xs text-danger">Unsafe link hidden</p>
                 )}
@@ -277,24 +294,7 @@ function FileList({ files, routeBase }: { files: ListedFile[]; routeBase: string
         <ul className="mt-2 space-y-1.5">
           {files.map((f) => (
             <li key={f.id}>
-              {fileHref(f, routeBase) ? (
-                <a
-                  href={fileHref(f, routeBase)!}
-                  target={f.storage === "PRIVATE_BLOB" ? undefined : "_blank"}
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-2 rounded-md p-1.5 text-sm text-foreground transition-colors hover:bg-elevated focus-visible:bg-elevated focus-visible:outline-none"
-                >
-                  <LuFile className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                  <span className="min-w-0 flex-1 truncate">{f.fileName}</span>
-                  <LuDownload className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                </a>
-              ) : (
-                <p className="flex items-center gap-2 p-1.5 text-sm text-foreground">
-                  <LuFile className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                  <span className="min-w-0 flex-1 truncate">{f.fileName}</span>
-                  <span className="text-xs text-danger">Unsafe link hidden</span>
-                </p>
-              )}
+              <ProjectFileRow file={f} routeBase={routeBase} />
               <p className="pl-8 text-[11px] text-subtle">{formatDate(f.createdAt)}</p>
             </li>
           ))}

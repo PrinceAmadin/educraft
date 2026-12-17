@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { ViewLink } from "@/components/documents/viewer/ViewLink";
 import { LuDownload, LuLoaderCircle, LuRefreshCw, LuSend, LuSparkles } from "react-icons/lu";
 import { DownloadLink } from "@/components/shared/DownloadLink";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -333,6 +334,7 @@ export function TopicReviewCard({ endpoint }: { endpoint: string }) {
                 {TOPIC_CARD_TEXT.save}
               </Button>
             ) : null}
+            <ViewLink href={`${endpoint}/page`} title="Topic page" className={buttonVariants({ variant: "outline" })} />
             <DownloadLink href={`${endpoint}/page`} className={buttonVariants({ variant: "outline" })}>
               <LuDownload className="size-4" aria-hidden />
               {TOPIC_CARD_TEXT.download}

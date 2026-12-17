@@ -1,6 +1,7 @@
 "use client";
 
 import { DownloadLink } from "@/components/shared/DownloadLink";
+import { ViewLink } from "@/components/documents/viewer/ViewLink";
 import * as React from "react";
 import { LuChevronDown, LuCircleAlert, LuCircleCheck, LuDownload, LuFileText, LuLoaderCircle, LuPenLine, LuRefreshCw, LuTriangleAlert } from "react-icons/lu";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -203,6 +204,7 @@ function PaperBlock({ view, endpoint, projectCode, handIn, onChange, specialist,
         </div>
         {view.status === "COMPLETED" ? (
           <div className="flex flex-wrap gap-2">
+            <ViewLink href={`${endpoint}/${n}/docx`} title={view.title ?? `Paper ${n}`} className={buttonVariants({ size: "sm", variant: "outline" })} />
             <DownloadLink href={`${endpoint}/${n}/docx`} className={buttonVariants({ size: "sm" })}>
               <LuDownload className="h-4 w-4" aria-hidden />
               {PAPERS_CARD_TEXT.download}

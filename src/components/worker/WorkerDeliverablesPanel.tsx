@@ -1,9 +1,9 @@
 "use client";
 
-import { DownloadLink } from "@/components/shared/DownloadLink";
+import { FileRow } from "@/components/documents/viewer/FileRow";
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { LuCircleAlert, LuCircleCheck, LuDownload, LuFileCheck, LuLoaderCircle, LuTriangleAlert } from "react-icons/lu";
+import { LuCircleAlert, LuCircleCheck, LuFileText, LuFileCheck, LuLoaderCircle, LuTriangleAlert } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { PrivateFilePicker } from "@/components/files/PrivateFilePicker";
@@ -210,13 +210,13 @@ function DeliverableRow({ projectCode, deliverable: d }: { projectCode: string; 
 
       {draft && !mine ? (
         <div className="space-y-2 rounded-2xl bg-zone p-3.5">
-          <DownloadLink
+          <FileRow title={`${d.title}, AI draft`} fileName={draft.fileName}
             href={`/api/worker/projects/${code}/files/${draft.fileId}`}
             className="flex items-center gap-3 text-sm font-medium text-foreground hover:underline focus-visible:underline focus-visible:outline-none"
           >
             <LuFileCheck className="size-4 shrink-0 text-primary" aria-hidden />
-            Download the AI draft of {d.title} (.docx)
-          </DownloadLink>
+            Open the AI draft of {d.title}
+          </FileRow>
           {gateStage ? (
             <ChapterCheckResult check={null} checking label="This draft was made before the chapter check; a checked draft replaces it" audience="specialist" />
           ) : d.aiText?.check ? (
@@ -249,11 +249,11 @@ function DeliverableRow({ projectCode, deliverable: d }: { projectCode: string; 
         <ul className="space-y-1">
           {d.versions.slice(0, 4).map((v) => (
             <li key={v.id}>
-              <DownloadLink
+              <FileRow title={`${d.title}, ${v.aiDraft ? "AI draft" : `upload ${v.version}`}`} fileName={v.fileName}
                 href={`/api/worker/projects/${code}/files/${v.status === "RELEASED" && v.formattedFile ? v.formattedFile.id : v.fileId}`}
                 className="flex items-center gap-3 rounded-lg px-2 py-2 text-sm transition-colors hover:bg-elevated focus-visible:bg-elevated focus-visible:outline-none"
               >
-                <LuDownload className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                <LuFileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-foreground">
                     {v.status === "RELEASED" && v.formattedFile ? `${t.formattedCopy} · ` : ""}
@@ -265,7 +265,7 @@ function DeliverableRow({ projectCode, deliverable: d }: { projectCode: string; 
                     {v.fileSize ? ` · ${humanSize(v.fileSize)}` : ""} · {versionLabel(v, Boolean(review))}
                   </span>
                 </span>
-              </DownloadLink>
+              </FileRow>
             </li>
           ))}
         </ul>

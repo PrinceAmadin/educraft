@@ -1,16 +1,16 @@
+import { ProjectFileRow } from "@/components/documents/viewer/ProjectFileRow";
 import { reportReviewSummary } from "@/components/generation/report-review-summary";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import { LuFile, LuDownload, LuTriangleAlert } from "react-icons/lu";
+import { LuDownload, LuTriangleAlert } from "react-icons/lu";
 import { auth } from "@/lib/auth";
 import { getWorkerAssignment, getWorkerByUserId } from "@/lib/services/worker-portal";
 import { canSubmitDeliverable, listDeliverablesForWorker, whySubmitClosed } from "@/lib/services/deliverables";
 import { ensureChapterDrafts } from "@/lib/services/chapter-review";
 import { approvedVersion, CHAPTER_REVIEW_TEXT } from "@/lib/chapter-review";
 import { OrderDetailsNotice } from "@/components/projects/OrderDetailsNotice";
-import { fileHref } from "@/lib/files/links";
 import { NextStepCard } from "@/components/projects/handoff/NextStepCard";
 import { nextActionFor } from "@/lib/services/next-action";
 import { ResearchPanel } from "@/components/worker/ResearchPanel";
@@ -448,32 +448,12 @@ function FileGroup({
         <p className="mt-2 text-xs text-muted-foreground">{emptyHint}</p>
       ) : (
         <ul className="mt-2 space-y-1.5">
-          {files.map((f) => {
-            const href = fileHref(f, routeBase);
-            return (
-              <li key={f.id}>
-                {href ? (
-                  <a
-                    href={href}
-                    target={f.storage === "PRIVATE_BLOB" ? undefined : "_blank"}
-                    rel="noopener noreferrer"
-                    className="flex items-center gap-2 rounded-md p-1.5 text-sm text-foreground transition-colors hover:bg-elevated focus-visible:bg-elevated focus-visible:outline-none"
-                  >
-                    <LuFile className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                    <span className="min-w-0 flex-1 truncate">{f.fileName}</span>
-                    <LuDownload className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                  </a>
-                ) : (
-                  <p className="flex items-center gap-2 p-1.5 text-sm text-foreground">
-                    <LuFile className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                    <span className="min-w-0 flex-1 truncate">{f.fileName}</span>
-                    <span className="text-xs text-danger">Unsafe link hidden</span>
-                  </p>
-                )}
-                <p className="pl-8 text-[11px] text-subtle">{formatDate(f.createdAt)}</p>
-              </li>
-            );
-          })}
+          {files.map((f) => (
+            <li key={f.id}>
+              <ProjectFileRow file={f} routeBase={routeBase} />
+              <p className="pl-8 text-[11px] text-subtle">{formatDate(f.createdAt)}</p>
+            </li>
+          ))}
         </ul>
       )}
     </div>
