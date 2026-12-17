@@ -1,5 +1,6 @@
 "use client";
 
+import { EditLink } from "@/components/documents/editor/EditLink";
 import { DownloadLink } from "@/components/shared/DownloadLink";
 import { FileRow } from "@/components/documents/viewer/FileRow";
 import * as React from "react";
@@ -100,6 +101,9 @@ export function DeliverableReviewCard({
   const router = useRouter();
   const code = encodeURIComponent(projectCode);
   const pending = d.versions.find((v) => v.status === "SUBMITTED") ?? null;
+  // HQ's editor: a complete report built from approved chapters is corrected through its chapters.
+  const editable = !(d.kind === "FINAL" && d.versions.some((v) => v.builtFromApproved || v.staleChapters.length > 0));
+  const editHref = (fileId: string) => `/admin/projects/${code}/edit/${fileId}`;
   const released = d.versions.filter((v) => v.releaseNo != null).sort((a, b) => (b.releaseNo ?? 0) - (a.releaseNo ?? 0));
   // Chapter gate: a chapter whose AI text is being checked (or written again after its check) says so first.
   const gateStage = d.review && d.aiText && d.aiText.stage !== "settled" && (d.review.state === "WRITING" || d.review.state === "DRAFT_READY" || d.review.state === "RETURNED") ? d.aiText.stage : null;
@@ -231,7 +235,7 @@ export function DeliverableReviewCard({
           <FileRow title={`${d.title}, upload ${pending.version}`} fileName={pending.fileName}
             href={`/api/admin/projects/${code}/files/${pending.fileId}`}
             className="flex items-center gap-3 text-sm text-foreground hover:underline"
-          >
+           extra={editable ? <EditLink href={editHref(pending.fileId)} title={d.title} fileName={pending.fileName} /> : null}>
             <LuFileText className="size-4 shrink-0 text-primary" aria-hidden />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{pending.fileName}</span>
@@ -345,7 +349,7 @@ export function DeliverableReviewCard({
                 <FileRow title={`${d.title}, version ${v.releaseNo}`} fileName={v.formattedFile ? `${d.title}.docx` : v.fileName}
                   href={`/api/admin/projects/${code}/files/${v.formattedFile?.id ?? v.fileId}`}
                   className="flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-elevated"
-                >
+                 extra={editable && !pending && v === released[0] ? <EditLink href={editHref(v.formattedFile?.id ?? v.fileId)} title={d.title} fileName={v.formattedFile ? `${d.title}.docx` : v.fileName} /> : null}>
                   <LuFileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                   <span className="min-w-0 flex-1 truncate text-foreground">
                     Version {v.releaseNo} · {v.formattedFile ? `${CHAPTER_REVIEW_TEXT.check.formattedCopy} · ` : ""}
@@ -634,7 +638,7 @@ function ChapterReviewPanel({
 
       {upload ? (
         <div className="space-y-3">
-          <FileRow title={`${d.title}, upload ${upload.version}`} fileName={upload.fileName} href={`/api/admin/projects/${code}/files/${upload.fileId}`} className="flex items-center gap-3 text-sm text-foreground hover:underline">
+          <FileRow title={`${d.title}, upload ${upload.version}`} fileName={upload.fileName} href={`/api/admin/projects/${code}/files/${upload.fileId}`} className="flex items-center gap-3 text-sm text-foreground hover:underline" extra={<EditLink href={`/admin/projects/${code}/edit/${upload.fileId}`} title={d.title} fileName={upload.fileName} />}>
             <LuFileText className="size-4 shrink-0 text-primary" aria-hidden />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{upload.fileName}</span>
@@ -694,7 +698,7 @@ function ChapterReviewPanel({
         </div>
       ) : draft && (state === "DRAFT_READY" || state === "RETURNED" || state === "WRITING" || (state === "UPDATE_WAITING" && draftTarget)) ? (
         <div className="space-y-2">
-          <FileRow title={`${d.title}, AI draft`} fileName={draft.fileName} href={`/api/admin/projects/${code}/files/${draft.fileId}`} className="flex items-center gap-3 text-sm text-foreground hover:underline">
+          <FileRow title={`${d.title}, AI draft`} fileName={draft.fileName} href={`/api/admin/projects/${code}/files/${draft.fileId}`} className="flex items-center gap-3 text-sm text-foreground hover:underline" extra={<EditLink href={`/admin/projects/${code}/edit/${draft.fileId}`} title={d.title} fileName={draft.fileName} />}>
             <LuFileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{draft.fileName}</span>

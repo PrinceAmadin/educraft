@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { badRequest, requireWorker } from "@/lib/api";
 import { fileActionError } from "@/lib/files/route-errors";
+import { discardDraft } from "@/lib/services/document-drafts";
 import { submitVersion } from "@/lib/services/deliverables";
 import { submitVersionSchema } from "@/lib/validations/deliverables";
 
@@ -22,7 +23,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string;
       deliverableId: params.deliverableId,
       upload: parsed.data.upload,
       note: parsed.data.note,
+      basedOnVersionId: parsed.data.basedOnVersionId,
     });
+    // Saved from HQ's editor: the person's draft of this document has done its job.
+    if (parsed.data.basedOnVersionId) await discardDraft(guard.userId, params.deliverableId);
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
     return fileActionError("POST /api/worker/projects/[id]/deliverables/[deliverableId]/submit", error);

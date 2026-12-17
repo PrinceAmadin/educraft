@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { assertNewestBase } from "@/lib/services/document-drafts";
 import { FINISHED_WORK_WHERE, isFinishedWork } from "@/lib/deliverables";
 import { QA_PASSED_STATUSES, qaReleaseWait } from "@/lib/operations/qa-release";
 import { Prisma, type DeliverableAccess, type ProjectStatus } from "@prisma/client";
@@ -497,6 +498,7 @@ export async function submitVersion(input: {
   deliverableId: string;
   upload: UploadedFileInput;
   note?: string | null;
+  basedOnVersionId?: string | null;
 }): Promise<{ versionId: string; movedToQa: boolean }> {
   const project = await db.project.findFirst({
     where: { workerId: input.workerId, OR: [{ id: input.projectIdOrCode }, { projectId: input.projectIdOrCode }] },
@@ -515,6 +517,7 @@ export async function submitVersion(input: {
   if (!canSubmitDeliverable(deliverable.kind, project.status)) {
     throw new DeliverableError(whySubmitClosed(deliverable.kind, project.status), 409);
   }
+  await assertNewestBase(deliverable.id, input.basedOnVersionId);
 
   const checked = await checkUploadedFile(input.upload, {
     userId: input.userId,
@@ -1063,6 +1066,7 @@ export async function adminUploadVersion(input: {
   note?: string | null;
   release: boolean;
   adminUserId: string;
+  basedOnVersionId?: string | null;
 }): Promise<ReviewResult> {
   const deliverable = await db.projectDeliverable.findFirst({
     where: {
@@ -1074,6 +1078,7 @@ export async function adminUploadVersion(input: {
   if (!deliverable) throw new DeliverableError("Document not found", 404);
   const underReview = await chapterReviewApplies(deliverable.projectId);
   if (underReview && deliverable.kind === "FINAL") throw new DeliverableError(CHAPTER_REVIEW_TEXT.finalByHandRefused, 409, "FINAL_BUILT_FROM_CHAPTERS");
+  await assertNewestBase(deliverable.id, input.basedOnVersionId);
 
   const checked = await checkUploadedFile(input.upload, {
     userId: input.adminUserId,

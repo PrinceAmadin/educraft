@@ -11,12 +11,15 @@ import { ViewLink } from "./ViewLink";
  * One file in a list: the row opens it in HQ, the icon at its end downloads it. A type HQ has no reader for
  * downloads from the row itself, as before.
  */
-export function FileRow({ href, title, fileName, className, children }: { href: string; title: string; fileName: string; className?: string; children: React.ReactNode }) {
+export function FileRow({ href, title, fileName, className, children, extra }: { href: string; title: string; fileName: string; className?: string; children: React.ReactNode; /** More buttons after Download, such as Edit. */ extra?: React.ReactNode }) {
   if (!viewerKind(fileName))
     return (
-      <DownloadLink href={href} className={className} aria-label={`Download ${title}`}>
-        {children}
-      </DownloadLink>
+      <div className="flex items-center gap-1">
+        <DownloadLink href={href} className={cn(className, "min-w-0 flex-1")} aria-label={`Download ${title}`}>
+          {children}
+        </DownloadLink>
+        {extra}
+      </div>
     );
   return (
     <div className="flex items-center gap-1">
@@ -24,6 +27,7 @@ export function FileRow({ href, title, fileName, className, children }: { href: 
         {children}
       </ViewLink>
       <DownloadIcon href={href} title={title} />
+      {extra}
     </div>
   );
 }

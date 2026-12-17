@@ -830,6 +830,8 @@ async function storedFilesOf(projectDbId: string): Promise<StoredFiles> {
   ]);
   const reports = await db.exchangeFiling.findMany({ where: { projectId: projectDbId, filePath: { not: null } }, select: { filePath: true } });
   const decks = await db.presentationRun.findMany({ where: { projectId: projectDbId }, select: { photos: true } });
+  // Drafts kept in HQ's editor (16 Dec 2026): their rows go with the project, so their files must too.
+  const drafts = await db.documentDraft.findMany({ where: { projectId: projectDbId }, select: { blobPathname: true } });
   const host = ourPublicBlobHost();
   const isOurPublicBlob = (url: string) => {
     try {
@@ -846,6 +848,7 @@ async function storedFilesOf(projectDbId: string): Promise<StoredFiles> {
       ...payments.map((x) => x.receiptBlobPath),
       ...reports.map((r) => r.filePath),
       ...decks.flatMap((d) => photoPaths(d.photos)),
+      ...drafts.map((d) => d.blobPathname),
     ].filter((x): x is string => Boolean(x)),
     public: files.filter((f) => !f.blobPathname && isOurPublicBlob(f.fileUrl)).map((f) => f.fileUrl),
   };

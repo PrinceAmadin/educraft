@@ -92,7 +92,7 @@ model User {
   /// One Client row per person since Sept 2026 (a returning email joins it);
   /// older duplicates, if any, are all linked to the same User.
   clientProfiles    Client[]
-  projectMessages   ProjectMessage[] @relation("ProjectMessageAuthor")
+  projectMessages   ProjectMessage[]     @relation("ProjectMessageAuthor")
   teamMessages      ProjectTeamMessage[] @relation("TeamMessageAuthor")
 
   notifications         Notification[]
@@ -111,9 +111,10 @@ model User {
   trainingQuizAttempts       TrainingQuizAttempt[]
 
   // Phase 4 (Operations Platform)
-  projectNotes      ProjectNote[] @relation("ProjectNoteAuthor")
-  workerNotes       WorkerNote[]  @relation("WorkerNoteAuthor")
-  workerFlagsRaised WorkerFlag[]  @relation("WorkerFlagAuthor")
+  projectNotes      ProjectNote[]   @relation("ProjectNoteAuthor")
+  workerNotes       WorkerNote[]    @relation("WorkerNoteAuthor")
+  workerFlagsRaised WorkerFlag[]    @relation("WorkerFlagAuthor")
+  documentDrafts    DocumentDraft[]
 
   @@index([role])
 }
@@ -822,6 +823,7 @@ model Project {
   topicChanges          TopicChange[]
   /// Mode 2 (9 Dec 2026): the study's questionnaire, written in HQ (printed or online).
   questionnaire         Questionnaire?
+  documentDrafts        DocumentDraft[]
 
   @@index([status])
   @@index([clientId])
@@ -1037,9 +1039,35 @@ model ProjectDeliverable {
 
   versions DeliverableVersion[]
   files    ProjectFile[]
+  drafts   DocumentDraft[]
 
   @@unique([projectId, key])
   @@index([projectId, sortOrder])
+}
+
+/// A person's unsaved edit of a chapter or document in HQ's editor (16 Dec 2026). Private to them: nobody is
+/// told and no check runs until they save it as a new version. One per person per document.
+model DocumentDraft {
+  id            String             @id @default(cuid())
+  projectId     String
+  project       Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  deliverableId String
+  deliverable   ProjectDeliverable @relation(fields: [deliverableId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The newest version when editing began: saving as a new version is refused once another is newer.
+  baseVersionId String
+  /// The file the editing started from.
+  baseFileId    String
+  blobPathname  String             @unique
+  fileName      String
+  fileSize      Int
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  @@unique([deliverableId, userId])
+  @@index([projectId])
+  @@index([userId])
 }
 
 model DeliverableVersion {
@@ -3335,21 +3363,21 @@ model CorrectionItem {
   /// Phase 3: HQ's proposed fix on our approved text { edits, sections, rationale, baseVersionId }.
   proposal       Json?
   /// Why there is no proposal (the worker writes the change).
-  proposalNote   String?              @db.Text
+  proposalNote   String?   @db.Text
   proposedAt     DateTime?
   /// The worker's steer for "Propose again".
-  workerHint     String?              @db.Text
+  workerHint     String?   @db.Text
   /// What Phase 4 applies: the proposal as approved, or the worker's own edit.
   finalEdits     Json?
   decidedById    String?
   decidedByName  String?
   decidedAt      DateTime?
   /// The reason for a rejection, or the note sent with an item routed to another arm.
-  decisionNote   String?              @db.Text
+  decisionNote   String?   @db.Text
   /// A question for the client (shown on their Corrections tab) and their answer.
-  clientQuestion String?              @db.Text
+  clientQuestion String?   @db.Text
   askedAt        DateTime?
-  clientAnswer   String?              @db.Text
+  clientAnswer   String?   @db.Text
   answeredAt     DateTime?
 
   @@index([submissionId, position])
@@ -4080,24 +4108,24 @@ enum PaperRunStatus {
 /// of the report's chapters. The plan (the middle slides Claude chose, checked) is frozen here; the
 /// .pptx is built from it on demand, so a theme change rebuilds with no Claude call.
 model PresentationRun {
-  id             String        @id @default(cuid())
+  id              String        @id @default(cuid())
   /// The report the deck is drawn from.
-  projectId      String
-  project        Project       @relation("DeckReport", fields: [projectId], references: [id], onDelete: Cascade)
-  deckNumber     Int
-  fromChapter    Int
-  toChapter      Int
+  projectId       String
+  project         Project       @relation("DeckReport", fields: [projectId], references: [id], onDelete: Cascade)
+  deckNumber      Int
+  fromChapter     Int
+  toChapter       Int
   /// How many chapters the report has, when the deck was started.
-  ofChapters     Int
+  ofChapters      Int
   /// The linked slides order that pays for this deck; null = included in the report's own order.
-  orderProjectId String?       @unique
-  orderProject   Project?      @relation("DeckOrder", fields: [orderProjectId], references: [id], onDelete: SetNull)
-  themeKey       String
-  themeTone      String
-  status         DeckRunStatus @default(PENDING)
-  sourceHash     String
-  sourceText     String        @db.Text
-  plan           Json?
+  orderProjectId  String?       @unique
+  orderProject    Project?      @relation("DeckOrder", fields: [orderProjectId], references: [id], onDelete: SetNull)
+  themeKey        String
+  themeTone       String
+  status          DeckRunStatus @default(PENDING)
+  sourceHash      String
+  sourceText      String        @db.Text
+  plan            Json?
   /// The EduCraft template it is set in (src/lib/presentation/template/registry.ts); null = a deck from before templates.
   templateKey     String?
   /// Everything the methodology describes (src/lib/presentation/method-list.ts): each item must be on a slide.
@@ -4107,15 +4135,15 @@ model PresentationRun {
   /// The COO allows the finished application's screens in a defence of the first chapters.
   allowAppScreens Boolean       @default(false)
   /// The deck's own checks from the last build (numbers traced, pictures, fit, Morph, voice).
-  checks         Json?
-  refusals       Int           @default(0)
-  failedSteps    Int           @default(0)
-  lastError      String?       @db.Text
-  lockedUntil    DateTime?
-  startedById    String?
-  startedAt      DateTime      @default(now())
-  completedAt    DateTime?
-  updatedAt      DateTime      @updatedAt
+  checks          Json?
+  refusals        Int           @default(0)
+  failedSteps     Int           @default(0)
+  lastError       String?       @db.Text
+  lockedUntil     DateTime?
+  startedById     String?
+  startedAt       DateTime      @default(now())
+  completedAt     DateTime?
+  updatedAt       DateTime      @updatedAt
 
   @@unique([projectId, deckNumber])
   @@index([status])

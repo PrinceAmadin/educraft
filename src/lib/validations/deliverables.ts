@@ -10,6 +10,8 @@ export const uploadedFileSchema = z.object({
 export const submitVersionSchema = z.object({
   upload: uploadedFileSchema,
   note: z.string().trim().max(2000).optional().or(z.literal("")),
+  /** Edited in HQ: the version editing began from. Refused (409 NEWER_VERSION) when a newer one exists. */
+  basedOnVersionId: z.string().trim().min(5).max(40).optional(),
 });
 
 export const reviewVersionSchema = z.object({
@@ -31,6 +33,8 @@ export const adminUploadVersionSchema = z.object({
   upload: uploadedFileSchema,
   note: z.string().trim().max(2000).optional().or(z.literal("")),
   release: z.boolean().default(false),
+  /** Edited in HQ: the version editing began from. Refused (409 NEWER_VERSION) when a newer one exists. */
+  basedOnVersionId: z.string().trim().min(5).max(40).optional(),
 });
 
 export const DELIVERABLE_ACCESS = ["DOWNPAYMENT", "BALANCE", "WITH_COMPLETE", "ALWAYS", "WITHHELD"] as const;

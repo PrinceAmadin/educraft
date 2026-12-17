@@ -7,6 +7,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { isEditable, noReaderText, viewerKind } from "../src/lib/documents/viewer-kinds";
 import { fileNameFrom } from "../src/lib/files/fetch-file";
+import { EDIT_TEXT, editRefusal, isStaleBase, type EditFacts } from "../src/lib/documents/edit-rules";
 
 let passed = 0;
 const failures: string[] = [];
@@ -49,6 +50,29 @@ const word = readFileSync("src/components/documents/viewer/WordReader.tsx", "utf
 check("Word fonts come from HQ itself, never Google", /packagedFonts\(\)/.test(word) && !/googleFonts\(/.test(word));
 check("the Word reader opens read-only", /mode="view"/.test(word) && /mode="view"/.test(readFileSync("src/components/documents/viewer/SlidesReader.tsx", "utf8")));
 check("no paid editor package is installed", !/"@(docx|pptx)-editor\.dev\/(pro|editor-api|docx-to-pdf)"/.test(readFileSync("package.json", "utf8")));
+
+// Phase 4: who may edit what. Editing always ends in a normal upload, so a refusal here is the only gate added.
+const base: EditFacts = { side: "WORKER", fileName: "Chapter 2.docx", isVersionFile: true, deliverableKind: "CHAPTER", archived: false, workerMaySubmit: true, workerClosedReason: null, builtFromChapters: true };
+const refuse = (over: Partial<EditFacts>) => editRefusal({ ...base, ...over });
+check("a worker edits their open chapter", refuse({}) === null);
+check("an admin edits a slide deck", refuse({ side: "ADMIN", fileName: "deck.pptx", deliverableKind: "OTHER" }) === null);
+check("a file that is not a version is refused", refuse({ isVersionFile: false }) === EDIT_TEXT.notVersion);
+for (const n of ["a.pdf", "a.xlsx", "a.doc", "a.png"]) check(`${n} is not edited`, refuse({ fileName: n }) === EDIT_TEXT.notEditable);
+check("a removed document is refused", refuse({ archived: true }) === EDIT_TEXT.archived);
+check("a complete report built from chapters goes through its chapters", refuse({ side: "ADMIN", deliverableKind: "FINAL" }) === EDIT_TEXT.builtFromChapters);
+check("an uploaded complete document can be edited by an admin", refuse({ side: "ADMIN", deliverableKind: "FINAL", builtFromChapters: false }) === null);
+check("a worker whose uploads are closed is told why", refuse({ workerMaySubmit: false, workerClosedReason: "Accept the assignment first." }) === "Accept the assignment first.");
+check("an admin is not held by the worker's upload window", refuse({ side: "ADMIN", workerMaySubmit: false }) === null);
+check("a save from the newest version goes through", !isStaleBase("v2", "v2"));
+check("a save from an older version is refused", isStaleBase("v1", "v2"));
+check("an upload with no starting version is an ordinary upload", !isStaleBase(undefined, "v2"));
+check("the refusal names the newer version", /version 3/.test(EDIT_TEXT.newer(3)));
+const routes = ["src/app/api/admin/projects/[id]/deliverables/[deliverableId]/upload/route.ts", "src/app/api/worker/projects/[id]/deliverables/[deliverableId]/submit/route.ts"].map((f) => readFileSync(f, "utf8"));
+check("both save routes pass the starting version on", routes.every((r) => /basedOnVersionId: parsed\.data\.basedOnVersionId/.test(r)));
+const svc = readFileSync("src/lib/services/deliverables.ts", "utf8");
+check("both versions refuse a stale start before storing anything", (svc.match(/await assertNewestBase\(deliverable\.id, input\.basedOnVersionId\)/g) ?? []).length === 2);
+check("test cleanup deletes draft files", /documentDraft\.findMany/.test(readFileSync("src/lib/services/project-cleanup.ts", "utf8")));
+check("edit pages exist only under admin and worker", !files.some((f) => /[\\/]client[\\/].*[\\/]edit[\\/]/.test(f)));
 
 if (failures.length) {
   console.error(`check:doc-viewer — ${failures.length} failed, ${passed} passed`);
