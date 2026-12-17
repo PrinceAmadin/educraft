@@ -16,7 +16,7 @@
  */
 
 import type { SectionKey } from "@/lib/generation/department-map";
-import { abstractParts, highlightLimits, paperLimits, paperStatements, ruleList, saysSimulated, type PaperJournal, type PaperLimits } from "./journal-rules";
+import { abstractParts, highlightLimits, paperLimits, paperStatements, ruleList, saysSimulated, admitsSimulated, type PaperJournal, type PaperLimits } from "./journal-rules";
 import { citationsIn, findPlaceholders, referencesForCitation } from "@/lib/assembly/text-rules";
 
 // ─── Sizes ───────────────────────────────────────────────────────────────────
@@ -390,7 +390,7 @@ export function validatePaperPlan(raw: unknown, ctx: { sections: string[]; sourc
   }
   const labels = ruleList(ctx.journal ?? null, "abstractHeadings");
   if (abstract && labels.length && !abstractParts(abstract, labels)) soft.push(`The abstract must carry these labels in this order, each followed by a colon and its text: ${labels.join(", ")}.`);
-  if (abstract && ctx.journal && ctx.sourceText && saysSimulated(ctx.sourceText) && !saysSimulated(abstract)) problems.push("The report says its data were simulated; the abstract must say so plainly.");
+  if (abstract && ctx.journal && ctx.sourceText && saysSimulated(ctx.sourceText) && !admitsSimulated(abstract)) problems.push("The report says its data were simulated; the abstract must say so plainly.");
 
   const highlights = listOf(r.highlights, /\n+/).map((h) => str(h).replace(/^[-•*\d.)\s]+(?=\p{L})/u, "")).filter(Boolean);
   const hl = highlightLimits(ctx.journal ?? null);
@@ -780,7 +780,7 @@ export function checkPaper({ plan, body, sourceText, journal = null }: PaperChec
   if (pages) out.push(check("JP", "Page limit", "WARN", `${asks} allows ${pages} pages. Open the paper in Word and count them.`));
   if (journal && sourceText === null) out.push(check("SIM", "Simulated data stated", "WARN", "The report is a PDF, so this could not be checked. If any of its data were simulated, the abstract and the method must say so."));
   if (journal && sourceText && saysSimulated(sourceText)) {
-    const missing = [saysSimulated(plan.abstract) ? "" : "The abstract does not say it.", saysSimulated(body) ? "" : "The method does not say it."].filter(Boolean);
+    const missing = [admitsSimulated(plan.abstract) ? "" : "The abstract does not say it.", admitsSimulated(body) ? "" : "The method does not say it."].filter(Boolean);
     out.push(check("SIM", "Simulated data stated", missing.length ? "FAIL" : "PASS", missing.length ? "The report's data were simulated, and the paper must say so plainly." : "The abstract and the text say the data were simulated.", missing));
   }
 

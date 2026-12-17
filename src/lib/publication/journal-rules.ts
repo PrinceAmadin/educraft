@@ -253,6 +253,19 @@ export function saysSimulated(text: string): boolean {
   return SIMULATED.test(text.replace(/\s+/g, " "));
 }
 
+const ADMITS = new RegExp(`\\b${MADE}\\b`, "i");
+const NOT_DATA = /\bsimulated annealing\b|\bvirtual (?:machine|reality|private network)s?\b/gi;
+
+/**
+ * True when a paper drawn from a report that says its data were simulated says so too. Looser than
+ * saysSimulated on purpose: the report has already settled that the data were simulated, so the paper
+ * only has to say it, in whatever words ("the five markers ... were simulated for each mouse",
+ * EC-00069, 17 Dec). Never used to decide whether the report's own data were simulated.
+ */
+export function admitsSimulated(text: string): boolean {
+  return saysSimulated(text) || ADMITS.test(text.replace(NOT_DATA, " "));
+}
+
 // ─── The AI-use declaration and the statements ───────────────────────────────
 
 /** One statement the paper carries: before the references, or at the end of its Methods section. */
@@ -351,7 +364,7 @@ export function paperReleaseProblems(f: PaperReleaseFacts): string[] {
   }
   if (f.fileText === null) out.push(T.notWord);
   else {
-    if (f.sourceSimulated && !saysSimulated(f.fileText)) out.push(T.simulated);
+    if (f.sourceSimulated && !admitsSimulated(f.fileText)) out.push(T.simulated);
     const place = aiPlacement(f.journal);
     if (!hasAiDeclaration(f.fileText)) out.push(T.ai(place));
     else if (!aiDeclarationInPlace(f.fileText, place)) out.push(T.aiMoved(f.journal.name, place));
