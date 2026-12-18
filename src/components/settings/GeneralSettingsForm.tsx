@@ -79,6 +79,10 @@ export function GeneralSettingsForm({
       bankName: settings.bankName,
       accountNumber: settings.accountNumber,
       accountName: settings.accountName,
+      directTransferBankName: settings.directTransferBankName,
+      directTransferAccountNumber: settings.directTransferAccountNumber,
+      directTransferAccountName: settings.directTransferAccountName,
+      directTransferProjects: settings.directTransferProjects,
       alertEmails: settings.alertEmails,
       ambassadorGroupUrl: settings.ambassadorGroupUrl,
       ambassadorReferralMessage: settings.ambassadorReferralMessage,
@@ -142,6 +146,10 @@ export function GeneralSettingsForm({
           bankName: data.bankName,
           accountNumber: data.accountNumber,
           accountName: data.accountName,
+          directTransferBankName: data.directTransferBankName,
+          directTransferAccountNumber: data.directTransferAccountNumber,
+          directTransferAccountName: data.directTransferAccountName,
+          directTransferProjects: data.directTransferProjects,
         };
     try {
       const res = await fetch("/api/admin/settings", {
@@ -472,6 +480,31 @@ export function GeneralSettingsForm({
           </Field>
           <Field label="Account name" htmlFor="accountName" error={errors.accountName?.message}>
             <Input id="accountName" {...register("accountName")} />
+          </Field>
+        </div>
+      </FormSection>
+
+      <FormSection
+        title="Direct transfer for chosen projects"
+        description="For a client whose online payment fails. Only the projects listed here show this account on their Payments tab, with a copy button on each detail. Record the payment by hand once it arrives."
+      >
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+          <Field label="Bank name" htmlFor="directTransferBankName" error={errors.directTransferBankName?.message}>
+            <Input id="directTransferBankName" {...register("directTransferBankName")} />
+          </Field>
+          <Field label="Account number" htmlFor="directTransferAccountNumber" error={errors.directTransferAccountNumber?.message}>
+            <Input id="directTransferAccountNumber" inputMode="numeric" {...register("directTransferAccountNumber")} />
+          </Field>
+          <Field label="Account name" htmlFor="directTransferAccountName" error={errors.directTransferAccountName?.message}>
+            <Input id="directTransferAccountName" {...register("directTransferAccountName")} />
+          </Field>
+          <Field
+            label="Projects"
+            htmlFor="directTransferProjects"
+            hint="Project codes, e.g. EC-00032, EC-00069. Clear it once they have paid."
+            error={errors.directTransferProjects?.message}
+          >
+            <Input id="directTransferProjects" placeholder="EC-00032, EC-00069" {...register("directTransferProjects")} />
           </Field>
         </div>
       </FormSection>

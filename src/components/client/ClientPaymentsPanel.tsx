@@ -1,4 +1,6 @@
-import { LuCircleCheck, LuFileText, LuHourglass, LuMessageCircle, LuReceipt, LuWallet } from "react-icons/lu";
+import { LuCircleCheck, LuFileText, LuHourglass, LuLandmark, LuMessageCircle, LuReceipt, LuWallet } from "react-icons/lu";
+import type { CompanyBankDetails } from "@/lib/settings";
+import { CopyValueButton } from "@/components/shared/CopyValueButton";
 import { DownloadIcon } from "@/components/documents/viewer/FileRow";
 import { ViewLink } from "@/components/documents/viewer/ViewLink";
 import { StatsCard, STATS_GRID } from "@/components/dashboard/StatsCard";
@@ -17,12 +19,15 @@ export function ClientPaymentsPanel({
   project,
   payments,
   whatsapp,
+  transfer = null,
   preview = false,
 }: {
   project: ClientProjectView;
   payments: ClientPaymentRow[];
   /** EduCraft's WhatsApp line, international digits (HQ contact settings). */
   whatsapp: string;
+  /** EduCraft's account, when staff listed this project for paying by direct transfer (Settings > General). */
+  transfer?: CompanyBankDetails | null;
   /** Admin preview: shows the same page with nothing to click. */
   preview?: boolean;
 }) {
@@ -42,6 +47,7 @@ export function ClientPaymentsPanel({
   const due = Math.max(0, project.price - paid);
   const pending = payments.some((p) => p.status === "Pending");
   const bankLink = educraftWaLink(whatsapp, `Hi EduCraft, I need help paying for ${project.code}.`);
+  const proofLink = educraftWaLink(whatsapp, `Hi EduCraft, I have paid for ${project.code} by bank transfer. Here is my receipt.`);
   const plan = project.plan;
   // On an instalment plan the balance is paid one part at a time.
   const balanceCharge = plan?.next && plan.next.number > 1 ? plan.next.amount : project.balanceAmount;
@@ -137,6 +143,45 @@ export function ClientPaymentsPanel({
               label={`Pay ${formatNaira(chargeNow)}`}
             />
           )}
+          {transfer ? (
+            <div className="space-y-3 pt-3">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <LuLandmark className="size-4 text-primary" aria-hidden />
+                Or pay by bank transfer
+              </h3>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                Transfer {formatNaira(chargeNow)} from any bank app to this account, then send us your receipt on WhatsApp.
+                We&apos;ll confirm it and it will show in your history below.
+              </p>
+              <dl className="divide-y divide-border/40">
+                {[
+                  { label: "Amount", shown: formatNaira(chargeNow), copy: String(chargeNow), mono: true },
+                  { label: "Account number", shown: transfer.accountNumber!, copy: transfer.accountNumber!.replace(/\s+/g, ""), mono: true },
+                  { label: "Bank", shown: transfer.bankName!, copy: transfer.bankName!, mono: false },
+                  { label: "Account name", shown: transfer.accountName!, copy: transfer.accountName!, mono: false },
+                ].map((row) => (
+                  <div key={row.label} className="flex items-center justify-between gap-3 py-1.5">
+                    <div className="min-w-0">
+                      <dt className="text-xs text-muted-foreground">{row.label}</dt>
+                      <dd className={row.mono ? "font-mono text-base font-medium text-foreground" : "text-[15px] font-medium text-foreground"}>
+                        {row.shown}
+                      </dd>
+                    </div>
+                    {preview ? null : <CopyValueButton value={row.copy} what={row.label.toLowerCase()} />}
+                  </div>
+                ))}
+              </dl>
+              <a
+                href={proofLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-primary underline-offset-4 hover:underline"
+              >
+                <LuMessageCircle className="size-4" aria-hidden />
+                Send your receipt on WhatsApp
+              </a>
+            </div>
+          ) : null}
           <a
             href={bankLink}
             target="_blank"

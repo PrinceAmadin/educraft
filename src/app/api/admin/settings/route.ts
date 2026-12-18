@@ -28,6 +28,10 @@ export async function PATCH(req: NextRequest) {
           bankName: parsed.data.bankName,
           accountNumber: parsed.data.accountNumber,
           accountName: parsed.data.accountName,
+          directTransferBankName: parsed.data.directTransferBankName,
+          directTransferAccountNumber: parsed.data.directTransferAccountNumber,
+          directTransferAccountName: parsed.data.directTransferAccountName,
+          directTransferProjects: parsed.data.directTransferProjects,
         };
 
   try {

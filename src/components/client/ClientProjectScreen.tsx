@@ -34,6 +34,7 @@ import { getTopicView } from "@/lib/services/topic-view";
 import { ClientTopicChangeCard } from "@/components/client/ClientTopicChangeCard";
 import { getClientTopicChanges } from "@/lib/services/topic-change";
 import { getHqContact } from "@/lib/services/hq-contact";
+import { getDirectTransferFor } from "@/lib/settings";
 import { db } from "@/lib/db";
 import { siteUrl } from "@/lib/site-url";
 import { cn, formatDate, formatNaira } from "@/lib/utils";
@@ -349,7 +350,7 @@ async function PaymentsTab({
   preview: boolean;
   returnedFromPaystack: boolean;
 }) {
-  const [payments, hq] = await Promise.all([getClientPayments(view.id), getHqContact()]);
+  const [payments, hq, transfer] = await Promise.all([getClientPayments(view.id), getHqContact(), getDirectTransferFor(view.code)]);
   const pending = payments.some((p) => p.status === "Pending");
   return (
     <div className="space-y-6">
@@ -367,7 +368,7 @@ async function PaymentsTab({
           </p>
         )
       ) : null}
-      <ClientPaymentsPanel project={view} payments={payments} whatsapp={hq.whatsapp} preview={preview} />
+      <ClientPaymentsPanel project={view} payments={payments} whatsapp={hq.whatsapp} transfer={transfer} preview={preview} />
       <ClientSlidesCharges reportId={view.id} preview={preview} />
     </div>
   );

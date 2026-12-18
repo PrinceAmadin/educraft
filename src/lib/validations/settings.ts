@@ -3,6 +3,11 @@ import { isGroupKey } from "@/lib/service-groups";
 import { z } from "zod";
 import { phoneSchema } from "@/lib/validations/clients";
 
+/** "ec-00032; EC-00069 ,EC-00032" -> ["EC-00032", "EC-00069"]: upper case, de-duplicated, blanks dropped. */
+export function normaliseProjectCodes(raw: string): string[] {
+  return [...new Set(raw.split(/[\s,;]+/).map((c) => c.trim().toUpperCase()).filter(Boolean))];
+}
+
 const pct = z.coerce.number().min(0, "0–100").max(100, "0–100");
 
 /** "a@x.com, b@y.com" (commas, semicolons, spaces or new lines) -> distinct lower-case addresses. */
@@ -69,6 +74,17 @@ export const generalSettingsSchema = z.object({
   bankName: text(120),
   accountNumber: text(20),
   accountName: text(120),
+  /** The account a listed project's Payments tab shows for paying by direct transfer (e.g. when online payment fails for a client). */
+  directTransferBankName: text(120),
+  directTransferAccountNumber: text(20),
+  directTransferAccountName: text(120),
+  /** Project codes that show it, comma-separated. Blank = none. */
+  directTransferProjects: z
+    .string()
+    .trim()
+    .max(500)
+    .transform((raw) => normaliseProjectCodes(raw).join(", "))
+    .optional(),
   /** Who gets the new-application and paid-order emails. Super Admin only. */
   alertEmails: emailList.optional(),
   /** The WhatsApp group invite link new ambassadors' device-locked links open. Super Admin only. */

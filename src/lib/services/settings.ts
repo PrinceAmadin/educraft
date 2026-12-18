@@ -23,6 +23,10 @@ const KEYS = {
   bankName: "company_bank_name",
   accountNumber: "company_account_number",
   accountName: "company_account_name",
+  directTransferBankName: "direct_transfer_bank_name",
+  directTransferAccountNumber: "direct_transfer_account_number",
+  directTransferAccountName: "direct_transfer_account_name",
+  directTransferProjects: "direct_transfer_projects",
   alertEmails: "alert_emails",
   ambassadorGroupUrl: "ambassador_whatsapp_group_url",
   ambassadorReferralMessage: "ambassador_referral_message",
@@ -51,6 +55,10 @@ const DEFAULTS = {
   bankName: "",
   accountNumber: "",
   accountName: "",
+  directTransferBankName: "",
+  directTransferAccountNumber: "",
+  directTransferAccountName: "",
+  directTransferProjects: "",
   /** The founder's own Gmail: a different account from the sender, so alerts land in the inbox. */
   alertEmails: "amadinprince26@gmail.com",
   /** The ambassador WhatsApp group every approved ambassador's device-locked link opens. */
@@ -114,6 +122,12 @@ export interface GeneralSettings {
   bankName: string;
   accountNumber: string;
   accountName: string;
+  /** The account listed projects show for paying by direct transfer; only those projects ever see it. */
+  directTransferBankName: string;
+  directTransferAccountNumber: string;
+  directTransferAccountName: string;
+  /** Project codes whose Payments tab shows it, comma-separated. */
+  directTransferProjects: string;
   /** The founder's inboxes, comma-separated: every team alert (the COO and HOG get theirs at their login email). */
   alertEmails: string;
   /** The WhatsApp group invite URL new ambassadors' device-locked links open. Super Admin only. */
@@ -174,6 +188,10 @@ export async function getGeneralSettings(): Promise<GeneralSettings> {
     bankName: s[KEYS.bankName]?.trim() || DEFAULTS.bankName,
     accountNumber: s[KEYS.accountNumber]?.trim() || DEFAULTS.accountNumber,
     accountName: s[KEYS.accountName]?.trim() || DEFAULTS.accountName,
+    directTransferBankName: s[KEYS.directTransferBankName]?.trim() || DEFAULTS.directTransferBankName,
+    directTransferAccountNumber: s[KEYS.directTransferAccountNumber]?.trim() || DEFAULTS.directTransferAccountNumber,
+    directTransferAccountName: s[KEYS.directTransferAccountName]?.trim() || DEFAULTS.directTransferAccountName,
+    directTransferProjects: s[KEYS.directTransferProjects]?.trim() || DEFAULTS.directTransferProjects,
     alertEmails: splitEmailList(s[KEYS.alertEmails] ?? "").join(", ") || DEFAULTS.alertEmails,
     ambassadorGroupUrl: s[KEYS.ambassadorGroupUrl]?.trim() || DEFAULTS.ambassadorGroupUrl,
     ambassadorReferralMessage: s[KEYS.ambassadorReferralMessage]?.trim() || DEFAULTS.ambassadorReferralMessage,
@@ -212,6 +230,13 @@ export async function updateGeneralSettings(input: GeneralSettingsInput, actor?:
   if (input.accountNumber !== undefined)
     writes.push({ key: KEYS.accountNumber, value: input.accountNumber });
   if (input.accountName !== undefined) writes.push({ key: KEYS.accountName, value: input.accountName });
+  if (input.directTransferBankName !== undefined) writes.push({ key: KEYS.directTransferBankName, value: input.directTransferBankName });
+  if (input.directTransferAccountNumber !== undefined)
+    writes.push({ key: KEYS.directTransferAccountNumber, value: input.directTransferAccountNumber });
+  if (input.directTransferAccountName !== undefined)
+    writes.push({ key: KEYS.directTransferAccountName, value: input.directTransferAccountName });
+  if (input.directTransferProjects !== undefined)
+    writes.push({ key: KEYS.directTransferProjects, value: input.directTransferProjects });
   if (input.alertEmails !== undefined)
     writes.push({ key: KEYS.alertEmails, value: splitEmailList(input.alertEmails).join(", ") });
   if (input.ambassadorGroupUrl !== undefined)
