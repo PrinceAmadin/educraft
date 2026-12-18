@@ -25,7 +25,7 @@ import {
   type JournalRules,
 } from "@/lib/publication/journal-rules";
 
-export const GUIDE_MAX_BYTES = 8 * 1024 * 1024;
+export { GUIDE_MAX_BYTES } from "@/lib/publication/journal-rules";
 /** About 40 pages: a guide for authors is far shorter than this. */
 const GUIDE_MAX_CHARS = 120_000;
 

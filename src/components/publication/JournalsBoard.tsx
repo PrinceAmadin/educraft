@@ -1,13 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { LuChevronDown, LuCircleAlert, LuCircleCheck, LuExternalLink, LuLoaderCircle, LuPlus, LuTrash2, LuUpload } from "react-icons/lu";
+import { LuChevronDown, LuCircleAlert, LuCircleCheck, LuExternalLink, LuFileText, LuLoaderCircle, LuPlus, LuTrash2, LuUpload, LuX } from "react-icons/lu";
 import { Field } from "@/components/forms/Field";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { INDEX_STATUSES, JOURNAL_RULES, JOURNAL_TEXT, type IndexStatus, type JournalRule, type JournalRuleKey, type JournalRuleValue } from "@/lib/publication/journal-rules";
+import { GUIDE_MAX_BYTES, INDEX_STATUSES, JOURNAL_RULES, JOURNAL_TEXT, type IndexStatus, type JournalRule, type JournalRuleKey, type JournalRuleValue } from "@/lib/publication/journal-rules";
 import type { JournalView } from "@/lib/services/publication/journals";
 import { cn, formatDate } from "@/lib/utils";
 
@@ -142,9 +142,9 @@ function ScopusForm({ journal, onSaved }: { journal: JournalView; onSaved: () =>
   );
 }
 
-function JournalRow({ journal, onSaved }: { journal: JournalView; onSaved: () => Promise<void> }) {
+function JournalRow({ journal, onSaved, startOpen = false }: { journal: JournalView; onSaved: () => Promise<void>; startOpen?: boolean }) {
   const confirm = useConfirm();
-  const [open, setOpen] = React.useState(false);
+  const [open, setOpen] = React.useState(startOpen);
   const [busy, setBusy] = React.useState(false);
   const [message, setMessage] = React.useState<{ ok: boolean; text: string } | null>(null);
   const file = React.useRef<HTMLInputElement>(null);
@@ -188,7 +188,7 @@ function JournalRow({ journal, onSaved }: { journal: JournalView; onSaved: () =>
           <section className="space-y-3">
             <h3 className="text-sm font-semibold text-foreground">Guide for authors</h3>
             <p className="text-sm text-muted-foreground">
-              {journal.guideFileName ? `Read from ${journal.guideFileName}${journal.guideReadAt ? ` on ${formatDate(journal.guideReadAt)}` : ""}.` : "Open the guide in your browser, print it to PDF, then upload that file. Reading it spends a few naira of Claude credit."}
+              {journal.guideFileName ? `Read from ${journal.guideFileName}${journal.guideReadAt ? ` on ${formatDate(journal.guideReadAt)}` : ""}.` : "Upload the guide as a PDF or Word file. If you only have the web page, print it to PDF first. Reading it spends a few naira of Claude credit."}
               {journal.guideUrl ? (
                 <>
                   {" "}
@@ -250,8 +250,11 @@ export function JournalsBoard({ initial }: { initial: JournalView[] }) {
   const [journals, setJournals] = React.useState(initial);
   const [adding, setAdding] = React.useState(false);
   const [form, setForm] = React.useState({ name: "", guideUrl: "" });
-  const [busy, setBusy] = React.useState(false);
+  const [guide, setGuide] = React.useState<File | null>(null);
+  const [busy, setBusy] = React.useState<"adding" | "reading" | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [notice, setNotice] = React.useState<{ ok: boolean; text: string } | null>(null);
+  const [openId, setOpenId] = React.useState<string | null>(null);
 
   const reload = React.useCallback(async () => {
     const { ok, json } = await send("/api/admin/journals", { cache: "no-store" });
@@ -259,17 +262,43 @@ export function JournalsBoard({ initial }: { initial: JournalView[] }) {
     else setError(String(json.error));
   }, []);
 
+  function pickGuide(f: File | null) {
+    setError(null);
+    if (f && !/\.(pdf|docx|txt)$/i.test(f.name)) return setError("Choose the guide as a PDF or Word (.docx) file.");
+    if (f && f.size > GUIDE_MAX_BYTES) return setError("The file is larger than 8 MB. Save only the guide's own page.");
+    setGuide(f);
+  }
+
+  /** Adds the journal, then (when a file was chosen) reads its guide, so the rules are waiting to be confirmed. */
   async function add(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true);
+    setBusy("adding");
     setError(null);
+    setNotice(null);
     const { ok, json } = await send("/api/admin/journals", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) });
-    if (ok) {
-      setForm({ name: "", guideUrl: "" });
-      setAdding(false);
-      await reload();
-    } else setError(String(json.error));
-    setBusy(false);
+    if (!ok) {
+      setError(String(json.error));
+      setBusy(null);
+      return;
+    }
+    const id = String(json.id);
+    if (guide) {
+      setBusy("reading");
+      const body = new FormData();
+      body.append("file", guide);
+      const read = await send(`/api/admin/journals/${id}`, { method: "POST", body });
+      setNotice(
+        read.ok
+          ? { ok: true, text: `${form.name.trim()} added. ${String(read.json.message)}` }
+          : { ok: false, text: `${form.name.trim()} was added, but its guide could not be read: ${String(read.json.error)} Open the journal below and upload the guide again.` },
+      );
+    }
+    setForm({ name: "", guideUrl: "" });
+    setGuide(null);
+    setAdding(false);
+    setOpenId(id);
+    await reload();
+    setBusy(null);
   }
 
   return (
@@ -284,12 +313,40 @@ export function JournalsBoard({ initial }: { initial: JournalView[] }) {
               <Input id="journal-guide" type="url" value={form.guideUrl} onChange={(e) => setForm((f) => ({ ...f, guideUrl: e.target.value }))} placeholder="https://" maxLength={500} className="min-h-[48px]" />
             </Field>
           </div>
+          <Field label="Its guide for authors, as a file" htmlFor="journal-guide-file" hint="PDF or Word, up to 8 MB. HQ reads it and proposes the journal's rules for you to confirm. Reading it spends a few naira of Claude credit.">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className={cn(buttonVariants({ variant: "outline" }), "cursor-pointer", busy && "pointer-events-none opacity-50")}>
+                <LuUpload aria-hidden />
+                {guide ? "Choose another file" : "Choose the guide"}
+                <input
+                  id="journal-guide-file"
+                  type="file"
+                  accept=".pdf,.docx,.txt"
+                  className="sr-only"
+                  disabled={!!busy}
+                  onChange={(e) => {
+                    pickGuide(e.target.files?.[0] ?? null);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+              {guide ? (
+                <span className="flex min-w-0 items-center gap-2 text-sm text-foreground">
+                  <LuFileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <span className="truncate">{guide.name}</span>
+                  <Button type="button" variant="ghost" size="sm" disabled={!!busy} onClick={() => setGuide(null)} aria-label="Remove the chosen file">
+                    <LuX aria-hidden />
+                  </Button>
+                </span>
+              ) : null}
+            </div>
+          </Field>
           <div className="flex gap-2">
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" disabled={!!busy}>
               {busy ? <LuLoaderCircle className="animate-spin" aria-hidden /> : null}
-              Add journal
+              {busy === "reading" ? "Reading the guide" : guide ? "Add journal and read its guide" : "Add journal"}
             </Button>
-            <Button type="button" variant="ghost" onClick={() => setAdding(false)}>
+            <Button type="button" variant="ghost" disabled={!!busy} onClick={() => { setAdding(false); setGuide(null); setError(null); }}>
               Cancel
             </Button>
           </div>
@@ -301,10 +358,15 @@ export function JournalsBoard({ initial }: { initial: JournalView[] }) {
         </Button>
       )}
       {error ? <p className="text-sm text-danger">{error}</p> : null}
+      {notice ? (
+        <p className={cn("text-sm", notice.ok ? "text-foreground" : "text-danger")} role="status">
+          {notice.text}
+        </p>
+      ) : null}
       {journals.length ? (
         <ul className="divide-y divide-border/60">
           {journals.map((j) => (
-            <JournalRow key={j.id} journal={j} onSaved={reload} />
+            <JournalRow key={j.id} journal={j} onSaved={reload} startOpen={j.id === openId} />
           ))}
         </ul>
       ) : (

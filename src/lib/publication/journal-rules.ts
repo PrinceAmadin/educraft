@@ -33,6 +33,9 @@ interface RuleDef {
   max?: number;
 }
 
+/** The largest guide file accepted (checked in the browser before the upload, and again by the server). */
+export const GUIDE_MAX_BYTES = 8 * 1024 * 1024;
+
 export const JOURNAL_RULES = [
   { key: "layout", label: "Page layout", hint: "IEEE journals use IEEE's two columns. Most Elsevier and Springer journals take a plain single-column manuscript.", kind: "choice", required: true, choices: [{ value: "SINGLE", label: "Single-column manuscript" }, { value: "IEEE", label: "IEEE two columns" }] },
   { key: "referenceStyle", label: "References", hint: "Numbered [1] in order of appearance, or author and year.", kind: "choice", required: true, choices: [{ value: "VANCOUVER", label: "Numbered [1]" }, { value: "IEEE", label: "Numbered [1], IEEE style" }, { value: "APA_7TH", label: "Author and year, APA 7th" }] },
@@ -383,7 +386,7 @@ const AI_PLACE_WORDS: Record<AiPlacement, string> = { REFERENCES: "before the re
 /** Every sentence staff read about journals, in one place. */
 export const JOURNAL_TEXT = {
   heading: "Journals",
-  intro: "Each journal sets its own rules. Save its guide for authors from your browser, upload it here, and check each rule against the line it came from. A paper is written and built to the rules you confirm.",
+  intro: "Each journal sets its own rules. Upload its guide for authors (PDF or Word) when you add it, check each rule HQ reads against the line it came from, and confirm it. A paper is written and built to the rules you confirm.",
   scopus: "Scopus is a list of journals, not a format. Look the journal up on the Scopus Sources page and record what it says, with today's date.",
   scopusUrl: "https://www.scopus.com/sources",
   index: { NOT_CHECKED: "Scopus not checked", LISTED: "Listed in Scopus", NOT_LISTED: "Not listed in Scopus" } as Record<IndexStatus, string>,
