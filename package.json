@@ -71,6 +71,7 @@
     "check:trust-start": "tsx scripts/check-trust-start.ts",
     "check:handoff": "tsx scripts/check-handoff.ts",
     "check:chat": "tsx scripts/check-chat.ts",
+    "security:rls": "dotenv -e .env.local -- tsx scripts/security-rls.ts",
     "chat:copy": "dotenv -e .env.local -- tsx scripts/chat-copy.ts",
     "check:qa-ticks": "tsx scripts/check-qa-ticks.ts",
     "check:doc-editor": "tsx scripts/check-doc-editor.ts",
