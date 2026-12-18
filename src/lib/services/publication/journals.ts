@@ -189,11 +189,14 @@ export async function readGuide(id: string, file: { name: string; bytes: Uint8Ar
   // Read again: a rule confirmed while Claude was reading stays confirmed.
   for (let i = 0; i < 3; i++) {
     const row = await live(id);
+    const merged = mergeProposals(readRules(row.rules), rules);
     const saved = await db.journalProfile.updateMany({
       where: { id, updatedAt: row.updatedAt },
-      data: { guideFileName: file.name.slice(0, 200), guideText: text, guideReadAt: new Date(), rules: mergeProposals(readRules(row.rules), rules) as unknown as Prisma.InputJsonValue },
+      data: { guideFileName: file.name.slice(0, 200), guideText: text, guideReadAt: new Date(), rules: merged as unknown as Prisma.InputJsonValue },
     });
-    if (saved.count === 1) return { message: JOURNAL_TEXT.guideRead(found, dropped), found };
+    // Rules a paper needs that neither this guide nor an earlier one gave: said now, not found later.
+    const unstated = missingRules(Object.fromEntries(Object.entries(merged).map(([k, r]) => [k, { ...r!, confirmed: true }])) as JournalRules);
+    if (saved.count === 1) return { message: JOURNAL_TEXT.guideRead(found, dropped) + JOURNAL_TEXT.guideMissing(unstated), found };
   }
   throw new JournalError("Someone else is changing this journal. Try again.", 409);
 }

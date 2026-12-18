@@ -27,14 +27,14 @@ async function send(url: string, init: RequestInit): Promise<{ ok: boolean; json
 const patchInit = (body: unknown): RequestInit => ({ method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 /** One rule: its value, the guide's line it came from, and whether a person has confirmed it. */
-function RuleRow({ journalId, def, rule, onSaved }: { journalId: string; def: RuleDef; rule: JournalRule | undefined; onSaved: () => Promise<void> }) {
+function RuleRow({ journalId, def, rule, guideRead, needed, onSaved }: { journalId: string; def: RuleDef; rule: JournalRule | undefined; guideRead: boolean; needed: boolean; onSaved: () => Promise<void> }) {
   const [value, setValue] = React.useState(asText(rule?.value));
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const choices = choicesOf(def);
   const id = `${journalId}-${def.key}`;
   const changed = value.trim() !== asText(rule?.value);
-  const required = "required" in def;
+  const required = needed;
 
   async function save(body: { value: string | null; confirmed: boolean }) {
     setBusy(true);
@@ -53,11 +53,11 @@ function RuleRow({ journalId, def, rule, onSaved }: { journalId: string; def: Ru
             {def.label}
             {required ? <span className="text-danger"> *</span> : null}
           </label>
-          <span className={cn("text-xs", rule?.confirmed && !changed ? "text-success" : "text-muted-foreground")}>{!rule ? "Not confirmed" : rule.confirmed && !changed ? "Confirmed" : "To confirm"}</span>
+          <span className={cn("text-xs", rule?.confirmed && !changed ? "text-success" : "text-muted-foreground")}>{!rule ? (guideRead ? "Not in the guide" : "Not confirmed") : rule.confirmed && !changed ? "Confirmed" : "To confirm"}</span>
         </div>
         {choices ? (
           <Select id={id} value={value} onChange={(e) => setValue(e.target.value)} disabled={busy}>
-            <option value="">Not confirmed</option>
+            <option value="">{guideRead ? "The guide does not say" : "Not confirmed"}</option>
             {choices.map((c) => (
               <option key={c.value} value={c.value}>
                 {c.label}
@@ -65,12 +65,14 @@ function RuleRow({ journalId, def, rule, onSaved }: { journalId: string; def: Ru
             ))}
           </Select>
         ) : (
-          <Input id={id} value={value} onChange={(e) => setValue(e.target.value)} inputMode={def.kind === "number" ? "numeric" : undefined} disabled={busy} className="min-h-[48px]" placeholder="Not confirmed" />
+          <Input id={id} value={value} onChange={(e) => setValue(e.target.value)} inputMode={def.kind === "number" ? "numeric" : undefined} disabled={busy} className="min-h-[48px]" placeholder={guideRead ? "The guide does not say" : "Not confirmed"} />
         )}
         {rule?.quote && !changed ? (
           <p className="break-words text-sm text-muted-foreground">
             From the guide: <q>{rule.quote}</q>
           </p>
+        ) : !rule && guideRead && required ? (
+          <p className="text-xs text-muted-foreground">{JOURNAL_TEXT.notInGuide}</p>
         ) : def.hint ? (
           <p className="text-xs text-muted-foreground">{def.hint}</p>
         ) : null}
@@ -202,7 +204,7 @@ function JournalRow({ journal, onSaved, startOpen = false }: { journal: JournalV
             {journal.note ? <p className="text-sm text-muted-foreground">{journal.note}</p> : null}
             <label className={cn(buttonVariants({ variant: "outline" }), "cursor-pointer", busy && "pointer-events-none opacity-50")}>
               {busy ? <LuLoaderCircle className="animate-spin" aria-hidden /> : <LuUpload aria-hidden />}
-              {busy ? "Reading the guide" : journal.guideFileName ? "Upload a newer guide" : "Upload the guide"}
+              {busy ? "Reading the guide" : journal.guideFileName ? "Upload a newer guide, or another page of it" : "Upload the guide"}
               <input
                 ref={file}
                 type="file"
@@ -227,7 +229,7 @@ function JournalRow({ journal, onSaved, startOpen = false }: { journal: JournalV
             <p className="mt-1 text-sm text-muted-foreground">Confirm a rule only when you have seen it in the guide. The starred ones are needed before a paper can be written.</p>
             <ul className="divide-y divide-border/60">
               {JOURNAL_RULES.map((def) => (
-                <RuleRow key={`${def.key}-${asText(journal.rules[def.key]?.value)}-${journal.rules[def.key]?.confirmed}`} journalId={journal.id} def={def} rule={journal.rules[def.key]} onSaved={onSaved} />
+                <RuleRow key={`${def.key}-${asText(journal.rules[def.key]?.value)}-${journal.rules[def.key]?.confirmed}`} journalId={journal.id} def={def} rule={journal.rules[def.key]} guideRead={!!journal.guideFileName} needed={"required" in def && !(def.key === "abstractMaxWords" && !!journal.rules.abstractMaxChars)} onSaved={onSaved} />
               ))}
             </ul>
           </section>

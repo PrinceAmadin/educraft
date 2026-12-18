@@ -391,6 +391,8 @@ export function validatePaperPlan(raw: unknown, ctx: { sections: string[]; sourc
   if (!abstract) problems.push("The plan has no abstract.");
   else if (abstractWords < A.hardMin || abstractWords > A.hardMax) {
     soft.push(`The abstract is ${abstractWords} words; it must be about ${A.min}-${A.max}. Rewrite it to about ${Math.round((A.min + A.max) / 2)} words.`);
+  } else if (A.maxChars && abstract.length > A.maxChars) {
+    soft.push(`The abstract is ${abstract.length} characters with spaces; ${ctx.journal!.name} allows ${A.maxChars}. Shorten it to about ${Math.round(A.maxChars * 0.9)} characters.`);
   }
   const labels = ruleList(ctx.journal ?? null, "abstractHeadings");
   if (abstract && labels.length && !abstractParts(abstract, labels)) soft.push(`The abstract must carry these labels in this order, each followed by a colon and its text: ${labels.join(", ")}.`);
@@ -811,10 +813,13 @@ export function checkPaper({ plan, body, sourceText, journal = null }: PaperChec
   const asks = journal?.id ? journal.name : "the template";
 
   const abstractWords = wordsIn(plan.abstract);
+  const abstractChars = plan.abstract.trim().length;
   out.push(
-    abstractWords >= A.min && abstractWords <= A.max
-      ? check("PQ3", "Abstract length", "PASS", `${abstractWords} words.`)
-      : check("PQ3", "Abstract length", abstractWords >= A.hardMin && abstractWords <= A.hardMax ? "WARN" : "FAIL", `${abstractWords} words; ${asks} asks for ${journal?.id ? "" : "about "}${A.min}-${A.max}.`),
+    A.maxChars && abstractChars > A.maxChars
+      ? check("PQ3", "Abstract length", "FAIL", `${abstractChars.toLocaleString("en-GB")} characters with spaces; ${asks} allows ${A.maxChars.toLocaleString("en-GB")}.`)
+      : abstractWords >= A.min && abstractWords <= A.max
+        ? check("PQ3", "Abstract length", "PASS", A.maxChars ? `${abstractWords} words, ${abstractChars.toLocaleString("en-GB")} characters.` : `${abstractWords} words.`)
+        : check("PQ3", "Abstract length", abstractWords >= A.hardMin && abstractWords <= A.hardMax ? "WARN" : "FAIL", `${abstractWords} words; ${asks} asks for ${journal?.id ? "" : "about "}${A.min}-${A.max}.`),
   );
 
   out.push(

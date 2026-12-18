@@ -164,6 +164,15 @@ for (const id of ["PQ3", "PQ4", "JT", "JA", "JH", "SIM", "PQ12"]) check(`${id} p
 check("the page limit is left to a person", good("JP") === "WARN");
 check("a statement still to fill in is a blank", good("BLANKS") === "WARN");
 check("each limit fails when broken", judged({ title: words(13, "t") })("JT") === "FAIL" && judged({ highlights: [] })("JH") === "FAIL" && judged({ abstract: words(300) })("PQ3") === "FAIL" && judged({ keywords: ["a", "b", "c", "d", "e", "f"] })("PQ4") === "FAIL");
+// A limit in characters (Periodica Polytechnica's Word template, 18 Dec: "no longer than 1500 characters").
+const JC = journal({ ...Object.fromEntries(Object.entries(J.rules).filter(([k]) => !k.startsWith("abstractM")).map(([k, r]) => [k, r!.value])), abstractMaxChars: 1500 });
+const LC = limitsFor(JC);
+check("characters alone give a word aim under them", LC.abstract.maxChars === 1500 && LC.abstract.max === 200 && LC.abstract.min < 200);
+check("characters stand in for the words in the rules a paper needs", !missingRules(JC.rules).includes("Abstract, most words"));
+check("an abstract over the characters fails, under them passes", judged({ abstract: `${"characters ".repeat(150)}`.trim() }, body, JC)("PQ3") === "FAIL" && judged({ abstract: words(170) }, body, JC)("PQ3") === "PASS", [judged({ abstract: words(170) }, body, JC)("PQ3"), words(170).length]);
+check("the notes give the limit in characters", /never more than 1,500 characters/.test(journalNotes(JC, LC, false) ?? ""));
+check("a quoted limit in characters is read as one", acceptProposals({ rules: [{ key: "abstractMaxChars", value: "1500", quote: "The abstract should be concise and no longer than 1500 characters." }] }, "The abstract should be concise and no longer than 1500 characters.").rules.abstractMaxChars?.value === 1500);
+check("the prompt keeps characters as characters", /Never turn characters into words/.test(guidePrompt()));
 check("a paper silent on simulated data fails", judged({}, body.replace("The data were simulated for 35 mice, as", "As"))("SIM") === "FAIL");
 check("too many words fails for a journal with a limit", judged({}, `${body}\n\n${words(3000)}`)("PQ12") === "FAIL");
 check("an older paper gets none of the new checks", (() => { const o = judged({}, body, null); return !o("SIM") && !o("JT") && !o("JA") && !o("JH") && !o("JP"); })());
