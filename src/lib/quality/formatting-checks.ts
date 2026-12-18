@@ -18,6 +18,7 @@ import type {
 } from "@/lib/assembly/assemble";
 import { FORMAT_PROFILES, allowedSizes } from "@/lib/assembly/format-profile";
 import { headingsWithBlankLine } from "@/lib/assembly/heading-gaps";
+import { readVenue } from "@/lib/assembly/journal-citations";
 import { parseChapter } from "@/lib/assembly/parse-chapter";
 import { defaultParagraphStyle } from "@/lib/assembly/finalize-docx";
 import {
@@ -2213,7 +2214,10 @@ export function runFormattingChecks(
         .filter((r) => r.italic)
         .map((r) => r.text)
         .join("");
-      if (!italic.includes(j.slice(0, Math.min(j.length, 20))))
+      // The journal's own name, read as the builders read it: "Pharmaceuticals, 13(10), Art. no. 305" is
+      // the journal Pharmaceuticals with its volume and article number, which stay upright (EC-00035).
+      const name = readVenue(j)?.name || j;
+      if (!italic.includes(name.slice(0, Math.min(name.length, 20))))
         issues.push(
           fail("R4", `The journal name "${j}" is not italic.`, {
             quote: p.text,

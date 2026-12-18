@@ -68,6 +68,9 @@ function subMultiset(a: string[], b: string[]): boolean {
   return true;
 }
 
+/** A cross-reference to a numbered part of a document: its digits are not a finding. */
+export const CROSS_REFERENCE = /\b(?:chapters?|sections?|sub-?sections?|tables?|figs?\.?|figures?|eqs?\.?|equations?|appendi(?:x|ces)|parts?)\s*\(?\d+(?:\.\d+)*\)?/gi;
+
 /**
  * Why an edit would change locked content, or null when it is safe. A number or citation may never be
  * added or altered; it may be removed only when a failure being fixed allows it (an abstract cut to
@@ -82,8 +85,10 @@ export function lockViolation(p: Pick<RepairPatch, "find" | "replace">, mayDrop:
   const citesAfter = tokens(p.replace, CITATION);
   if (!subMultiset(citesBefore, citesAfter)) return "it adds or changes a citation";
   if (citesAfter.length < citesBefore.length && !mayDrop.has("citations")) return "it removes a citation";
-  // Numbers outside citations: a citation's year is judged by the citation lock.
-  const strip = (t: string) => t.replace(CITATION, " ");
+  // Numbers outside citations: a citation's year is judged by the citation lock. A cross-reference's
+  // number ("Section 3.1", "Chapter 2", "Table 3.54", "Eq. (3.17)") is a pointer, not a result: removing
+  // one is how a paper stops reading as a report (EC-00035, 18 Dec 2026: the fix was refused for it).
+  const strip = (t: string) => t.replace(CITATION, " ").replace(CROSS_REFERENCE, " ");
   const numsBefore = tokens(strip(p.find), NUMBER);
   const numsAfter = tokens(strip(p.replace), NUMBER);
   if (!subMultiset(numsBefore, numsAfter)) return "it adds or changes a number";

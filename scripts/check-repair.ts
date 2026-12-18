@@ -22,6 +22,9 @@ check("a reworded sentence keeps its numbers and citations", lockViolation({ fin
 check("a changed number is refused", /number/.test(lockViolation({ find: "Accuracy rose to 82.9% here.", replace: "Accuracy rose to 85.0% here." }, none) ?? ""));
 check("an added number is refused", /number/.test(lockViolation({ find: "Accuracy rose sharply here.", replace: "Accuracy rose by 12% here." }, none) ?? ""));
 check("a removed number is refused unless the failure allows it", /removes/.test(lockViolation({ find: "It took 41 mice in all.", replace: "It took the mice in all." }, none) ?? ""));
+check("a report's cross-reference may go (EC-00035)", lockViolation({ find: "consistent with the role that Section 3.1 and Section 3.4 indicate in the study.", replace: "consistent with the research-support role set out in the method." }, none) === null);
+check("dropping a cross-reference never frees a result beside it", /removes/.test(lockViolation({ find: "As Table 3.54 shows, it gives 82.9% accuracy.", replace: "The model's accuracy is high." }, none) ?? ""));
+check("a changed cross-reference number is not a finding either", lockViolation({ find: "as Chapter 4 shows", replace: "as the results show" }, none) === null);
 check("... and allowed when it does (an abstract cut to length)", lockViolation({ find: "It took 41 mice in all.", replace: "It took the mice in all." }, new Set(["numbers"])) === null);
 check("an added citation is refused", /citation/.test(lockViolation({ find: "This is well known in the field.", replace: "This is well known in the field [7]." }, none) ?? ""));
 check("a changed citation is refused", /citation/.test(lockViolation({ find: "as shown before (Ade, 2019).", replace: "as shown before (Ade, 2021)." }, none) ?? ""));
