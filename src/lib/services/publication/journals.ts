@@ -6,15 +6,26 @@
 
 import mammoth from "mammoth";
 import { Prisma, type JournalProfile } from "@prisma/client";
-import { AnthropicError, callClaudeForJson } from "@/lib/anthropic";
+import { AnthropicError, SUPERVISOR_FACING_MODEL, callClaudeForJson, callClaudeWithWebSearch } from "@/lib/anthropic";
+import { waitUntil } from "@/lib/background";
 import { pdfPages } from "@/lib/data-fetchers/company-report";
 import { db } from "@/lib/db";
 import {
   GUIDE_TOOL,
   INDEX_STATUSES,
   JOURNAL_TEXT,
+  SCOPUS_TOOL,
+  VERIFY_TOOL,
   acceptProposals,
+  addGuideFile,
+  applyVerdicts,
   cleanRuleValue,
+  guideFiles,
+  judgeScopus,
+  proposalsForCheck,
+  scopusPrompt,
+  verifyPrompt,
+  type ScopusFinding,
   guidePrompt,
   mergeProposals,
   missingRules,
@@ -53,12 +64,29 @@ export interface JournalView {
   indexedOn: string | null;
   note: string | null;
   updatedAt: string;
+  /** Every guide file HQ holds for it, oldest first. */
+  guideFiles: string[];
+  /** HQ's own check of the rules and of Scopus: running, or what it found last time. */
+  check: JournalCheck | null;
+}
+
+/** HQ's check of one journal, kept in a Setting row. */
+export interface JournalCheck {
+  status: "running" | "done" | "error";
+  at: string;
+  by: string;
+  confirmed?: string[];
+  corrected?: string[];
+  forPerson?: { label: string; reason: string }[];
+  scopus?: ScopusFinding | null;
+  error?: string;
 }
 
 const statusOf = (s: string): IndexStatus => ((INDEX_STATUSES as readonly string[]).includes(s) ? (s as IndexStatus) : "NOT_CHECKED");
 
 export async function listJournals(): Promise<JournalView[]> {
-  const rows = await db.journalProfile.findMany({ where: { archivedAt: null }, orderBy: { name: "asc" }, select: { id: true, name: true, publisher: true, guideUrl: true, guideFileName: true, guideReadAt: true, rules: true, confirmedById: true, confirmedAt: true, indexStatus: true, indexedOn: true, note: true, updatedAt: true } });
+  const rows = await db.journalProfile.findMany({ where: { archivedAt: null }, orderBy: { name: "asc" }, select: { id: true, name: true, publisher: true, guideUrl: true, guideFileName: true, guideText: true, guideReadAt: true, rules: true, confirmedById: true, confirmedAt: true, indexStatus: true, indexedOn: true, note: true, updatedAt: true } });
+  const checks = await readChecks(rows.map((r) => r.id));
   const people = await db.user.findMany({ where: { id: { in: rows.map((r) => r.confirmedById).filter((x): x is string => Boolean(x)) } }, select: { id: true, displayName: true, email: true } });
   return rows.map((r) => {
     const rules = readRules(r.rules);
@@ -73,11 +101,13 @@ export async function listJournals(): Promise<JournalView[]> {
       rules,
       missing: missingRules(rules),
       confirmedAt: r.confirmedAt?.toISOString() ?? null,
-      confirmedBy: by ? by.displayName || by.email : null,
+      confirmedBy: by ? by.displayName || by.email : r.confirmedAt ? "HQ's checker" : null,
       indexStatus: statusOf(r.indexStatus),
       indexedOn: r.indexedOn?.toISOString() ?? null,
       note: r.note,
       updatedAt: r.updatedAt.toISOString(),
+      guideFiles: guideFiles(r.guideText, r.guideFileName).map((f) => f.name),
+      check: checks.get(r.id) ?? null,
     };
   });
 }
@@ -192,11 +222,123 @@ export async function readGuide(id: string, file: { name: string; bytes: Uint8Ar
     const merged = mergeProposals(readRules(row.rules), rules);
     const saved = await db.journalProfile.updateMany({
       where: { id, updatedAt: row.updatedAt },
-      data: { guideFileName: file.name.slice(0, 200), guideText: text, guideReadAt: new Date(), rules: merged as unknown as Prisma.InputJsonValue },
+      // Every file is kept beside the earlier ones, so a rule read from any of them can still be checked.
+      data: { guideFileName: file.name.slice(0, 200), guideText: addGuideFile(row.guideText, row.guideFileName, file.name.slice(0, 200), text), guideReadAt: new Date(), rules: merged as unknown as Prisma.InputJsonValue },
     });
     // Rules a paper needs that neither this guide nor an earlier one gave: said now, not found later.
     const unstated = missingRules(Object.fromEntries(Object.entries(merged).map(([k, r]) => [k, { ...r!, confirmed: true }])) as JournalRules);
-    if (saved.count === 1) return { message: JOURNAL_TEXT.guideRead(found, dropped) + JOURNAL_TEXT.guideMissing(unstated), found };
+    if (saved.count === 1) {
+      const checking = await startJournalCheck(id, "HQ, automatically");
+      return { message: checking ? JOURNAL_TEXT.guideReadChecking(found) : JOURNAL_TEXT.guideRead(found, dropped) + JOURNAL_TEXT.guideMissing(unstated), found };
+    }
   }
   throw new JournalError("Someone else is changing this journal. Try again.", 409);
+}
+
+// ─── HQ's own check: Opus 5.5 confirms the rules and looks the journal up in Scopus (18 Dec 2026) ───
+
+const checkKey = (id: string) => `journal-check:${id}`;
+/** A check that has not finished in this long has died with its process: a new one may start. */
+const CHECK_STALE_MS = 10 * 60_000;
+
+async function readChecks(ids: string[]): Promise<Map<string, JournalCheck>> {
+  const rows = ids.length ? await db.setting.findMany({ where: { key: { in: ids.map(checkKey) } }, select: { key: true, value: true } }) : [];
+  const out = new Map<string, JournalCheck>();
+  for (const r of rows) {
+    try {
+      out.set(r.key.slice("journal-check:".length), JSON.parse(r.value) as JournalCheck);
+    } catch {
+      /* an unreadable row is no check */
+    }
+  }
+  return out;
+}
+
+async function writeCheck(id: string, check: JournalCheck): Promise<void> {
+  const value = JSON.stringify(check);
+  await db.setting.upsert({ where: { key: checkKey(id) }, create: { key: checkKey(id), value }, update: { value } });
+}
+
+/** Starts HQ's check in the background; false when one is already running for this journal. */
+export async function startJournalCheck(id: string, by: string): Promise<boolean> {
+  await live(id);
+  const now = (await readChecks([id])).get(id);
+  if (now?.status === "running" && Date.now() - Date.parse(now.at) < CHECK_STALE_MS) return false;
+  await writeCheck(id, { status: "running", at: new Date().toISOString(), by });
+  waitUntil(runJournalCheck(id, by));
+  return true;
+}
+
+/** The rules against the whole guide, and Scopus, side by side. Never throws: a failure is recorded. */
+export async function runJournalCheck(id: string, by: string): Promise<JournalCheck> {
+  const at = new Date().toISOString();
+  try {
+    const row = await live(id);
+    const [rules, scopus] = await Promise.allSettled([row.guideText ? checkRules(id) : Promise.resolve(null), checkScopus(row)]);
+    const outcome = rules.status === "fulfilled" ? rules.value : null;
+    const finding = scopus.status === "fulfilled" ? scopus.value : null;
+    const errors = [rules.status === "rejected" ? `Rules: ${String((rules.reason as Error)?.message ?? rules.reason)}` : "", scopus.status === "rejected" ? `Scopus: ${String((scopus.reason as Error)?.message ?? scopus.reason)}` : ""].filter(Boolean);
+    const check: JournalCheck = {
+      status: errors.length && !outcome && !finding ? "error" : "done",
+      at,
+      by,
+      ...(outcome ? { confirmed: outcome.confirmed, corrected: outcome.corrected, forPerson: outcome.forPerson } : {}),
+      scopus: finding,
+      ...(errors.length ? { error: errors.join(" ").slice(0, 600) } : {}),
+    };
+    await writeCheck(id, check);
+    return check;
+  } catch (error) {
+    const check: JournalCheck = { status: "error", at, by, error: String((error as Error)?.message ?? error).slice(0, 600) };
+    await writeCheck(id, check).catch(() => undefined);
+    return check;
+  }
+}
+
+async function checkRules(id: string): Promise<{ confirmed: string[]; corrected: string[]; forPerson: { label: string; reason: string }[] }> {
+  const first = await live(id);
+  const guide = first.guideText ?? "";
+  const reply = await callClaudeForJson<unknown>({
+    model: SUPERVISOR_FACING_MODEL,
+    effort: "medium",
+    system: verifyPrompt(),
+    user: `THE JOURNAL: ${first.name}\n\nTHE RULES PROPOSED\n${proposalsForCheck(readRules(first.rules))}\n\nTHE GUIDE FOR AUTHORS (every file HQ holds)\n\n${guide}`,
+    toolName: VERIFY_TOOL.name,
+    toolDescription: VERIFY_TOOL.description,
+    inputSchema: VERIFY_TOOL.schema as unknown as Record<string, unknown>,
+    maxTokens: 12_000,
+    // In the background: no request is waiting on it.
+    timeoutMs: 240_000,
+    usage: { subsystem: "publication", step: "journal_check" },
+  });
+  // Applied to the row as it is now: a rule a person confirmed while Opus read is never overwritten.
+  for (let i = 0; i < 3; i++) {
+    const row = await live(id);
+    const outcome = applyVerdicts(readRules(row.rules), reply, row.guideText ?? guide);
+    const saved = await db.journalProfile.updateMany({ where: { id, updatedAt: row.updatedAt }, data: { rules: outcome.rules as unknown as Prisma.InputJsonValue, confirmedById: null, confirmedAt: new Date() } });
+    if (saved.count === 1) return outcome;
+  }
+  throw new Error("The journal kept changing while HQ checked it. Check it again.");
+}
+
+async function checkScopus(row: JournalProfile): Promise<ScopusFinding> {
+  const today = new Date();
+  const result = await callClaudeWithWebSearch<unknown>({
+    model: SUPERVISOR_FACING_MODEL,
+    system: "You look up journals for EduCraft, an academic services company. You record only what the pages you find show.",
+    user: scopusPrompt({ name: row.name, publisher: row.publisher, guideUrl: row.guideUrl }, today),
+    toolName: SCOPUS_TOOL.name,
+    toolDescription: SCOPUS_TOOL.description,
+    inputSchema: SCOPUS_TOOL.schema as unknown as Record<string, unknown>,
+    maxTokens: 4_000,
+    webSearch: { maxUses: 6 },
+    timeoutMs: 180_000,
+    usage: { subsystem: "publication", step: "journal_scopus" },
+  });
+  const finding = judgeScopus(result.record, result.results.map((r) => r.url), today);
+  // HQ records LISTED or NOT_LISTED; UNSURE leaves the status as a person last set it.
+  if (finding.status !== "UNSURE") {
+    await db.journalProfile.update({ where: { id: row.id }, data: { indexStatus: finding.status, indexedOn: today } });
+  }
+  return finding;
 }

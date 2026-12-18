@@ -26,7 +26,14 @@ import {
   REQUIRED_RULES,
   abstractParts,
   acceptProposals,
+  addGuideFile,
+  applyVerdicts,
   cleanRuleValue,
+  guideFiles,
+  isScopusEvidence,
+  judgeScopus,
+  proposalsForCheck,
+  verifyPrompt,
   guidePrompt,
   hasAiDeclaration,
   journalNotes,
@@ -258,6 +265,86 @@ check("every starter value fits its rule", JOURNAL_STARTERS.every((j) => Object.
 
 // ── One paper per layout, built and judged ───────────────────────────────────
 const out = process.argv.includes("--out") ? process.argv[process.argv.indexOf("--out") + 1] : null;
+
+// ─── HQ's checker (18 Dec 2026): Opus 5.5 confirms the rules; only what it cannot prove is left ───
+{
+  const guide = "Abstracts must not exceed 250 words. References follow the IEEE style. Manuscripts may be up to 20 pages. Keywords: three to five. Use of AI tools must be declared in the Acknowledgements.";
+  const start: JournalRules = {
+    abstractMaxWords: { value: 300, quote: "Abstracts must not exceed 250 words.", confirmed: false },
+    referenceStyle: { value: "IEEE", quote: "References follow the IEEE style.", confirmed: false },
+    maxPages: { value: 14, quote: null, confirmed: true },
+    keywordsMax: { value: 5, quote: "Keywords: three to five.", confirmed: false },
+    keywordsMin: { value: 3, quote: "Keywords: three to five.", confirmed: false },
+    titleMaxWords: { value: 20, quote: "a line that is not there at all", confirmed: false },
+  };
+  const out = applyVerdicts(start, {
+    verdicts: [
+      { key: "abstractMaxWords", verdict: "CORRECT", value: "250", quote: "Abstracts must not exceed 250 words.", reason: "The guide says 250, not 300." },
+      { key: "referenceStyle", verdict: "CONFIRM", value: "IEEE", quote: "References follow the IEEE style.", reason: "Stated." },
+      { key: "maxPages", verdict: "CORRECT", value: "20", quote: "Manuscripts may be up to 20 pages.", reason: "20 pages." },
+      { key: "keywordsMax", verdict: "CONFIRM", value: "5", quote: "Keywords: three to six.", reason: "invented quote" },
+      { key: "keywordsMin", verdict: "CONFLICT", value: "", quote: "", reason: "Page 1 says three, page 4 says four." },
+      { key: "titleMaxWords", verdict: "NOT_STATED", value: "", quote: "", reason: "" },
+      { key: "aiPlacement", verdict: "CORRECT", value: "ACKNOWLEDGMENTS", quote: "Use of AI tools must be declared in the Acknowledgements.", reason: "Missed by the reader." },
+      { key: "referenceStyle", verdict: "CORRECT", value: "APA", quote: "References follow the IEEE style.", reason: "a second verdict for the same rule is ignored" },
+      { key: "notARule", verdict: "CONFIRM", value: "1", quote: "x", reason: "" },
+    ],
+  }, guide);
+  check("checker: a wrong value is corrected from the guide and confirmed by HQ", out.rules.abstractMaxWords?.value === 250 && out.rules.abstractMaxWords.confirmed && out.rules.abstractMaxWords.by === "HQ" && out.corrected.includes("Abstract, most words"));
+  check("checker: a value it can prove is confirmed by HQ", out.rules.referenceStyle?.value === "IEEE" && out.rules.referenceStyle.confirmed && out.rules.referenceStyle.by === "HQ");
+  check("checker: a second verdict for one rule is ignored", out.rules.referenceStyle?.value === "IEEE");
+  check("checker: a rule a person confirmed is never changed", out.rules.maxPages?.value === 14 && out.rules.maxPages.by === undefined);
+  check("checker: an invented quote is not stored; the same value stands on the reader's real line", out.rules.keywordsMax?.confirmed === true && out.rules.keywordsMax.quote === "Keywords: three to five.");
+  check("checker: a conflict in the guide goes to a person with the reason", !out.rules.keywordsMin?.confirmed && /page 4/.test(out.rules.keywordsMin?.check ?? "") && out.forPerson.some((p) => /page 4/.test(p.reason)));
+  check("checker: a rule the guide does not state is withdrawn", !out.rules.titleMaxWords);
+  check("checker: a rule the reader missed is added when its line is in the guide", out.rules.aiPlacement?.value === "ACKNOWLEDGMENTS" && out.rules.aiPlacement.by === "HQ" && out.confirmed.includes("Where the AI statement goes"));
+  check("checker: an unknown key is ignored", !("notARule" in out.rules));
+  check("checker: what it applies still reads back", Object.entries(out.rules).every(([k, r]) => JSON.stringify(readRules(JSON.parse(JSON.stringify(out.rules)))[k as JournalRuleKey]) === JSON.stringify(r)));
+
+  // The reader's line is in the guide but the checker says the guide is silent: a person decides.
+  const split = applyVerdicts({ keywordsMax: { value: 5, quote: "Keywords: three to five.", confirmed: false } }, { verdicts: [{ key: "keywordsMax", verdict: "NOT_STATED", value: "", quote: "", reason: "" }] }, guide);
+  check("checker: when the two readers disagree, a person decides", split.rules.keywordsMax?.value === 5 && !split.rules.keywordsMax.confirmed && split.forPerson.length === 1);
+  // A typed rule (no quote) is a person's word.
+  const typed = applyVerdicts({ fees: { value: "None", quote: null, confirmed: false } }, { verdicts: [{ key: "fees", verdict: "NOT_STATED", value: "", quote: "", reason: "" }] }, guide);
+  check("checker: a rule a person typed is never touched", typed.rules.fees?.value === "None");
+  // HQ never confirms two limits that contradict each other.
+  const bad = applyVerdicts({}, { verdicts: [
+    { key: "keywordsMin", verdict: "CORRECT", value: "6", quote: "Keywords: three to five.", reason: "" },
+    { key: "keywordsMax", verdict: "CORRECT", value: "5", quote: "Keywords: three to five.", reason: "" },
+  ] }, guide);
+  check("checker: contradicting limits go back to a person", !bad.rules.keywordsMin?.confirmed && !bad.rules.keywordsMax?.confirmed && bad.forPerson.length === 2);
+  check("checker: nothing at all from a broken reply", Object.keys(applyVerdicts(start, "nonsense", guide).rules).length === Object.keys(start).length);
+  check("checker: the prompt forbids filling a rule from memory", /Never fill it from what you know/.test(verifyPrompt()) && verifyPrompt().includes("abstractMaxChars"));
+  check("checker: it is told which rules a person confirmed", proposalsForCheck(start).includes("maxPages: 14 | typed by a person | CONFIRMED BY A PERSON"));
+}
+
+// ─── Every guide file is kept, so a rule from an earlier file can still be checked ───
+{
+  const one = addGuideFile(null, null, "Policies.pdf", "Policy text");
+  const two = addGuideFile(one, "Policies.pdf", "Submissions.pdf", "Submission text");
+  const again = addGuideFile(two, "Submissions.pdf", "Policies.pdf", "Newer policy text");
+  check("guide files: each file is kept", guideFiles(two).map((f) => f.name).join("|") === "Policies.pdf|Submissions.pdf");
+  check("guide files: a file of the same name is replaced, newest last", guideFiles(again).map((f) => `${f.name}:${f.text}`).join("|") === "Submissions.pdf:Submission text|Policies.pdf:Newer policy text");
+  check("guide files: text stored before 18 Dec is one file", guideFiles("old guide text", "Old.pdf")[0]?.name === "Old.pdf" && guideFiles("old guide text", "Old.pdf").length === 1);
+  const big = addGuideFile(addGuideFile(null, null, "a.pdf", "x".repeat(150_000)), "a.pdf", "b.pdf", "y".repeat(150_000));
+  check("guide files: past the limit the oldest goes first", guideFiles(big).map((f) => f.name).join("|") === "b.pdf");
+}
+
+// ─── Scopus, looked up by HQ ───
+{
+  const today = new Date("2026-12-18T12:00:00Z");
+  const sj = "https://www.scimagojr.com/journalsearch.php?q=21100";
+  check("scopus: SCImago, Scopus and Elsevier pages are evidence", isScopusEvidence(sj) && isScopusEvidence("https://www.scopus.com/sourceid/21100") && isScopusEvidence("https://www.elsevier.com/products/scopus/content"));
+  check("scopus: the journal's own site is not evidence", !isScopusEvidence("https://www.nijotech.com/index.php/nijotech/about") && !isScopusEvidence("https://scopus.com.fake-index.org/x"));
+  const listed = judgeScopus({ status: "LISTED", evidenceUrl: sj, evidence: "Coverage 2015-2025.", issn: "0331-8443", coverageTo: "2025" }, [sj], today);
+  check("scopus: listed with a SCImago page the search returned", listed.status === "LISTED" && listed.issn === "0331-8443" && listed.coverageTo === 2025);
+  check("scopus: a page the search never returned proves nothing", judgeScopus({ status: "LISTED", evidenceUrl: sj, evidence: "", issn: "", coverageTo: "" }, [], today).status === "UNSURE");
+  check("scopus: the journal's own claim proves nothing", judgeScopus({ status: "LISTED", evidenceUrl: "https://www.nijotech.com/x", evidence: "Indexed in Scopus", issn: "", coverageTo: "" }, ["https://www.nijotech.com/x"], today).status === "UNSURE");
+  check("scopus: coverage that stopped years ago is not listed today", judgeScopus({ status: "LISTED", evidenceUrl: sj, evidence: "Coverage 2010-2019.", issn: "", coverageTo: "2019" }, [sj], today).status === "UNSURE");
+  check("scopus: a discontinued notice on a Scopus page is not listed", judgeScopus({ status: "NOT_LISTED", evidenceUrl: sj, evidence: "Discontinued in Scopus as of 2021.", issn: "", coverageTo: "2021" }, [sj], today).status === "NOT_LISTED");
+  check("scopus: nothing recorded is unsure", judgeScopus(null, [], today).status === "UNSURE");
+}
+
 void (async () => {
   for (const [name, j] of [
     ["general", GENERAL_MANUSCRIPT],
