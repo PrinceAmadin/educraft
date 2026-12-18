@@ -157,8 +157,8 @@ export function ClientPaymentsPanel({
                 {[
                   { label: "Amount", shown: formatNaira(chargeNow), copy: String(chargeNow), mono: true },
                   { label: "Account number", shown: transfer.accountNumber!, copy: transfer.accountNumber!.replace(/\s+/g, ""), mono: true },
-                  { label: "Bank", shown: transfer.bankName!, copy: transfer.bankName!, mono: false },
-                  { label: "Account name", shown: transfer.accountName!, copy: transfer.accountName!, mono: false },
+                  { label: "Bank", shown: transfer.bankName!, copy: null, mono: false },
+                  { label: "Account name", shown: transfer.accountName!, copy: null, mono: false },
                 ].map((row) => (
                   <div key={row.label} className="flex items-center justify-between gap-3 py-1.5">
                     <div className="min-w-0">
@@ -167,7 +167,7 @@ export function ClientPaymentsPanel({
                         {row.shown}
                       </dd>
                     </div>
-                    <CopyValueButton value={row.copy} what={row.label.toLowerCase()} />
+                    {row.copy ? <CopyValueButton value={row.copy} what={row.label.toLowerCase()} /> : null}
                   </div>
                 ))}
               </dl>
