@@ -174,10 +174,13 @@ export const failureKey = (f: Pick<RepairFailure, "id" | "message">) => `${f.id}
  * Whether another round is worth paying for: fewer failures than before the last round, and rounds left.
  * A round that fixed nothing ends the loop, so a repair can never go round in circles or spend for nothing.
  */
-export function shouldContinue(history: number[], round: number): boolean {
+export function shouldContinue(history: (number | string[])[], round: number): boolean {
   if (round >= MAX_ROUNDS) return false;
   if (history.length < 2) return true;
-  return history[history.length - 1] < history[history.length - 2];
+  const [before, now] = history.slice(-2).map((h) => (typeof h === "number" ? { n: h, key: "" } : { n: h.length, key: [...h].sort().join("\n") }));
+  // Fewer failures, or the same failures measurably moved (EC-00069: an abstract cut from 281 to 260 words
+  // still reads as one failure, and one more round finishes it). Nothing moved: stop.
+  return now.n < before.n || (now.n === before.n && now.key !== before.key);
 }
 
 // ─── What Claude is asked ────────────────────────────────────────────────────

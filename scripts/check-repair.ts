@@ -55,6 +55,8 @@ check("the builder hyphenates en-dash compounds", fixSentenceDashes("a train–t
 check("round 1 always runs", shouldContinue([5], 0));
 check("a round that shrank the failures earns another", shouldContinue([5, 3], 1));
 check("a round that fixed nothing ends it", !shouldContinue([5, 5], 1) && !shouldContinue([5, 6], 1));
+check("the same failure, measurably moved, earns another round", shouldContinue([["PQ3: 281 words"], ["PQ3: 260 words"]], 1));
+check("the same failure, unchanged, ends it", !shouldContinue([["PQ3: 260 words"], ["PQ3: 260 words"]], 1));
 check(`never more than ${MAX_ROUNDS} rounds`, !shouldContinue([9, 7, 5, 3], MAX_ROUNDS));
 
 // Claude's reply

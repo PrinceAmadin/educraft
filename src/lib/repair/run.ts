@@ -76,11 +76,11 @@ async function spentSince(usage: RepairTarget["usage"], since: Date): Promise<nu
  */
 export async function runRepairLoop(t: RepairTarget, by: string): Promise<RepairLog> {
   const log: RepairLog = { at: new Date().toISOString(), status: "running", rounds: [], left: [], by };
-  const history: number[] = [];
+  const history: string[][] = [];
   try {
     for (let round = 1; ; round++) {
       const { doc, fixable, open } = await t.load();
-      history.push(open.length);
+      history.push(open);
       log.left = open;
       if (!open.length) {
         log.status = "passed";

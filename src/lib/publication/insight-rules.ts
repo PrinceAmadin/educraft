@@ -108,8 +108,12 @@ export function readFindings(raw: unknown, pictures: PictureLabel[]): Pick<Paper
   return { contribution, findings };
 }
 
-/** The findings a plan must carry: the strongest three rated 4 or 5. */
-export const mustCarry = (ins: PaperInsights | null): Finding[] => (ins?.findings ?? []).filter((f) => f.strength >= 4).slice(0, 3);
+/**
+ * The findings a plan must carry: every one rated 4 or 5, up to five. Three left EC-00069's robustness and
+ * validation analyses out (ranked 4th to 7th), and the reviewer asked for them back (18 Dec 2026).
+ */
+export const MUST_CARRY = 5;
+export const mustCarry = (ins: PaperInsights | null): Finding[] => (ins?.findings ?? []).filter((f) => f.strength >= 4).slice(0, MUST_CARRY);
 
 /** Why a figure may not go in the paper, or null. `appScreens` counts screens already chosen. */
 export function figureRefusal(label: PictureLabel | undefined, appScreens: number): string | null {
