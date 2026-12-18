@@ -74,15 +74,20 @@ function subMultiset(a: string[], b: string[]): boolean {
  * length, a number the report does not state).
  */
 export function lockViolation(p: Pick<RepairPatch, "find" | "replace">, mayDrop: ReadonlySet<string>): string | null {
-  for (const [name, re] of [["numbers", NUMBER], ["citations", CITATION]] as const) {
-    const before = tokens(p.find, re);
-    const after = tokens(p.replace, re);
-    if (!subMultiset(before, after)) return `it adds or changes ${name === "numbers" ? "a number" : "a citation"}`;
-    if (after.length < before.length && !mayDrop.has(name)) return `it removes ${name === "numbers" ? "a number" : "a citation"}`;
-  }
+  // Most specific first, so the reason given is the real one (a citation or a picture size holds digits too).
   const lines = p.find.split("\n");
   if (lines.some((l) => PROTECTED_LINE.test(l)) || p.replace.split("\n").some((l) => PROTECTED_LINE.test(l))) return "it touches a heading, table, figure or equation line";
   if (p.replace.split("\n").length > lines.length + 1) return "it adds paragraphs: a repair is an edit, not a rewrite";
+  const citesBefore = tokens(p.find, CITATION);
+  const citesAfter = tokens(p.replace, CITATION);
+  if (!subMultiset(citesBefore, citesAfter)) return "it adds or changes a citation";
+  if (citesAfter.length < citesBefore.length && !mayDrop.has("citations")) return "it removes a citation";
+  // Numbers outside citations: a citation's year is judged by the citation lock.
+  const strip = (t: string) => t.replace(CITATION, " ");
+  const numsBefore = tokens(strip(p.find), NUMBER);
+  const numsAfter = tokens(strip(p.replace), NUMBER);
+  if (!subMultiset(numsBefore, numsAfter)) return "it adds or changes a number";
+  if (numsAfter.length < numsBefore.length && !mayDrop.has("numbers")) return "it removes a number";
   return null;
 }
 
