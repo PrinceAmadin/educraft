@@ -31,6 +31,7 @@ import {
   hasAiDeclaration,
   journalNotes,
   mergeProposals,
+  journalSections,
   missingRules,
   paperReleaseProblems,
   paperStatements,
@@ -44,7 +45,7 @@ import {
   type JournalRules,
   type PaperJournal,
 } from "../src/lib/publication/journal-rules";
-import { PAPER_TEXT, checkPaper, limitsFor, validatePaperPlan, type PaperPlan } from "../src/lib/publication/paper-rules";
+import { PAPER_TEXT, checkPaper, limitsFor, paperSectionsFor, validatePaperPlan, type PaperPlan } from "../src/lib/publication/paper-rules";
 import { readDocxParts, runFormattingChecks } from "../src/lib/quality/formatting-checks";
 import { JOURNAL_STARTERS } from "./data/journal-starters";
 
@@ -176,6 +177,29 @@ check("the prompt keeps characters as characters", /Never turn characters into w
 check("a paper silent on simulated data fails", judged({}, body.replace("The data were simulated for 35 mice, as", "As"))("SIM") === "FAIL");
 check("too many words fails for a journal with a limit", judged({}, `${body}\n\n${words(3000)}`)("PQ12") === "FAIL");
 check("an older paper gets none of the new checks", (() => { const o = judged({}, body, null); return !o("SIM") && !o("JT") && !o("JA") && !o("JH") && !o("JP"); })());
+
+// ── A journal's own main sections (NIJOTECH, 18 Dec 2026) ───────────────────
+const NIJO_LIST = ["Title", "Authors' names, affiliations and contact details", "Abstract", "Keywords (placed immediately under the Abstract)", "Introduction", "Methodology", "Results and Discussion", "Conclusion", "References"];
+const FOUR = ["INTRODUCTION", "METHODOLOGY", "RESULTS AND DISCUSSION", "CONCLUSION"];
+const JS: PaperJournal = { ...J, rules: { ...J.rules, ...rulesOf({ sections: NIJO_LIST, sectionNotes: "No separate literature review section; the objectives at the end of the Introduction." }) } };
+check("the guide's list keeps only the body sections, in capitals", JSON.stringify(journalSections(JS)) === JSON.stringify(FOUR), journalSections(JS));
+check("an unconfirmed list is not used", journalSections({ ...J, rules: { ...J.rules, ...rulesOf({ sections: NIJO_LIST }, false) } }) === null);
+check("two sections, or one that does not open with the introduction, is not used", journalSections(journal({ sections: ["Introduction", "Conclusion"] })) === null && journalSections(journal({ sections: ["Methods", "Results", "Discussion", "Conclusion"] })) === null);
+check("a journal's sections replace the discipline's", paperSectionsFor("ENGINEERING", JS).join("|") === FOUR.join("|") && paperSectionsFor("ENGINEERING", J).length === 5);
+const planFour = (titles: string[]) => validatePaperPlan({ ...raw, sections: titles.map((title) => ({ title, covers: "what it covers", words: 1000 })) }, { sections: FOUR, sourceText: SOURCE, journal: JS });
+check("a plan in the journal's four sections is accepted", planFour(FOUR).problems.length === 0, planFour(FOUR).problems);
+check("a fifth section is refused", /needs exactly 4/.test(planFour([...FOUR.slice(0, 3), "DISCUSSION", "CONCLUSION"]).problems.join(" ")));
+check("a renamed section is refused, naming the journal", /must be titled "METHODOLOGY", as The Test Journal sets it/.test(planFour(["INTRODUCTION", "DESIGN METHODOLOGY", "RESULTS AND DISCUSSION", "CONCLUSION"]).problems.join(" ")));
+const corr = PAPER_TEXT.corrections({ sections: FOUR, technical: true, journal: JS.name });
+check("Claude is told the four titles and why", /The 4 major sections, in this order, with these titles: INTRODUCTION, METHODOLOGY, RESULTS AND DISCUSSION, CONCLUSION/.test(corr) && /because The Test Journal sets them/.test(corr) && /Never add another major section/.test(corr));
+check("the plan instruction counts the journal's sections", /across the 4 major sections/.test(PAPER_TEXT.planInstruction({ focus: null, previous: [], target: 4000, limits: L, sections: 4 })));
+check("the notes carry what the guide says about the sections", /No separate literature review section/.test(journalNotes(JS, L, false) ?? ""));
+const four = planFour(FOUR).plan;
+const bodyFour = body.replace("[H2] LITERATURE REVIEW\n", "");
+const pq5 = (b: string) => checkPaper({ plan: four, body: b, sourceText: SOURCE, journal: JS }).find((c) => c.id === "PQ5");
+check("PQ5 passes a paper in the journal's four sections", pq5(bodyFour)?.status === "PASS", pq5(bodyFour));
+check("PQ5 fails one that kept a fifth", pq5(body)?.status === "FAIL");
+check("the reader knows the two new rules", JOURNAL_RULES.some((r) => r.key === "sections") && /- sections:/.test(guidePrompt()) && /- sectionNotes:/.test(guidePrompt()));
 
 // ── What Claude is told ──────────────────────────────────────────────────────
 const notes = journalNotes(J, L, true) ?? "";

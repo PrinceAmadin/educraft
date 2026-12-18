@@ -17,7 +17,7 @@
 
 import { EVIDENCE_KINDS, figureRefusal, mustCarry, type PaperInsights } from "./insight-rules";
 import type { SectionKey } from "@/lib/generation/department-map";
-import { abstractParts, highlightLimits, paperLimits, paperStatements, ruleList, saysSimulated, admitsSimulated, type PaperJournal, type PaperLimits } from "./journal-rules";
+import { abstractParts, highlightLimits, journalSections, paperLimits, paperStatements, ruleList, saysSimulated, admitsSimulated, type PaperJournal, type PaperLimits } from "./journal-rules";
 import { citationsIn, findPlaceholders, referencesForCitation } from "@/lib/assembly/text-rules";
 
 // ─── Sizes ───────────────────────────────────────────────────────────────────
@@ -29,7 +29,6 @@ export const KEYWORD_BAND = { min: 5, max: 8 } as const;
 export const PAPER_WORDS = { min: 2800, target: 4000, max: 6000 } as const;
 /** A part is one streamed call; the same ceiling as a chapter part, well inside one slice. */
 export const PART_WORD_LIMIT = 2200;
-export const MAX_PAPER_SECTIONS = 5;
 /** The limits a paper is held to: the house's, with its journal's confirmed ones in their place. */
 export const limitsFor = (journal: PaperJournal | null = null): PaperLimits => paperLimits(journal, { abstract: ABSTRACT_BAND, keywords: KEYWORD_BAND, words: PAPER_WORDS });
 /** A paper with results carries the report's own figures; past this many it reads as a gallery. */
@@ -41,8 +40,13 @@ export const IMAGE_MARKER = /^\[IMAGE:\s*[^|\]]+?\s*\|\s*\d{1,5}x\d{1,5}\s*\]$/;
 
 // ─── Section titles per discipline ───────────────────────────────────────────
 
-/** The founder's template is an engineering paper; other disciplines keep its five-part shape with their own titles. */
-export function paperSectionsFor(section: SectionKey | "LAW" | null): string[] {
+/**
+ * The founder's template is an engineering paper; other disciplines keep its five-part shape with their
+ * own titles. A journal that sets its own main headings (a confirmed "sections" rule) replaces them.
+ */
+export function paperSectionsFor(section: SectionKey | "LAW" | null, journal: PaperJournal | null = null): string[] {
+  const own = journalSections(journal);
+  if (own) return own;
   switch (section) {
     case "ENGINEERING":
     case "COMPUTER_SCIENCE":
@@ -67,14 +71,14 @@ const REPLY_WITH_TEXT = "Reply with the text only: no preamble, no closing remar
 
 export const PAPER_TEXT = {
   /** Appended after the founder's template. Where the two differ, these notes win. */
-  corrections: (p: { sections: string[]; technical: boolean }) =>
+  corrections: (p: { sections: string[]; technical: boolean; journal?: string | null }) =>
     [
       "HOW EDUCRAFT RUNS THIS TEMPLATE",
       "These notes override the template wherever the two differ.",
       "",
-      "1. You write the paper in stages, not in one reply. First you call the record_paper_plan tool with the whole plan: the focus, the title, the authors, the abstract, the keywords, the five sections with their word targets, and the works the paper will cite. Then you are asked for the sections a part at a time. Do not produce a .docx, a download link or any delivery message, and do not describe what you are about to do.",
+      `1. You write the paper in stages, not in one reply. First you call the record_paper_plan tool with the whole plan: the focus, the title, the authors, the abstract, the keywords, the ${p.sections.length} major sections with their word targets, and the works the paper will cite. Then you are asked for the sections a part at a time. Do not produce a .docx, a download link or any delivery message, and do not describe what you are about to do.`,
       "2. EduCraft builds the Word file itself from your text: the US Letter page, the margins, the two-column layout, the fonts and sizes, the numbering of the major headings (I., II.) and sub-headings (A., B.), the numbering of equations, tables and figures, the three-line tables, the native Word equations, the title block and the reference list. Write none of that layout yourself and never number a heading.",
-      `3. The five major sections, in this order, with these titles: ${p.sections.join(", ")}. Keep these exact titles; the template's own titles are replaced by these for this discipline.`,
+      `3. The ${p.sections.length} major sections, in this order, with these titles: ${p.sections.join(", ")}. Keep these exact titles; the template's own titles are replaced by these${p.journal ? ` because ${p.journal} sets them` : " for this discipline"}. Never add another major section.`,
       p.technical
         ? "4. Write formal, concise engineering prose in British English."
         : "4. Write formal academic prose suited to the discipline, in British English. Where the template speaks of design calculations, simulations or prototypes, read it as the study's own method, data and analysis: a survey, an experiment, a case study, a legal or textual analysis, whatever the report actually did.",
@@ -102,7 +106,7 @@ export const PAPER_TEXT = {
     "No title, no abstract, no keywords and no reference list in these parts: they come from the plan.",
   ].join("\n"),
 
-  planInstruction: (p: { focus: string | null; previous: { n: number; title: string; focus: string }[]; target: number; limits?: PaperLimits }) =>
+  planInstruction: (p: { focus: string | null; previous: { n: number; title: string; focus: string }[]; target: number; limits?: PaperLimits; sections?: number }) =>
     [
       "PLAN THE PAPER",
       p.focus
@@ -114,9 +118,9 @@ export const PAPER_TEXT = {
             ...p.previous.map((x) => `- Paper ${x.n}: "${x.title}" (focus: ${x.focus})`),
           ]
         : []),
-      `Aim for about ${p.target.toLocaleString("en-GB")} words of body across the five sections (each between 200 and 2,000), an abstract of ${(p.limits ?? limitsFor()).abstract.min}-${(p.limits ?? limitsFor()).abstract.max} words and ${(p.limits ?? limitsFor()).keywords.min}-${(p.limits ?? limitsFor()).keywords.max} keywords.`,
+      `Aim for about ${p.target.toLocaleString("en-GB")} words of body across the ${p.sections ?? 5} major sections (each between 200 and 2,000), an abstract of ${(p.limits ?? limitsFor()).abstract.min}-${(p.limits ?? limitsFor()).abstract.max} words and ${(p.limits ?? limitsFor()).keywords.min}-${(p.limits ?? limitsFor()).keywords.max} keywords.`,
       "List in \"references\" every work the paper will cite, each copied from the report's own reference list: authors as \"Surname, I.; Surname, I.\" (every author the report names; \"et al.\" only where the report itself stops), the year, the full title, and in \"venue\" the journal with its volume, issue and pages as the report gives them (\"Nigerian Journal of Technology, 37(1), 240-248\") or, for a book, \"4th ed. Hoboken: John Wiley and Sons\"; the DOI when the report gives one.",
-      "List in \"figures\" the report's own figures the paper carries: usually 3 to 6 for a paper with results (schematics, block diagrams, simulated or measured responses, charts of the findings), fewer only when the report has none the paper discusses. Each picture in the report is a line [IMAGE: … | WxH] with its caption just below it: copy that marker line exactly, write the caption as the paper will print it, and give the section (1 to 5) that shows and discusses it.",
+      `List in "figures" the report's own figures the paper carries: usually 3 to 6 for a paper with results (schematics, block diagrams, simulated or measured responses, charts of the findings), fewer only when the report has none the paper discusses. Each picture in the report is a line [IMAGE: … | WxH] with its caption just below it: copy that marker line exactly, write the caption as the paper will print it, and give the section (1 to ${p.sections ?? 5}, its place in the plan) that shows and discusses it.`,
       "Call record_paper_plan now.",
     ].join("\n"),
 
@@ -165,7 +169,7 @@ export const PAPER_TEXT = {
 
 export const PAPER_PLAN_TOOL = {
   name: "record_paper_plan",
-  description: "Record the plan of the journal paper: focus, title block, abstract, keywords, the five sections and the works it cites.",
+  description: "Record the plan of the journal paper: focus, title block, abstract, keywords, the major sections and the works it cites.",
   input_schema: {
     type: "object",
     properties: {
@@ -197,7 +201,7 @@ export const PAPER_PLAN_TOOL = {
           properties: {
             marker: { type: "string", description: "The report's picture line, copied exactly: [IMAGE: word/media/image12.png | 553x427]" },
             caption: { type: "string", description: "The caption as the paper prints it, without the \"Figure n:\" label." },
-            section: { type: "integer", description: "The section (1 to 5) that shows and discusses it." },
+            section: { type: "integer", description: "The section that shows and discusses it: its place in the plan, from 1." },
           },
           required: ["marker", "caption", "section"],
         },
@@ -233,7 +237,7 @@ export interface PaperFigure {
   /** The report's own picture line, exactly: the builder reads the picture back from the report by it. */
   marker: string;
   caption: string;
-  /** 1 to 5. */
+  /** The section's place in the plan, from 1. */
   section: number;
 }
 
@@ -426,26 +430,31 @@ export function validatePaperPlan(raw: unknown, ctx: { sections: string[]; sourc
       covers: str(x.covers),
     };
   });
-  if (sections.length !== MAX_PAPER_SECTIONS) {
+  const n = ctx.sections.length;
+  const setByJournal = !!journalSections(ctx.journal ?? null);
+  if (sections.length !== n) {
     problems.push(
       sections.length
-        ? `The plan has ${sections.length} major sections; it needs exactly five: ${ctx.sections.join(", ")}.`
-        : `No sections could be read (the "sections" field held ${received(r.sections)}). Send the five sections as a list of objects: ${ctx.sections.join(", ")}.`,
+        ? `The plan has ${sections.length} major sections; it needs exactly ${n}: ${ctx.sections.join(", ")}.`
+        : `No sections could be read (the "sections" field held ${received(r.sections)}). Send the ${n} sections as a list of objects: ${ctx.sections.join(", ")}.`,
     );
   } else {
-    // The founder's shape: the first is the introduction and the last the conclusion. The middle three
-    // may take a closer title, but the planned titles were given, so a different one is a note.
-    if (!/^INTRODUCTION\b/.test(sections[0].title)) problems.push("Section I must be INTRODUCTION.");
-    if (!/^CONCLUSION/.test(sections[4].title)) problems.push("Section V must be the CONCLUSION.");
-    for (let i = 0; i < 5; i++) {
-      if (sections[i].title !== ctx.sections[i]) notes.push(`Section ${i + 1} is titled "${sections[i].title}" rather than "${ctx.sections[i]}".`);
+    // The founder's shape: the first is the introduction and the last the conclusion. The middle ones
+    // may take a closer title, but the planned titles were given, so a different one is a note; a
+    // journal's own headings are its rule, so there a different one sends the plan back.
+    if (!/^INTRODUCTION\b/.test(sections[0].title)) problems.push("The first section must be INTRODUCTION.");
+    if (!/^CONCLUSION/.test(sections[n - 1].title)) problems.push("The last section must be the CONCLUSION.");
+    for (let i = 0; i < n; i++) {
+      if (sections[i].title === ctx.sections[i]) continue;
+      if (setByJournal) problems.push(`Section ${i + 1} must be titled "${ctx.sections[i]}", as ${ctx.journal!.name} sets it, not "${sections[i].title}".`);
+      else notes.push(`Section ${i + 1} is titled "${sections[i].title}" rather than "${ctx.sections[i]}".`);
     }
   }
   for (const s of sections) {
     if (s.words < 150 || s.words > 2500) problems.push(`${s.title || "A section"} is planned at ${s.words} words; each section needs 150 to 2,500.`);
   }
   const total = sections.reduce((a, s) => a + s.words, 0);
-  if (sections.length === MAX_PAPER_SECTIONS && (total < W.min || total > W.max)) {
+  if (sections.length === n && (total < W.min || total > W.max)) {
     problems.push(`The sections add up to ${total.toLocaleString("en-GB")} words; ${ctx.journal?.id ? ctx.journal.name : "a paper of five to eight pages"} needs ${W.min.toLocaleString("en-GB")} to ${W.max.toLocaleString("en-GB")}.`);
   }
 
@@ -490,7 +499,7 @@ export function validatePaperPlan(raw: unknown, ctx: { sections: string[]; sourc
       notes.push(`Only the first ${MAX_PAPER_FIGURES} figures were kept.`);
       break;
     }
-    figures.push({ marker, caption: str(x.caption).replace(/^(?:Fig(?:ure)?\.?\s*\d+(?:\.\d+)*[.:]?\s*)/i, "") || "[Caption]", section: section >= 1 && section <= 5 ? section : 4 });
+    figures.push({ marker, caption: str(x.caption).replace(/^(?:Fig(?:ure)?\.?\s*\d+(?:\.\d+)*[.:]?\s*)/i, "") || "[Caption]", section: section >= 1 && section <= n ? section : Math.max(1, n - 1) });
   }
   if (!sourceLines && listOf(r.figures).length) notes.push("The report came as a PDF, so its figures cannot be carried: the specialist inserts them.");
   if (sourceLines && pictures >= FIGURES_EXPECTED_FROM && !figures.length) {
@@ -859,9 +868,9 @@ export function checkPaper({ plan, body, sourceText, journal = null }: PaperChec
   const planned = plan.sections.map((s) => s.title);
   const missing = planned.filter((t) => !headings.includes(t));
   out.push(
-    headings.length === 5 && !missing.length
-      ? check("PQ5", "Five major sections", "PASS", headings.join(" · "))
-      : check("PQ5", "Five major sections", "FAIL", `The paper has ${headings.length} major sections.`, missing.map((t) => `Missing: ${t}`)),
+    headings.length === planned.length && !missing.length
+      ? check("PQ5", "Major sections", "PASS", headings.join(" · "))
+      : check("PQ5", "Major sections", "FAIL", `The paper has ${headings.length} major sections; its plan has ${planned.length}.`, missing.map((t) => `Missing: ${t}`)),
   );
 
   const words = wordsIn(body.replace(/\[[^\]]*\]/g, " "));

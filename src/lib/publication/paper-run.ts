@@ -187,7 +187,7 @@ export async function startPaper(input: { projectDbId: string; paper: number; fo
   }
   const section = sectionOf(project);
   const own = journalNotes(journal, limitsFor(journal), saysSimulated(source.text));
-  const promptText = [await paperTemplate(), PAPER_TEXT.corrections({ sections: paperSectionsFor(section), technical: isTechnicalSection(section) }), PAPER_TEXT.outputFormat, ...(own ? [own] : [])].join("\n\n");
+  const promptText = [await paperTemplate(), PAPER_TEXT.corrections({ sections: paperSectionsFor(section, journal), technical: isTechnicalSection(section), journal: journal.id ? journal.name : null }), PAPER_TEXT.outputFormat, ...(own ? [own] : [])].join("\n\n");
 
   const data = {
     status: "PENDING" as const,
@@ -308,12 +308,12 @@ async function planStep(run: PaperRun, project: PaperProject, lease: Lease, dead
   const user: ClaudeContentBlock[] = [
     await sourceBlock(run),
     { type: "text", text: brief(project, run) },
-    { type: "text", text: [PAPER_TEXT.planInstruction({ focus: run.requestedFocus, previous: await otherPlans(run), target: limitsFor(journal).words.target, limits: limitsFor(journal) }), insightsForPlan(insights), ...(refused.length ? [PAPER_TEXT.planRefused(refused)] : [])].filter(Boolean).join("\n\n") },
+    { type: "text", text: [PAPER_TEXT.planInstruction({ focus: run.requestedFocus, previous: await otherPlans(run), target: limitsFor(journal).words.target, limits: limitsFor(journal), sections: paperSectionsFor(sectionOf(project), journal).length }), insightsForPlan(insights), ...(refused.length ? [PAPER_TEXT.planRefused(refused)] : [])].filter(Boolean).join("\n\n") },
   ];
   const result = await call(run, user, { plan: true, maxTokens: 16_000, deadline, step: `paper${run.paperNumber}_plan` });
   const tool = result.toolCalls.find((t) => t.name === PAPER_PLAN_TOOL.name);
   if (!tool) throw new Error("The reply recorded no plan.");
-  const checked = validatePaperPlan(tool.input, { sections: paperSectionsFor(sectionOf(project)), sourceText: run.sourceKind === "TEXT" ? run.sourceText : null, journal, insights });
+  const checked = validatePaperPlan(tool.input, { sections: paperSectionsFor(sectionOf(project), journal), sourceText: run.sourceKind === "TEXT" ? run.sourceText : null, journal, insights });
   const blocking = blockingProblems(checked, prior?.refusals ?? 0);
   if (blocking.length) {
     const refusals = (prior?.refusals ?? 0) + 1;

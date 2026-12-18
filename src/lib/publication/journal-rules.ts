@@ -53,6 +53,8 @@ export const JOURNAL_RULES = [
   { key: "highlightMaxChars", label: "Characters in a highlight, most", hint: "Spaces included.", kind: "number", min: 30, max: 300 },
   { key: "maxWords", label: "Paper, most words", hint: "", kind: "number", min: 1500, max: 20000 },
   { key: "maxPages", label: "Paper, most pages", hint: "Checked by a person in Word: HQ cannot count typeset pages.", kind: "number", min: 2, max: 60 },
+  { key: "sections", label: "Main sections, in order", hint: "Only when the guide sets the main headings, e.g. Introduction, Methodology, Results and Discussion, Conclusion. Title, abstract, keywords and references are not sections. Left empty, HQ uses its own five for the discipline.", kind: "list" },
+  { key: "sectionNotes", label: "What the guide says about the sections", hint: "e.g. no separate literature review; the objectives at the end of the Introduction; no sub-headings in the Introduction.", kind: "text" },
   { key: "declarations", label: "Statements it must carry", hint: "Funding, Competing interests, Data availability, Ethics approval, Author contributions.", kind: "list" },
   { key: "reviewType", label: "Peer review", hint: "Single or double anonymous. Double anonymous: take the authors' names off in Word before it is sent.", kind: "text" },
   { key: "fees", label: "Fees", hint: "What the authors pay the journal. Never part of EduCraft's price.", kind: "text" },
@@ -216,6 +218,27 @@ export const ruleNumber = (j: PaperJournal | null, key: JournalRuleKey): number 
   const v = confirmedValue(j, key);
   return typeof v === "number" ? v : null;
 };
+/** A journal may set from three to eight main sections; outside that, HQ keeps its own five. */
+export const SECTION_COUNT = { min: 3, max: 8 } as const;
+/** Parts of a manuscript a guide lists beside its sections that are not body sections: HQ builds them itself. */
+const NOT_A_SECTION = /^(?:title|authors?\b|author'?s'?\s+names?|affiliations?|abstract|keywords?|key\s*words|references?|bibliography|acknowledge?ments?|appendi(?:x|ces)|declarations?|highlights|graphical abstract|funding|conflicts? of interest|competing interests?|data availability|author contributions?)/i;
+
+/**
+ * The main headings this journal sets, in order and in capitals, or null when it sets none (or a list
+ * HQ cannot write to). Only a confirmed rule counts.
+ */
+export function journalSections(j: PaperJournal | null): string[] | null {
+  if (!j?.rules.sections?.confirmed) return null;
+  const titles = ruleList(j, "sections")
+    .map((t) => t.replace(/\s*\(.*?\)\s*/g, " ").replace(/^[\dIVX]+[.)]\s*/i, "").replace(/\s+/g, " ").trim())
+    .filter((t) => t && !NOT_A_SECTION.test(t))
+    .map((t) => t.toUpperCase());
+  const unique = [...new Set(titles)];
+  if (unique.length < SECTION_COUNT.min || unique.length > SECTION_COUNT.max) return null;
+  if (!/^INTRODUCTION\b/.test(unique[0]) || !/^CONCLUSION/.test(unique[unique.length - 1])) return null;
+  return unique;
+}
+
 export const ruleList = (j: PaperJournal | null, key: JournalRuleKey): string[] => {
   const v = confirmedValue(j, key);
   return Array.isArray(v) ? v : [];
@@ -440,6 +463,8 @@ export function journalNotes(j: PaperJournal | null, limits: PaperLimits, simula
     if (limits.titleMaxWords) lines.push(`Title: at most ${limits.titleMaxWords} words.`);
     const h = highlightLimits(j);
     if (h) lines.push(`Highlights: ${h.min} to ${h.max}, each at most ${h.chars} characters with spaces, each one finding of the study. Put them in "highlights".`);
+    const notes = j.rules.sectionNotes?.confirmed ? String(j.rules.sectionNotes.value) : null;
+    if (notes) lines.push(`What ${j.name} asks of the sections: ${notes}`);
     lines.push(`Body: about ${limits.words.target.toLocaleString("en-GB")} words, never more than ${limits.words.max.toLocaleString("en-GB")}.`);
   }
   if (j) lines.push("EduCraft's builder adds the statement on the use of AI itself, where the journal wants it: do not write one.");
