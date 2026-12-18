@@ -63,6 +63,7 @@ import {
   GENERAL_MANUSCRIPT,
   JOURNAL_TEXT,
   abstractParts,
+  journalHeadingNumbers,
   journalLayout,
   journalNotes,
   journalReferenceStyle,
@@ -528,7 +529,7 @@ async function paperInput(run: PaperRun): Promise<AssemblyInput> {
     mode: null,
     section: null,
     documentFormat: "PUBLICATION",
-    paper: { authors: plan.authors, affiliation: plan.affiliation, correspondingEmail: plan.correspondingEmail, abstract, keywords: plan.keywords, layout: journalLayout(journal), references: journalReferenceStyle(journal), abstractParts: abstractParts(abstract, ruleList(journal, "abstractHeadings")), statements: paperStatements(journal) },
+    paper: { authors: plan.authors, affiliation: plan.affiliation, correspondingEmail: plan.correspondingEmail, abstract, keywords: plan.keywords, layout: journalLayout(journal), headingNumbers: journalHeadingNumbers(journal), references: journalReferenceStyle(journal), abstractParts: abstractParts(abstract, ruleList(journal, "abstractHeadings")), statements: paperStatements(journal) },
     // Author-date in the text (Pozar, 2012); the reference list is built in the accepted papers' own
     // form by the journal builder (journalReference), whatever style the report used.
     referencingStyle: "APA_7TH",

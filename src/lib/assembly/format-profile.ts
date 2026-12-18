@@ -232,8 +232,13 @@ export const FORMAT_PROFILES: Record<FormatProfileId, FormatProfile> = {
  * always has; `documentFormat` is a second axis, because a publication exists in every department
  * and so cannot be derived from the section at all.
  */
-export function formatProfileFor(input: { section?: string | null; documentFormat?: "REPORT" | "PUBLICATION" | "ENT" | null; paper?: { layout?: "SINGLE" | "IEEE" | null } | null }): FormatProfile {
-  if (input.documentFormat === "PUBLICATION") return input.paper?.layout === "SINGLE" ? JOURNAL_SINGLE_PROFILE : input.paper?.layout === "IEEE" ? JOURNAL_IEEE_PROFILE : PUBLICATION_PROFILE;
+export function formatProfileFor(input: { section?: string | null; documentFormat?: "REPORT" | "PUBLICATION" | "ENT" | null; paper?: { layout?: "SINGLE" | "IEEE" | null; headingNumbers?: "ARABIC" | "ROMAN" | null } | null }): FormatProfile {
+  if (input.documentFormat === "PUBLICATION") {
+    const base = input.paper?.layout === "SINGLE" ? JOURNAL_SINGLE_PROFILE : input.paper?.layout === "IEEE" ? JOURNAL_IEEE_PROFILE : PUBLICATION_PROFILE;
+    // A journal may set its own heading numbers over its layout's (AJERD: two columns, 1. INTRODUCTION).
+    const wanted = input.paper?.headingNumbers === "ARABIC" ? "decimal" : input.paper?.headingNumbers === "ROMAN" ? "roman-letter" : null;
+    return wanted && wanted !== base.headingNumbering ? { ...base, headingNumbering: wanted } : base;
+  }
   if (input.documentFormat === "ENT") return ENT_PROFILE;
   return input.section === "ENGINEERING" ? ENGINEERING_PROFILE : FYP_PROFILE;
 }

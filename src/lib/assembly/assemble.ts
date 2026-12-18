@@ -150,6 +150,8 @@ export interface AssemblyInput {
     keywords: string[];
     /** The journal's layout (journal-rules.ts); null or absent = the general manuscript. */
     layout?: "SINGLE" | "IEEE" | null;
+    /** The journal's heading numbers over its layout's; null = the layout's own. */
+    headingNumbers?: "ARABIC" | "ROMAN" | null;
     /** The journal's reference style; null or absent = the accepted papers' own form. */
     references?: "APA_7TH" | "VANCOUVER" | "IEEE" | null;
     /** A structured abstract, part by part. */

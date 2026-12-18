@@ -359,13 +359,17 @@ void (async () => {
     ["single-apa", journal({ ...Object.fromEntries(Object.entries(J.rules).map(([k, r]) => [k, r!.value])), referenceStyle: "APA_7TH" })],
     ["single-methods", journal({ ...Object.fromEntries(Object.entries(J.rules).map(([k, r]) => [k, r!.value])), aiPlacement: "METHODS" })],
     ["ieee", journal({ layout: "IEEE", referenceStyle: "IEEE", abstractMaxWords: 250, aiDeclaration: "In the acknowledgements", aiPlacement: "ACKNOWLEDGMENTS" })],
+    // AJERD (18 Dec 2026): two columns, but 1. INTRODUCTION; numbered references.
+    ["two-col-arabic", journal({ layout: "IEEE", headingNumbers: "ARABIC", referenceStyle: "VANCOUVER", abstractMaxWords: 300, aiDeclaration: "Disclose AI use", aiPlacement: "ACKNOWLEDGMENTS" })],
+    ["single-roman", journal({ ...Object.fromEntries(Object.entries(J.rules).map(([k, r]) => [k, r!.value])), headingNumbers: "ROMAN" })],
   ] as const) {
+    const numbers = (j.rules.headingNumbers?.value as "ARABIC" | "ROMAN" | undefined) ?? null;
     const style = (j.rules.referenceStyle?.value as "APA_7TH" | "IEEE" | "VANCOUVER" | undefined) ?? null;
     const layout = (j.rules.layout?.value as "SINGLE" | "IEEE" | undefined) ?? null;
     const input: AssemblyInput = {
       projectCode: "EC-JOURNAL-CHECK", title: ok.plan.title, student: { name: "Ada Obi", matric: null }, university: "University of Lagos", faculty: "", department: "Computer Science", supervisor: null, hod: null,
       submission: new Date("2026-12-15T12:00:00Z"), dedication: { type: null, details: null }, acknowledgementNote: null, mode: null, section: null, documentFormat: "PUBLICATION",
-      paper: { authors: ok.plan.authors, affiliation: ok.plan.affiliation, correspondingEmail: null, abstract: structured, keywords: ok.plan.keywords, layout, references: style, abstractParts: abstractParts(structured, (j.rules.abstractHeadings?.value as string[]) ?? []), statements: paperStatements(j) },
+      paper: { authors: ok.plan.authors, affiliation: ok.plan.affiliation, correspondingEmail: null, abstract: structured, keywords: ok.plan.keywords, layout, headingNumbers: numbers, references: style, abstractParts: abstractParts(structured, (j.rules.abstractHeadings?.value as string[]) ?? []), statements: paperStatements(j) },
       referencingStyle: "APA_7TH", citationPlacement: "NOT_APPLICABLE", thematicTitles: { chapter3: null, chapter4: null }, chapters: [{ number: 1, text: body }], references: refs, includePrelims: false,
     };
     const profile = formatProfileFor(input);
@@ -387,8 +391,11 @@ void (async () => {
     if (place === "METHODS") check(`${name}: it closes the Methods section`, at > text.search(/\n\d\. .*method/i) && at < text.search(/\n\d\. Results/i) && !aiDeclarationInPlace(text, "ACKNOWLEDGMENTS"), text.slice(at - 200, at + 400));
     else check(`${name}: not where the Methods want it`, !aiDeclarationInPlace(text, "METHODS"));
     check(`${name}: both works are listed`, report.references.listed === 2, report.references.listed);
-    if (layout === "SINGLE") check(`${name}: numbered headings in sentence case`, text.includes("1. Introduction") && text.includes("2.1 Earlier work"), text.slice(0, 900));
-    if (layout === "IEEE") check(`${name}: Roman headings in capitals`, text.includes("I. INTRODUCTION"));
+    const arabic = numbers === "ARABIC" || (!numbers && layout === "SINGLE");
+    if (layout === "SINGLE" && arabic) check(`${name}: numbered headings in sentence case`, text.includes("1. Introduction") && text.includes("2.1 Earlier work"), text.slice(0, 900));
+    if (layout === "IEEE" && !arabic) check(`${name}: Roman headings in capitals`, text.includes("I. INTRODUCTION"));
+    if (numbers === "ARABIC") check(`${name}: the journal's Arabic numbers over the layout's Roman`, /\n1\. INTRODUCTION/i.test(text) && text.includes("2.1 ") && !/\nI\. INTRODUCTION/i.test(text), text.slice(0, 900));
+    if (numbers === "ROMAN") check(`${name}: the journal's Roman numbers over the layout's Arabic`, /\nI\. INTRODUCTION/i.test(text) && /\nA\. /.test(text) && !/\n1\. Introduction/.test(text), text.slice(0, 900));
     if (style === "IEEE" || style === "VANCOUVER") {
       check(`${name}: no author-year citation is left`, citationsIn(text.slice(0, text.toUpperCase().lastIndexOf("REFERENCES"))).length === 0, citationsIn(text.slice(0, text.toUpperCase().lastIndexOf("REFERENCES"))));
       check(`${name}: numbered through the text and the table`, text.includes("antennas [1].") && text.includes("Okafor et al. [2] report the same [2], [1]."));

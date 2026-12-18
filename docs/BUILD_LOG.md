@@ -1053,3 +1053,7 @@ Founder: confirming 10+ rules by hand per journal does not scale; a stronger mod
 - Cost measured live: ₦300 (Periodica, 18k-char guide) and ₦413 (Computers in Biology and Medicine, 71k chars) for rules + Scopus together.
 - `check:journal-profile` 191/191 (checker, guide files, Scopus judge).
 - 18 Dec, later: a rule a person TYPED but never confirmed is now checked like any proposal (confirmed/corrected with the guide's line; kept with a note when the guide is silent). Only person-CONFIRMED rules are untouched. ABUAD AIJNAS read from its official pages (journals.abuad.edu.ng/aijnas/authorguide, submissions, peer review); AJERD added and read from its pages + AJERD-Template.docx. HQ found AJERD's guide page (APA) and template (numbered [1]) disagree; published Vol 9 Iss 3 articles use numbered [n].
+
+## 18 Dec 2026 — Each journal chooses Arabic or Roman heading numbers
+
+Founder, after AJERD (two columns but "1. INTRODUCTION"): new journal rule `headingNumbers` (ARABIC / ROMAN, optional). Left blank, the layout keeps its own (two columns Roman I./A., single column Arabic 1./1.1). `formatProfileFor` overrides `headingNumbering` from `paper.headingNumbers` (passed by paper-run from the confirmed rule). `splitNumber` in text-rules now treats "A." / "IV." as a number, so the sentence-case check (AL4/H3) judges "A. Earlier work" correctly. check:journal-profile 215/215 (two-col-arabic = AJERD, single-roman). AJERD set to ARABIC.

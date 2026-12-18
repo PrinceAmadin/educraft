@@ -38,6 +38,7 @@ export const GUIDE_MAX_BYTES = 8 * 1024 * 1024;
 
 export const JOURNAL_RULES = [
   { key: "layout", label: "Page layout", hint: "IEEE journals use IEEE's two columns. Most Elsevier and Springer journals take a plain single-column manuscript.", kind: "choice", required: true, choices: [{ value: "SINGLE", label: "Single-column manuscript" }, { value: "IEEE", label: "IEEE two columns" }] },
+  { key: "headingNumbers", label: "Heading numbers", hint: "How the main headings are numbered: 1. INTRODUCTION or I. INTRODUCTION. Left blank, two columns use Roman (as IEEE does) and a single column uses Arabic.", kind: "choice", choices: [{ value: "ARABIC", label: "Arabic: 1. INTRODUCTION, 1.1 Subheading" }, { value: "ROMAN", label: "Roman: I. INTRODUCTION, A. Subheading" }] },
   { key: "referenceStyle", label: "References", hint: "Numbered [1] in order of appearance, or author and year.", kind: "choice", required: true, choices: [{ value: "VANCOUVER", label: "Numbered [1]" }, { value: "IEEE", label: "Numbered [1], IEEE style" }, { value: "APA_7TH", label: "Author and year, APA 7th" }] },
   { key: "abstractMaxWords", label: "Abstract, most words", hint: "The journal's limit in words. If its guide counts characters instead, the characters rule below is enough.", kind: "number", required: true, min: 50, max: 600 },
   { key: "abstractMaxChars", label: "Abstract, most characters", hint: "Only when the guide counts characters, not words (spaces included).", kind: "number", min: 300, max: 6000 },
@@ -254,6 +255,9 @@ export const ruleList = (j: PaperJournal | null, key: JournalRuleKey): string[] 
   return Array.isArray(v) ? v : [];
 };
 export const journalLayout = (j: PaperJournal | null): JournalLayout | null => (confirmedValue(j, "layout") as JournalLayout | null) ?? null;
+export type HeadingNumbers = "ARABIC" | "ROMAN";
+/** The journal's own heading numbers, when it sets them; null = the layout's own (Roman in two columns, Arabic in one). */
+export const journalHeadingNumbers = (j: PaperJournal | null): HeadingNumbers | null => (confirmedValue(j, "headingNumbers") as HeadingNumbers | null) ?? null;
 export const journalReferenceStyle = (j: PaperJournal | null): JournalReferenceStyle | null => (confirmedValue(j, "referenceStyle") as JournalReferenceStyle | null) ?? null;
 
 /** Characters in an English academic word with its space, used only to aim a limit in characters. */

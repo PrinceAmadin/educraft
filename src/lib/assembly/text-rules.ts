@@ -220,7 +220,10 @@ const KNOWN_ACRONYMS = new Set(["SPSS", "GDP", "ICT", "IT", "AI", "SME", "SMES",
 /** Splits "1.1 Background of the Study" into the number and the words. */
 function splitNumber(heading: string): { number: string; words: string } {
   const m = /^(\d+(?:\.\d+)*\.?)\s+(.*)$/.exec(heading.trim());
-  return m ? { number: m[1].replace(/\.$/, ""), words: m[2] } : { number: "", words: heading.trim() };
+  if (m) return { number: m[1].replace(/\.$/, ""), words: m[2] };
+  // A journal paper's lettered or Roman number ("A. Earlier work", "IV. RESULTS") is not the first word.
+  const l = /^([A-Z]|[IVX]{1,5})\.\s+(.*)$/.exec(heading.trim());
+  return l ? { number: `${l[1]}.`, words: l[2] } : { number: "", words: heading.trim() };
 }
 
 const join = (number: string, words: string) => (number ? `${number} ${words}` : words);
