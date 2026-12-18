@@ -5,6 +5,7 @@ import { projectNotFound } from "@/lib/generation/route-helpers";
 import { chapterRangeDownload } from "@/lib/assembly/respond";
 import { MERGE_TEXT, MIN_MERGE, parseRange } from "@/lib/chapter-merge";
 import { rateLimited } from "@/lib/rate-limit";
+import { PDF_TEXT, requestedFormat } from "@/lib/documents/download-formats";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -31,7 +32,10 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
     if (limited) return limited;
     const asked = req.nextUrl.searchParams.get("source");
     const source = asked === "latest" || asked === "canonical" ? "latest" : "approved";
-    return await chapterRangeDownload(project.id, { ...range, source });
+    // PDF only for the approved chapters; a working copy stays in Word (download-formats.ts).
+    const wantsPdf = requestedFormat(req.nextUrl.searchParams) === "pdf";
+    if (wantsPdf && source !== "approved") return NextResponse.json({ error: PDF_TEXT.notApproved, code: "PDF_NOT_APPROVED" }, { status: 409 });
+    return await chapterRangeDownload(project.id, { ...range, source, pdf: wantsPdf ? { userId: guard.session.userId } : undefined });
   } catch (error) {
     return serverError("GET /api/admin/projects/[id]/documents/merged", error);
   }

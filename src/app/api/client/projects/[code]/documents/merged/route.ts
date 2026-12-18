@@ -5,6 +5,7 @@ import { chapterRangeDownload } from "@/lib/assembly/respond";
 import { checkRange, parseRange, MERGE_TEXT } from "@/lib/chapter-merge";
 import { getClientDocuments } from "@/lib/services/client-portal";
 import { rateLimited } from "@/lib/rate-limit";
+import { requestedFormat } from "@/lib/documents/download-formats";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -39,5 +40,7 @@ export async function GET(req: NextRequest, { params }: { params: { code: string
   const check = checkRange(chapters, range.from, range.to);
   if (!check.ok) return NextResponse.json({ error: check.error, code: check.code, chapters: check.chapters }, { status: check.status });
 
-  return chapterRangeDownload(project.id, { from: range.from, to: range.to, source: "approved" });
+  // Only chapters the client can already open are joined, so the joined file is approved: PDF on request.
+  const pdf = requestedFormat(req.nextUrl.searchParams) === "pdf" ? { userId: guard.scope.userId } : undefined;
+  return chapterRangeDownload(project.id, { from: range.from, to: range.to, source: "approved", pdf });
 }

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { badRequest, requireClient } from "@/lib/api";
 import { rateLimited } from "@/lib/rate-limit";
+import { requestedFormat } from "@/lib/documents/download-formats";
+import { pdfDownloadResponse } from "@/lib/files/pdf-copies";
 import { findClientProject } from "@/lib/services/client-portal";
 import { getClientQuestionnaire, questionnaireDocx, recordSupervisor, registerCorrectionFile } from "@/lib/services/questionnaire";
 import { questionnaireErrorResponse } from "@/lib/services/questionnaire-routes";
@@ -20,6 +22,10 @@ export async function GET(req: NextRequest, { params }: { params: { code: string
   try {
     if (new URL(req.url).searchParams.get("docx")) {
       const file = await questionnaireDocx(project.id, { forClient: true });
+      // The client only ever gets the version EduCraft approved and sent: PDF on request.
+      if (requestedFormat(new URL(req.url).searchParams) === "pdf") {
+        return await pdfDownloadResponse({ projectId: file.projectDbId, bytes: new Uint8Array(file.buffer), downloadAs: file.fileName, userId: guard.scope.userId });
+      }
       return new NextResponse(new Uint8Array(file.buffer), {
         headers: { "Content-Type": file.contentType, "Content-Disposition": `attachment; filename="${file.fileName.replace(/"/g, "")}"`, ...NO_STORE },
       });

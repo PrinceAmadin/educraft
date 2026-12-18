@@ -74,8 +74,9 @@ export const UPLOAD_PURPOSES: readonly UploadPurpose[] = ["deliverable", "messag
  * - "receipt": one PDF per verified client payment (D10), rendered on Verify and streamed on click.
  * - "research": open-access PDFs fetched by the research pipeline's Step 4 (one per kept reference).
  * - "bank_confirmation": a bank-transfer confirmation a finance user attaches to a payout batch (Phase 5).
- * - "statement": a generated weekly financial statement, PDF or spreadsheet (Phase 7). */
-export type StoredPurpose = UploadPurpose | "source" | "receipt" | "research" | "bank_confirmation" | "statement";
+ * - "statement": a generated weekly financial statement, PDF or spreadsheet (Phase 7).
+ * - "pdf": the PDF copy of an approved document, made by the converter (DocumentPdf, 18 Dec 2026). */
+export type StoredPurpose = UploadPurpose | "source" | "receipt" | "research" | "bank_confirmation" | "statement" | "pdf";
 
 /** What the caller's route knows about the upload (D4): whose project it is and whether it is paused for data. */
 export interface UploadContext {
@@ -159,10 +160,12 @@ const EXTENSIONS: Record<StoredPurpose, readonly string[]> = {
   bank_confirmation: ["pdf", "png", "jpg", "jpeg", "webp"],
   // A generated weekly financial statement (Phase 7), server-written.
   statement: ["pdf", "csv", "xlsx"],
+  // The PDF copy of an approved document (download format picker). Server-written only.
+  pdf: ["pdf"],
 };
 
 const MB = 1024 * 1024;
-const MAX_BYTES: Record<StoredPurpose, number> = { deliverable: 50 * MB, message: 25 * MB, source: 25 * MB, data: 25 * MB, correction: 25 * MB, report: 50 * MB, receipt: 512 * 1024, research: 25 * MB, bank_confirmation: 10 * MB, statement: 25 * MB };
+const MAX_BYTES: Record<StoredPurpose, number> = { deliverable: 50 * MB, message: 25 * MB, source: 25 * MB, data: 25 * MB, correction: 25 * MB, report: 50 * MB, receipt: 512 * 1024, research: 25 * MB, bank_confirmation: 10 * MB, statement: 25 * MB, pdf: 100 * MB };
 
 export function maxBytesFor(purpose: StoredPurpose): number {
   return MAX_BYTES[purpose];

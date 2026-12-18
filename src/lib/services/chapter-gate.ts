@@ -16,6 +16,7 @@
  */
 
 import crypto from "node:crypto";
+import { preparePdfsInBackground } from "@/lib/files/pdf-copies";
 import { Prisma, type ChapterCheck, type ChapterCheckSubject } from "@prisma/client";
 import { db } from "@/lib/db";
 import { chapterFileName, loadAssemblyInput, type AssemblyInput } from "@/lib/assembly/assemble";
@@ -385,7 +386,9 @@ async function storeFormattedCopy(s: Subject, buffer: Uint8Array, title: string,
     },
     select: { id: true },
   });
-  await db.deliverableVersion.update({ where: { id: s.versionId! }, data: { formattedFileId: file.id } });
+  const attached = await db.deliverableVersion.update({ where: { id: s.versionId! }, data: { formattedFileId: file.id }, select: { releaseNo: true } });
+  // Format picker: a copy attached to a chapter already approved is what the client now receives; make its PDF.
+  if (attached.releaseNo != null) preparePdfsInBackground([file.id]);
   const old = version?.formattedFile;
   if (old) {
     await db.projectFile.update({ where: { id: old.id }, data: { deletedAt: new Date() } }).catch(() => undefined);

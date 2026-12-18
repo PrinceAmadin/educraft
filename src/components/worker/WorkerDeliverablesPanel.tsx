@@ -251,7 +251,7 @@ function DeliverableRow({ projectCode, deliverable: d }: { projectCode: string; 
         <ul className="space-y-1">
           {d.versions.slice(0, 4).map((v) => (
             <li key={v.id}>
-              <FileRow title={`${d.title}, ${v.aiDraft ? "AI draft" : `upload ${v.version}`}`} fileName={v.fileName}
+              <FileRow approved={v.status === "RELEASED"} title={`${d.title}, ${v.aiDraft ? "AI draft" : `upload ${v.version}`}`} fileName={v.fileName}
                 href={`/api/worker/projects/${code}/files/${v.status === "RELEASED" && v.formattedFile ? v.formattedFile.id : v.fileId}`}
                 className="flex items-center gap-3 rounded-lg px-2 py-2 text-sm transition-colors hover:bg-elevated focus-visible:bg-elevated focus-visible:outline-none"
                editHref={d.canSubmit && v === d.versions[0] && !(v.aiDraft && draft) ? `/worker/projects/${code}/edit/${v.fileId}` : null}

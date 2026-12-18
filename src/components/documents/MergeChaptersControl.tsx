@@ -1,6 +1,7 @@
 "use client";
 
 import { DownloadLink } from "@/components/shared/DownloadLink";
+import { DownloadWithFormat } from "@/components/documents/DownloadWithFormat";
 import { ViewLink } from "@/components/documents/viewer/ViewLink";
 import { useMemo, useState } from "react";
 import Link from "next/link";
@@ -56,6 +57,8 @@ export function MergeChaptersControl({
   const validTo = to != null && toChoices.includes(to) ? to : toChoices[toChoices.length - 1];
   const query = new URLSearchParams({ from: String(from), to: String(validTo) });
   if (variant === "admin" && workingCopy) query.set("source", "latest");
+  // The client only ever joins chapters it can open; staff "Approved chapters only". The specialist's join is a working copy.
+  const approvedOnly = variant === "client" || (variant === "admin" && !workingCopy);
 
   return (
     <div className="space-y-3 rounded-2xl bg-zone p-4">
@@ -109,13 +112,26 @@ export function MergeChaptersControl({
             {MERGE_TEXT.editButton(from, validTo)}
           </Link>
         ) : null}
-        <DownloadLink
-          href={`${href}?${query.toString()}`}
-          className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover sm:w-auto"
-        >
-          <LuDownload className="size-4" aria-hidden />
-          {MERGE_TEXT.button(from, validTo)}
-        </DownloadLink>
+        {approvedOnly ? (
+          // Approved chapters only: the joined file is approved, so it offers .docx / .pdf (format picker).
+          <DownloadWithFormat
+            href={`${href}?${query.toString()}`}
+            fileName="chapters.docx"
+            title={MERGE_TEXT.button(from, validTo)}
+            variant="button"
+            label={MERGE_TEXT.button(from, validTo)}
+            className="w-full sm:w-auto"
+            buttonClassName="min-h-11 flex-1 justify-center gap-2 px-4"
+          />
+        ) : (
+          <DownloadLink
+            href={`${href}?${query.toString()}`}
+            className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover sm:w-auto"
+          >
+            <LuDownload className="size-4" aria-hidden />
+            {MERGE_TEXT.button(from, validTo)}
+          </DownloadLink>
+        )}
       </div>
       )}
       {variant === "specialist" ? <p className="text-xs text-muted-foreground">{MERGE_TEXT.specialistHint}</p> : null}

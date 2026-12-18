@@ -11,6 +11,7 @@
 import { NextResponse } from "next/server";
 import { contentDisposition } from "@/lib/files/policy";
 import type { ChapterTextSource } from "@/lib/services/chapter-texts";
+import { pdfDownloadResponse } from "@/lib/files/pdf-copies";
 import { assembleChapterRange, assembleReport, AssemblyError } from "./assemble";
 
 export const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -19,9 +20,25 @@ export async function reportDownload(projectDbId: string, opts: { source?: Chapt
   return docxResponse(() => assembleReport(projectDbId, opts));
 }
 
-/** A merged range of chapters (cover + title page + the chapters), same headers and errors. */
-export async function chapterRangeDownload(projectDbId: string, opts: { from: number; to: number; source: ChapterTextSource }): Promise<NextResponse> {
-  return docxResponse(() => assembleChapterRange(projectDbId, opts));
+/**
+ * A merged range of chapters (cover + title page + the chapters), same headers and errors.
+ * `pdf` (format picker, 18 Dec 2026): the PDF copy instead, for a range built from APPROVED chapters only;
+ * the caller decides that (a working copy is never offered as PDF).
+ */
+export async function chapterRangeDownload(
+  projectDbId: string,
+  opts: { from: number; to: number; source: ChapterTextSource; pdf?: { userId: string } },
+): Promise<Response> {
+  if (!opts.pdf) return docxResponse(() => assembleChapterRange(projectDbId, opts));
+  try {
+    const { buffer, fileName } = await assembleChapterRange(projectDbId, opts);
+    return await pdfDownloadResponse({ projectId: projectDbId, bytes: new Uint8Array(buffer), downloadAs: fileName, userId: opts.pdf.userId });
+  } catch (error) {
+    if (error instanceof AssemblyError) {
+      return NextResponse.json({ error: error.message, code: error.code, ...error.details }, { status: error.status });
+    }
+    throw error;
+  }
 }
 
 async function docxResponse(build: () => ReturnType<typeof assembleReport>): Promise<NextResponse> {

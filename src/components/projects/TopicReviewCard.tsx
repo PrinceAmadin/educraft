@@ -4,6 +4,8 @@ import * as React from "react";
 import { ViewLink } from "@/components/documents/viewer/ViewLink";
 import { LuDownload, LuLoaderCircle, LuRefreshCw, LuSend, LuSparkles } from "react-icons/lu";
 import { DownloadLink } from "@/components/shared/DownloadLink";
+import { DownloadWithFormat } from "@/components/documents/DownloadWithFormat";
+import { topicPageApproved } from "@/lib/documents/download-formats";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -335,10 +337,15 @@ export function TopicReviewCard({ endpoint }: { endpoint: string }) {
               </Button>
             ) : null}
             <ViewLink href={`${endpoint}/page`} title="Topic page" className={buttonVariants({ variant: "outline" })} />
-            <DownloadLink href={`${endpoint}/page`} className={buttonVariants({ variant: "outline" })}>
-              <LuDownload className="size-4" aria-hidden />
-              {TOPIC_CARD_TEXT.download}
-            </DownloadLink>
+            {/* Sent to the client (approved by EduCraft): .docx or .pdf; a page still being checked stays in Word. */}
+            {topicPageApproved(view.stage) ? (
+              <DownloadWithFormat href={`${endpoint}/page`} fileName="topic-page.docx" title="Topic page" variant="button" label={TOPIC_CARD_TEXT.download} buttonClassName={cn(buttonVariants({ variant: "outline" }), "bg-transparent text-foreground hover:bg-elevated")} />
+            ) : (
+              <DownloadLink href={`${endpoint}/page`} className={buttonVariants({ variant: "outline" })}>
+                <LuDownload className="size-4" aria-hidden />
+                {TOPIC_CARD_TEXT.download}
+              </DownloadLink>
+            )}
             {view.stage === "PAGE_READY" || view.stage === "CHANGES_ASKED" ? (
               <Button type="button" disabled={busy !== null} onClick={() => void post({ action: "release_page" }, "release_page")}>
                 {spin("release_page") ?? <LuSend className="size-4" aria-hidden />}

@@ -86,6 +86,8 @@
     "check:universities": "tsx scripts/check-universities.ts",
     "universities:sync": "dotenv -e .env.local -- tsx scripts/sync-universities.ts",
     "check:cleanup": "tsx scripts/check-cleanup.ts",
+    "check:pdf-download": "tsx scripts/check-pdf-download.ts",
+    "pdf:backfill": "dotenv -e .env.local -- tsx scripts/pdf-backfill.ts",
     "check:cashflow": "tsx scripts/check-cashflow.ts",
     "check:cashflow-static": "tsx scripts/check-cashflow-static.ts",
     "check:payouts": "tsx scripts/check-payouts.ts",

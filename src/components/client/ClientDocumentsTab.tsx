@@ -164,7 +164,8 @@ function DocumentRow({
   const href = d.current ? `${api}/files/${d.current.fileId}` : null;
   return (
     <li className={cn("py-4", d.isFinal && d.state !== "not-ready" && "-mx-4 rounded-2xl bg-primary/5 px-4")}>
-      <div className="flex items-center gap-3">
+      {/* Wraps on a phone: View, the format picker and Download drop under the title rather than squeeze it. */}
+      <div className="flex flex-wrap items-center gap-3">
         <span
           className={cn(
             "inline-flex size-10 shrink-0 items-center justify-center rounded-xl",
@@ -173,7 +174,7 @@ function DocumentRow({
         >
           {d.state === "locked" ? <LuLock className="size-4" aria-hidden /> : <LuFileText className="size-4" aria-hidden />}
         </span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-40">
           <p className="text-[15px] font-medium text-foreground">{d.title}</p>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {d.state === "not-ready"
@@ -184,9 +185,9 @@ function DocumentRow({
           </p>
         </div>
         {d.state === "open" && href ? (
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="ml-auto flex shrink-0 items-center gap-1">
             <ViewLink href={href} title={d.title} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
-            <DownloadIcon href={href} title={d.title} className="text-primary" />
+            <DownloadIcon href={href} title={d.title} className="text-primary" fileName={d.current?.fileName} />
           </div>
         ) : d.state === "locked" && (owedOnce || d.lockReason === "balance") ? (
           <Link
@@ -210,7 +211,7 @@ function DocumentRow({
                     <LuEye className="size-3.5" aria-hidden />
                     Version {v.releaseNo} · {formatDate(v.releasedAt)}
                   </ViewLink>
-                  <DownloadIcon href={`${api}/files/${v.fileId}`} title={`${d.title}, version ${v.releaseNo}`} />
+                  <DownloadIcon href={`${api}/files/${v.fileId}`} title={`${d.title}, version ${v.releaseNo}`} fileName={v.fileName} />
                 </span>
               </li>
             ))}

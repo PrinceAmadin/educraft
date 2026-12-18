@@ -6,6 +6,7 @@ import { DownloadLink } from "@/components/shared/DownloadLink";
 import { isEditable, viewerKind } from "@/lib/documents/viewer-kinds";
 import { cn } from "@/lib/utils";
 import { EditLink } from "@/components/documents/editor/EditLink";
+import { DownloadWithFormat } from "@/components/documents/DownloadWithFormat";
 import { ViewLink } from "./ViewLink";
 
 /**
@@ -21,6 +22,7 @@ export function FileRow({
   extra,
   editHref,
   older,
+  approved,
 }: {
   href: string;
   title: string;
@@ -33,6 +35,8 @@ export function FileRow({
   editHref?: string | null;
   /** An older version: view only, and the viewer says so. */
   older?: boolean;
+  /** An approved document: its download offers the format picker (.docx / .pdf). */
+  approved?: boolean;
 }) {
   const edit = editHref && isEditable(fileName) ? editHref : null;
   const editIcon = edit ? <EditLink href={edit} title={title} fileName={fileName} /> : null;
@@ -51,14 +55,16 @@ export function FileRow({
       <ViewLink href={href} title={title} fileName={fileName} editHref={edit} older={older} className={cn(className, "min-w-0 flex-1 text-left")}>
         {children}
       </ViewLink>
-      <DownloadIcon href={href} title={title} />
+      <DownloadIcon href={href} title={title} fileName={approved ? fileName : undefined} />
       {editIcon}
       {extra}
     </div>
   );
 }
 
-export function DownloadIcon({ href, title, className }: { href: string; title: string; className?: string }) {
+/** `fileName` set = an approved document: the format picker sits beside the icon (DownloadWithFormat). */
+export function DownloadIcon({ href, title, className, fileName }: { href: string; title: string; className?: string; fileName?: string }) {
+  if (fileName) return <DownloadWithFormat href={href} title={title} fileName={fileName} buttonClassName={className} />;
   return (
     <DownloadLink
       href={href}

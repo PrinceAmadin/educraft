@@ -1,6 +1,8 @@
 "use client";
 
 import { ViewLink } from "@/components/documents/viewer/ViewLink";
+import { DownloadWithFormat } from "@/components/documents/DownloadWithFormat";
+import { clientVisible } from "@/lib/questionnaire/status";
 import * as React from "react";
 import {
   LuArrowRightLeft,
@@ -365,10 +367,15 @@ function Actions({
         )}
         {q.status === "SENT" ? <p className="w-full text-sm text-muted-foreground">{STAFF_TEXT.sentToClient}</p> : null}
         <ViewLink href={`${endpoint}?docx=1`} title="Questionnaire" className="inline-flex min-h-10 items-center gap-2 rounded-md px-3 text-sm font-medium text-primary hover:bg-card" />
-        <a href={`${endpoint}?docx=1`} className="inline-flex min-h-10 items-center gap-2 rounded-md px-3 text-sm font-medium text-primary hover:bg-card">
-          <LuDownload className="size-4" aria-hidden />
-          {STAFF_TEXT.download}
-        </a>
+        {/* Once it has gone to the client (approved by EduCraft) it downloads as .docx or .pdf; a draft stays in Word. */}
+        {clientVisible(q) ? (
+          <DownloadWithFormat href={`${endpoint}?docx=1`} fileName="questionnaire.docx" title="Questionnaire" variant="button" label={STAFF_TEXT.download} buttonClassName="min-h-10 gap-2 rounded-md bg-transparent px-3 text-primary hover:bg-card" />
+        ) : (
+          <a href={`${endpoint}?docx=1`} className="inline-flex min-h-10 items-center gap-2 rounded-md px-3 text-sm font-medium text-primary hover:bg-card">
+            <LuDownload className="size-4" aria-hidden />
+            {STAFF_TEXT.download}
+          </a>
+        )}
       </div>
 
       {mode ? (

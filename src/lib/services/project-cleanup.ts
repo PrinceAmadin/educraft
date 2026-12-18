@@ -832,6 +832,8 @@ async function storedFilesOf(projectDbId: string): Promise<StoredFiles> {
   const decks = await db.presentationRun.findMany({ where: { projectId: projectDbId }, select: { photos: true } });
   // Drafts kept in HQ's editor (16 Dec 2026): their rows go with the project, so their files must too.
   const drafts = await db.documentDraft.findMany({ where: { projectId: projectDbId }, select: { blobPathname: true } });
+  // PDF copies of approved documents (format picker, 18 Dec 2026): rows cascade with the project, files must go too.
+  const pdfs = await db.documentPdf.findMany({ where: { projectId: projectDbId }, select: { blobPathname: true } });
   const host = ourPublicBlobHost();
   const isOurPublicBlob = (url: string) => {
     try {
@@ -849,6 +851,7 @@ async function storedFilesOf(projectDbId: string): Promise<StoredFiles> {
       ...reports.map((r) => r.filePath),
       ...decks.flatMap((d) => photoPaths(d.photos)),
       ...drafts.map((d) => d.blobPathname),
+      ...pdfs.map((p) => p.blobPathname),
     ].filter((x): x is string => Boolean(x)),
     public: files.filter((f) => !f.blobPathname && isOurPublicBlob(f.fileUrl)).map((f) => f.fileUrl),
   };

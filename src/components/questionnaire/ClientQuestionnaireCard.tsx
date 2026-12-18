@@ -1,8 +1,9 @@
 "use client";
 
+import { DownloadWithFormat } from "@/components/documents/DownloadWithFormat";
 import { ViewLink } from "@/components/documents/viewer/ViewLink";
 import * as React from "react";
-import { LuCircleCheck, LuClipboardList, LuCopy, LuDownload, LuLoaderCircle, LuPaperclip, LuPencil } from "react-icons/lu";
+import { LuCircleCheck, LuClipboardList, LuCopy, LuLoaderCircle, LuPaperclip, LuPencil } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { uploadPrivateFile, type UploadedRef } from "@/lib/files/upload-client";
@@ -79,19 +80,15 @@ export function ClientQuestionnaireCard({ projectCode, initial, preview = false 
       {view.canDownload && view.format === "PRINTED" ? (
         <div className="flex flex-wrap gap-2">
         <ViewLink href={`${endpoint}?docx=1`} title="Questionnaire" className="inline-flex min-h-12 items-center gap-2 rounded-lg bg-card px-4 text-sm font-semibold text-primary shadow-soft" />
-        <a href={`${endpoint}?docx=1`} className="inline-flex min-h-12 items-center gap-2 rounded-lg bg-card px-4 text-sm font-semibold text-primary shadow-soft">
-          <LuDownload className="size-4" aria-hidden />
-          {CLIENT_TEXT.download}
-        </a>
+        {/* What the client has was approved and sent by EduCraft: .docx or .pdf (format picker). */}
+        <DownloadWithFormat href={`${endpoint}?docx=1`} fileName="questionnaire.docx" title="Questionnaire" variant="button" label={CLIENT_TEXT.download} buttonClassName="min-h-12 gap-2 bg-card px-4 font-semibold text-primary shadow-soft hover:bg-elevated" />
         </div>
       ) : null}
       {view.canDownload && view.format === "ONLINE" && view.status !== "COLLECTING" && view.status !== "CLOSED" ? (
         <div className="flex flex-wrap gap-2">
         <ViewLink href={`${endpoint}?docx=1`} title="Questionnaire" className="inline-flex min-h-12 items-center gap-2 rounded-lg bg-card px-4 text-sm font-semibold text-primary shadow-soft" />
-        <a href={`${endpoint}?docx=1`} className="inline-flex min-h-12 items-center gap-2 rounded-lg bg-card px-4 text-sm font-semibold text-primary shadow-soft">
-          <LuDownload className="size-4" aria-hidden />
-          {CLIENT_TEXT.download}
-        </a>
+        {/* What the client has was approved and sent by EduCraft: .docx or .pdf (format picker). */}
+        <DownloadWithFormat href={`${endpoint}?docx=1`} fileName="questionnaire.docx" title="Questionnaire" variant="button" label={CLIENT_TEXT.download} buttonClassName="min-h-12 gap-2 bg-card px-4 font-semibold text-primary shadow-soft hover:bg-elevated" />
         </div>
       ) : null}
 

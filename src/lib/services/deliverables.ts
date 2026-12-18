@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { preparePdfsInBackground } from "@/lib/files/pdf-copies";
 import { assertNewestBase } from "@/lib/services/document-drafts";
 import { FINISHED_WORK_WHERE, isFinishedWork } from "@/lib/deliverables";
 import { QA_PASSED_STATUSES, qaReleaseWait } from "@/lib/operations/qa-release";
@@ -1017,6 +1018,10 @@ export async function reviewVersion(input: {
     { timeout: 15_000, maxWait: 10_000 }
   );
   if (releaseNo == null) throw new DeliverableError("Someone already reviewed this upload. Refresh.", 409);
+
+  // Format picker: make the PDF of the file the client receives now, so its PDF download is instant.
+  const clientFile = await db.deliverableVersion.findUnique({ where: { id: version.id }, select: { fileId: true, formattedFileId: true } });
+  if (clientFile) preparePdfsInBackground([clientFile.formattedFileId ?? clientFile.fileId]);
 
   // The client hears about a document only when there is something for them (never a chapter that only
   // comes inside the complete project, nor one kept off their list).

@@ -4,6 +4,8 @@
  * the answers do not.
  */
 
+import { PDF_TEXT, requestedFormat } from "@/lib/documents/download-formats";
+import { pdfDownloadResponse } from "@/lib/files/pdf-copies";
 import { NextResponse } from "next/server";
 import { serverError } from "@/lib/api";
 import { UploadCheckError } from "@/lib/files/register";
@@ -44,7 +46,7 @@ export function questionnaireErrorResponse(tag: string, error: unknown): NextRes
 const NO_STORE = { "Cache-Control": "no-store" };
 
 /** GET: the card, ?docx=1[&version=N] the Word file, or ?sheet=1 the responses so far. */
-export async function questionnaireGet(req: Request, projectDbId: string, tag: string): Promise<NextResponse> {
+export async function questionnaireGet(req: Request, projectDbId: string, tag: string, userId: string): Promise<Response> {
   try {
     const url = new URL(req.url);
     if (url.searchParams.get("sheet")) {
@@ -56,6 +58,10 @@ export async function questionnaireGet(req: Request, projectDbId: string, tag: s
     if (url.searchParams.get("docx")) {
       const v = Number(url.searchParams.get("version"));
       const file = await questionnaireDocx(projectDbId, { version: Number.isInteger(v) && v > 0 ? v : undefined });
+      if (requestedFormat(url.searchParams) === "pdf") {
+        if (!file.approved) return NextResponse.json({ error: PDF_TEXT.notApproved, code: "PDF_NOT_APPROVED" }, { status: 409 });
+        return await pdfDownloadResponse({ projectId: file.projectDbId, bytes: new Uint8Array(file.buffer), downloadAs: file.fileName, userId });
+      }
       return new NextResponse(new Uint8Array(file.buffer), {
         headers: { "Content-Type": file.contentType, "Content-Disposition": `attachment; filename="${file.fileName.replace(/"/g, "")}"`, ...NO_STORE },
       });

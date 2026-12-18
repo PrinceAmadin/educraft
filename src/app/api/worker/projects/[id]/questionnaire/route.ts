@@ -22,7 +22,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   if (!guard.ok) return guard.response;
   const project = await assigned(guard.workerId, params.id);
   if (!project) return NextResponse.json({ error: "Assignment not found" }, { status: 404 });
-  return questionnaireGet(req, project.id, "GET /api/worker/projects/[id]/questionnaire");
+  return questionnaireGet(req, project.id, "GET /api/worker/projects/[id]/questionnaire", guard.userId);
 }
 
 /** POST { action, ... }: the assigned worker writes and submits it; approving and sending is the COO's or the founder's. */

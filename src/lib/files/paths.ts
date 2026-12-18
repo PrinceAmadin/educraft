@@ -62,7 +62,8 @@ export function parseStoredPath(pathname: string): StoredPath | null {
     purpose !== "report" &&
     purpose !== "source" &&
     purpose !== "receipt" &&
-    purpose !== "research"
+    purpose !== "research" &&
+    purpose !== "pdf"
   ) return null;
   return { projectDbId, purpose, targetId, name };
 }

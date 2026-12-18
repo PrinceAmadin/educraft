@@ -19,7 +19,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   if (!guard.ok) return guard.response;
   const id = await projectDbId(params.id);
   if (!id) return NextResponse.json({ error: "Project not found" }, { status: 404 });
-  return questionnaireGet(req, id, "GET /api/admin/projects/[id]/questionnaire");
+  return questionnaireGet(req, id, "GET /api/admin/projects/[id]/questionnaire", guard.actor.userId);
 }
 
 /** POST { action, ... }: the founder or the COO write, approve and send the questionnaire (they are approvers). */

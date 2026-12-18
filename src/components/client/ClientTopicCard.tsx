@@ -5,12 +5,12 @@ import { useRouter } from "next/navigation";
 import {
   LuBookOpen as BookOpen,
   LuCircleCheck as CircleCheck,
-  LuDownload as Download,
   LuLoaderCircle as Loader2,
   LuPencil as Pencil,
   LuCircleX as CircleX,
 } from "react-icons/lu";
 import { Button } from "@/components/ui/button";
+import { DownloadWithFormat } from "@/components/documents/DownloadWithFormat";
 import { Textarea } from "@/components/ui/textarea";
 import { topicTextFor } from "@/lib/topics/rules";
 import type { TopicView } from "@/lib/services/topic-view";
@@ -110,13 +110,8 @@ export function ClientTopicCard({ projectCode, initial, preview = false }: { pro
           <p className="font-semibold text-foreground">{view.page.title}</p>
           {view.page.business?.sells ? <p className="text-sm text-muted-foreground">{view.page.business.sells}</p> : null}
           {preview ? null : (
-            <a
-              href={`${base}/page`}
-              className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-            >
-              <Download className="size-4" aria-hidden />
-              {text.downloadPage}
-            </a>
+            // The page EduCraft sent: .docx or .pdf (format picker).
+            <DownloadWithFormat href={`${base}/page`} fileName="topic-page.docx" title={text.downloadPage} variant="button" label={text.downloadPage} buttonClassName="min-h-12 gap-2 rounded-xl px-4" />
           )}
         </div>
       ) : null}

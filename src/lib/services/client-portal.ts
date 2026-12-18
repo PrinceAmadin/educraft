@@ -625,6 +625,8 @@ export async function getReceiptData(scope: ClientScope, code: string, paymentDb
 
 export interface ClientDocumentVersion {
   fileId: string;
+  /** The file's name (decides the download formats offered: .docx / .pptx and .pdf). */
+  fileName: string;
   releaseNo: number;
   releasedAt: string;
 }
@@ -694,6 +696,8 @@ export async function getClientDocuments(projectDbId: string): Promise<ClientDoc
     const versions = d.versions.map((v) => ({
       // A reviewed chapter is downloaded as its formatted copy (the file its quality check read).
       fileId: v.formattedFile && !v.formattedFile.deletedAt ? v.formattedFile.id : v.fileId,
+      // The formatted copy is always a Word file.
+      fileName: v.formattedFile && !v.formattedFile.deletedAt ? `${d.title}.docx` : v.file.fileName,
       releaseNo: v.releaseNo ?? 0,
       releasedAt: (v.releasedAt ?? new Date(0)).toISOString(),
     }));

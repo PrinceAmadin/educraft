@@ -649,7 +649,8 @@ export async function questionnaireForAnnexures(projectDbId: string): Promise<Qu
 
 // ─── Downloads and views ────────────────────────────────────────────────────
 
-export async function questionnaireDocx(idOrCode: string, opts: { version?: number; forClient?: boolean }): Promise<{ buffer: Buffer; fileName: string; contentType: string }> {
+/** `approved` (format picker): the version the client was sent, once EduCraft approved and sent it; only that is offered as PDF. */
+export async function questionnaireDocx(idOrCode: string, opts: { version?: number; forClient?: boolean }): Promise<{ buffer: Buffer; fileName: string; contentType: string; projectDbId: string; approved: boolean }> {
   const p = await projectFor(idOrCode);
   const q = await rowFor(p.id);
   if (!q || q.format === "CLIENT_SUPPLIED") throw new QuestionnaireError(QUESTIONNAIRE_ERRORS.notFound, 404);
@@ -658,7 +659,8 @@ export async function questionnaireDocx(idOrCode: string, opts: { version?: numb
   const version = opts.forClient ? await sentVersion(q) : (opts.version ?? q.currentVersion);
   const content = await currentContent(q.id, version);
   if (!content) throw new QuestionnaireError(QUESTIONNAIRE_ERRORS.notFound, 404);
-  return { buffer: await buildQuestionnaireDocx(content), fileName: questionnaireFileName(p.projectTitle ?? p.projectId, version), contentType: DOCX };
+  const approved = clientVisible(q) && (opts.forClient === true || version === (await sentVersion(q)));
+  return { buffer: await buildQuestionnaireDocx(content), fileName: questionnaireFileName(p.projectTitle ?? p.projectId, version), contentType: DOCX, projectDbId: p.id, approved };
 }
 
 /** The version the client was last sent: the current one unless a newer draft is being written after corrections. */

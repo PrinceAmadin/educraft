@@ -809,6 +809,7 @@ model Project {
   companyCollection     CompanyDataCollection?
   companyReports        ExchangeFiling[]
   paperRuns             PaperRun[]
+  documentPdfs          DocumentPdf[]
   businessReportRun     BusinessReportRun?
   formattingRun         FormattingRun?
   /// Defence decks built from this report (each on a range of its chapters).
@@ -4533,4 +4534,24 @@ model CompanyDataCollection {
   finishedAt       DateTime?
 
   @@index([status])
+}
+
+/// Download format picker (18 Dec 2026): the PDF copy of an approved document, made once by the
+/// converter (Gotenberg on Cloud Run, src/lib/files/pdf-converter.ts) and kept in the private store.
+/// Keyed by the document's CONTENT (src/lib/documents/content-hash.ts), so a stored file and a
+/// document built on demand (joined chapters, topic page, questionnaire) share one cache, and a
+/// rebuilt document with the same content is never converted twice.
+model DocumentPdf {
+  id           String   @id @default(cuid())
+  sourceHash   String   @unique
+  projectId    String
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// The ProjectFile it was made from, when it was a stored file (null for a document built on demand).
+  sourceFileId String?
+  blobPathname String   @unique
+  size         Int
+  createdAt    DateTime @default(now())
+
+  @@index([projectId])
+  @@index([sourceFileId])
 }

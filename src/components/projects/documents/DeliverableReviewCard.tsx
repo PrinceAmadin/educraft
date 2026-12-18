@@ -351,7 +351,7 @@ export function DeliverableReviewCard({
           <ul className="mt-1.5 space-y-0.5">
             {released.map((v) => (
               <li key={v.id}>
-                <FileRow title={`${d.title}, version ${v.releaseNo}`} fileName={v.formattedFile ? `${d.title}.docx` : v.fileName}
+                <FileRow approved title={`${d.title}, version ${v.releaseNo}`} fileName={v.formattedFile ? `${d.title}.docx` : v.fileName}
                   href={`/api/admin/projects/${code}/files/${v.formattedFile?.id ?? v.fileId}`}
                   className="flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-elevated"
                  editHref={editable && !pending && v === released[0] ? editHref(v.formattedFile?.id ?? v.fileId) : null}
