@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { startEntRepair } from "@/lib/ent/ent-repair";
 import { z } from "zod";
 import { badRequest, requireAdminRoles, serverError } from "@/lib/api";
 import { db } from "@/lib/db";
@@ -33,6 +34,8 @@ const text = (max: number) => z.string().trim().max(max);
 const bodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("start"), replace: z.boolean().optional(), costCapNaira: z.number().int().min(500).max(50_000).optional().nullable() }),
   z.object({ action: z.literal("recheck") }),
+  // Fix only what failed, in place, and check again (the shared repair engine). Spends Claude credits.
+  z.object({ action: z.literal("repair") }),
   z.object({
     action: z.literal("brief"),
     coverWording: z.enum(["PROPOSAL", "FEASIBILITY"]).optional(),
@@ -60,6 +63,14 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
   try {
     const project = await resolveGenerationProject(params.id);
     if (!project) return projectNotFound();
+    if (parsed.data.action === "repair") {
+      const run = await db.businessReportRun.findUnique({ where: { projectId: project.id }, select: { id: true } });
+      if (!run) return NextResponse.json({ error: "The report has not been written yet." }, { status: 404 });
+      const who = await db.user.findUnique({ where: { id: guard.session.userId }, select: { displayName: true, email: true } });
+      const started = await startEntRepair(run.id, who?.displayName || who?.email || "Staff");
+      if (!started) return NextResponse.json({ error: "A fix is already running, or the report is not finished yet." }, { status: 409 });
+      return NextResponse.json({ started: true }, { status: 202 });
+    }
     if (parsed.data.action === "recheck") {
       const run = await db.businessReportRun.findUnique({ where: { projectId: project.id }, select: { id: true } });
       if (!run) return NextResponse.json({ error: "The report has not been written yet." }, { status: 404 });

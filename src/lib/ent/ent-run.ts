@@ -75,6 +75,7 @@ const QUIET_MS = 60_000;
 /** The default cap on one run's Claude spend. A run measured at about ₦600 to ₦1,200 (see BUILD_LOG). */
 export const ENT_DEFAULT_COST_CAP_NAIRA = 3_000;
 const SUBSYSTEM = "ent";
+import type { RepairLog } from "@/lib/repair/engine";
 const ACTIVE: BusinessReportRun["status"][] = ["PENDING", "MODELLING", "WRITING"];
 /** The states a run is still being written in (arm-resume.ts carries these on from the tick). */
 export const ENT_ACTIVE: readonly string[] = ACTIVE;
@@ -325,7 +326,13 @@ async function partStep(run: BusinessReportRun, project: EntProject, lease: Leas
     return;
   }
   await owned(lease, { partialOutput: report, fullOutput: report, partCursor: parts.length, status: "COMPLETED", completedAt: new Date(), failedSteps: 0, lastError: null });
-  await refreshEntChecks(run.id).catch((e) => console.error("[ent] checks failed", e));
+  const entChecked = await refreshEntChecks(run.id).catch((e) => {
+    console.error("[ent] checks failed", e);
+    return null;
+  });
+  // Fix only what failed, in place and automatically (18 Dec 2026): never a rewrite.
+  const entRepair = await import("./ent-repair");
+  if (entRepair.entHasFixable(entChecked)) await entRepair.startEntRepair(run.id, "HQ, automatically").catch((e) => console.error("[ent] the repair did not start", e));
   if (run.startedById) {
     await notifyUsers([run.startedById], {
       type: "info",
@@ -541,6 +548,9 @@ export interface EntView {
   costNaira: number;
   headline: { capital: number; revenueY1: number; revenueY5: number; netY1: number; netY5: number; breakEvenYear: number | null } | null;
   checks: StoredEntChecks | null;
+  /** The shared repair engine: the last fix in place, and whether anything is fixable now. */
+  repair?: RepairLog | null;
+  fixable?: boolean;
   summary: { failed: number; warned: number; passed: number } | null;
   /** While it is being written: what the progress bar is worked out from. */
   timing: RunTiming | null;
@@ -587,6 +597,7 @@ export async function entView(projectDbId: string, opts: { restartStalled?: bool
       : null,
     checks,
     summary: checks ? entChecksSummary(checks.items) : null,
+    ...(await import("./ent-repair").then(async (m) => ({ repair: (await m.entRepairView(run.id)).log, fixable: m.entHasFixable(checks) })).catch(() => ({ repair: null, fixable: false }))),
     timing: ACTIVE.includes(run.status)
       ? {
           phase: run.status === "WRITING" ? "PARTS" : run.status === "MODELLING" || run.lockedUntil ? "PLAN" : "WAITING",

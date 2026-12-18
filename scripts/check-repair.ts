@@ -4,6 +4,11 @@
  */
 import { applyPatches, codeFixes, lockViolation, MAX_ROUNDS, parseEdits, shouldContinue } from "../src/lib/repair/engine";
 import { fixSentenceDashes } from "../src/lib/assembly/text-rules";
+import { applyReportFixes } from "../src/lib/repair/report-fixes";
+import { chapterTextHash } from "../src/lib/quality/chapter-hash";
+import { reportFailure } from "../src/lib/repair/report-repair";
+import { entFailure } from "../src/lib/ent/ent-repair";
+import { slidesNamed } from "../src/lib/presentation/deck-repair";
 import { openLines, paperFailure } from "../src/lib/publication/paper-repair";
 import type { PaperCheck } from "../src/lib/publication/paper-rules";
 
@@ -73,6 +78,35 @@ check("blanks need a person", paperFailure(c("BLANKS")).length === 0);
 check("only text-driven formatting rules are fixable", paperFailure(c("FORMAT", ["P2 No dashes: x", "PN1 Roman numerals: y"])).map((f) => f.id).join() === "P2");
 check("a passed check is never 'fixed'", paperFailure({ ...c("PQ3"), status: "PASS" }).length === 0);
 check("progress counts each failed formatting rule", openLines([c("FORMAT", ["P2 a", "P4 b"]), c("PQ3"), { ...c("PQ4"), status: "WARN" }]).length === 3);
+
+// The full report: fixes kept as corrected copies, tied to the text they were made from
+{
+  const fixes = { "2": { baseHash: chapterTextHash("old chapter two"), text: "fixed chapter two", at: "" } };
+  const out = applyReportFixes([{ number: 1, text: "one" }, { number: 2, text: "old chapter two" }], fixes);
+  check("a report fix applies while its chapter is unchanged", out.chapters[1].text === "fixed chapter two" && out.applied.join() === "2");
+  check("a chapter approved again drops its old fix", applyReportFixes([{ number: 2, text: "newly approved text" }], fixes).chapters[0].text === "newly approved text");
+  const item = (id: string, layer: string, chapter: number | null, status: "FAIL" | "WARN" = "FAIL") => ({ id, layer, severity: "MAJOR", status, chapter, message: "m", locations: [{ chapter, paragraph: 1, quote: "q" }], fix: null }) as never;
+  check("a voice failure in a chapter is fixed in that chapter", reportFailure(item("VOICE", "voice", 3))[0]?.part === "chapter 3");
+  check("a REF failure may only remove a citation", reportFailure(item("REF", "references", 2))[0]?.mayDrop?.join() === "citations");
+  check("a missing section needs a person", reportFailure(item("ST3", "structure", 2)).length === 0);
+  check("a builder formatting rule needs a person (our defect)", reportFailure(item("PN1", "formatting", 1)).length === 0);
+  check("a text-driven formatting rule is fixable", reportFailure(item("P2", "formatting", 1)).length === 1);
+  check("a failure with no chapter is not guessed at", reportFailure(item("VOICE", "voice", null)).length === 0);
+  check("a warning is never 'fixed'", reportFailure(item("VOICE", "voice", 3, "WARN")).length === 0);
+}
+// ENT: tables are code's, only the prose is edited
+{
+  const c = (id: string, details: string[] = []) => ({ id, title: id, status: "FAIL" as const, summary: "s", details });
+  check("ENT figures not in a table may be removed, never changed", entFailure(c("ENT4", ["₦5,000"]))[0]?.mayDrop?.join() === "numbers");
+  check("ENT citations may be removed", entFailure(c("ENT7"))[0]?.mayDrop?.join() === "citations");
+  check("ENT tables that do not add up need code, not edits", entFailure(c("ENT3")).length === 0);
+  check("ENT missing sections need a person", entFailure(c("ENT1")).length === 0);
+}
+// Decks: the slide a fit failure names, by its title
+{
+  const named = slidesNamed(['"Results" is set below the normal text size; shorten a point.', 'The title "Nowhere" is long'], [{ title: "Intro" }, { title: "Results" }]);
+  check("a fit failure names its slide by title", [...named.keys()].join() === "1");
+}
 
 if (failures.length) {
   console.error(`check:repair — ${failures.length} failed, ${passed} passed`);

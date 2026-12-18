@@ -2,6 +2,7 @@
 
 import { LAYER_TOTALS, PASS_MARK, QUALITY_TOTAL } from "@/lib/quality/score";
 import * as React from "react";
+import { RepairStatus } from "@/components/repair/RepairStatus";
 import { useRouter } from "next/navigation";
 import {
   LuCircleAlert,
@@ -146,6 +147,12 @@ export function QualityGatePanel({
     router.refresh();
   }
 
+  async function repair() {
+    const json = await post("repair", "run");
+    if (json) setNotice("Fixing the failures in place, then checking again. This page updates by itself.");
+    await load();
+  }
+
   async function regenerate(chapter: number) {
     setConfirmChapter(null);
     const json = await post("regenerate", `regen:${chapter}`, { chapter });
@@ -233,6 +240,7 @@ export function QualityGatePanel({
       ) : ran && report ? (
         <>
           <ScoreBlock report={report} busy={busy} onRecall={() => void recall()} />
+          <RepairStatus log={report.repair} fixable={report.fixable} canFix={canRegenerate} showCost={canRegenerate} onPoll={() => void load()} onFix={repair} />
           <Failures
             items={report.failuresJson}
             canRegenerate={canRegenerate && (report.status === "IN_PROGRESS" || report.status === "REVISION_NEEDED")}

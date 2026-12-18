@@ -1010,3 +1010,13 @@ On a report built from approved chapters, the QA page offers **Edit a chapter** 
 - **Not a fault:** the "Use of generative AI" statement sits at the end of the Methods because that journal's confirmed rule (Journals page) asks for it there.
 
 **Verified:** `check:paper` 173 (19 new), `check:repair` 38, assembly 283, quality 185. **Not yet:** a live run. EC-00069 Paper 1 is rerun live after this deploy and compared with the old one.
+
+## Fix only what failed: the full report, ENT and decks (18 Dec 2026)
+
+The repair engine (papers, above) now covers every report service:
+- **Full report** (final year project, thesis, master's; `src/lib/repair/report-repair.ts`): the 89-check gate's text-caused failures (voice, REF, ST14/ST15, text-driven formatting) are fixed in the chapter they name. Each fix is kept as the report's **corrected copy of that chapter**, tied to the hash of the text it was made from (`report-fixes.ts`, Setting `report_fix:<project>`, applied in `loadChapterTexts` for every source except "latest"): a chapter approved or written again drops it, and approved chapter files are never altered. The gate runs again after each round. Starts by itself after a failed gate unless the same failures were already tried; "Fix these failures" on the Report tab (founder/COO, `POST /quality/repair`).
+- **ENT** (`ent-repair.ts`): only the prose; ENT4 figures not in a table may be removed (never changed), ENT5 words corrected to their figures, ENT7 citations removed, text-driven formatting. Tables are code's.
+- **Decks** (`deck-repair.ts`): DK4 (words that do not fit or are too small) shortens the named slide's words, edited as its JSON; an edit that does not read back as the same slide is dropped.
+- All three start automatically after writing (ENT, decks) or after a failed gate (report), and show on their card with `RepairStatus`. `check:repair` 54.
+
+**EC-00069 Paper 1, written again with the "every strong finding" rule (18 Dec, ₦1,646):** carries the confusion matrix, groups left out of training, repeated simulations and the four responder definitions; all checks pass after one repair round. It dropped the SHAP and architecture figures and is framed as a "cautionary case study"; the reviewer's list for the approver is on the card. Both versions are in the founder's Downloads (v1 after the upgrade, v2 with robustness).

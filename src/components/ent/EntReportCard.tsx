@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { RepairStatus } from "@/components/repair/RepairStatus";
 import { ViewLink } from "@/components/documents/viewer/ViewLink";
 import { LuBriefcaseBusiness, LuChevronDown, LuCircleAlert, LuCircleCheck, LuDownload, LuImage, LuLoaderCircle, LuPenLine, LuRefreshCw, LuSave, LuTrash2, LuTriangleAlert } from "react-icons/lu";
 import { DownloadLink } from "@/components/shared/DownloadLink";
@@ -454,6 +455,10 @@ export function EntReportCard({ endpoint, projectCode, specialist = false }: { e
                 </Button>
               ) : null}
             </div>
+          ) : null}
+
+          {data.status === "COMPLETED" ? (
+            <RepairStatus log={data.repair ?? null} fixable={Boolean(data.fixable)} canFix={canWrite} showCost={canWrite} onPoll={() => void load()} onFix={() => post({ action: "repair" }, "repair")} />
           ) : null}
 
           {data.status === "COMPLETED" && data.checks ? (

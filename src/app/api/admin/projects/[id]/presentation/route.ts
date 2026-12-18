@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { startDeckRepair } from "@/lib/presentation/deck-repair";
 import { z } from "zod";
 import { badRequest, requireAdminRoles, serverError } from "@/lib/api";
 import { db } from "@/lib/db";
@@ -44,6 +45,8 @@ const bodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("rebuild"), deckNumber: z.number().int().min(1), from: chapter, to: chapter, allowAppScreens: z.boolean().optional(), ...theme }),
   z.object({ action: z.literal("theme"), deckNumber: z.number().int().min(1), ...theme }),
   z.object({ action: z.literal("recheck"), deckNumber: z.number().int().min(1) }),
+  // Fix only what failed, in place, and check again (the shared repair engine). Spends Claude credits.
+  z.object({ action: z.literal("repair"), deckNumber: z.number().int().min(1) }),
   z.object({ action: z.literal("add_order") }),
   z.object({ action: z.literal("give_free"), reason: z.string().trim().min(3).max(300) }),
   z.object({ action: z.literal("request_free"), reason: z.string().trim().min(3).max(300) }),
@@ -87,6 +90,13 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     if (d.action === "theme") {
       await setDeckTheme(scope.reportId, d.deckNumber, d.themeKey, d.themeTone);
       return NextResponse.json({ ok: true });
+    }
+    if (d.action === "repair") {
+      const run = await db.presentationRun.findUnique({ where: { projectId_deckNumber: { projectId: scope.reportId, deckNumber: d.deckNumber } }, select: { id: true } });
+      if (!run) return NextResponse.json({ error: "Deck not found." }, { status: 404 });
+      const started = await startDeckRepair(run.id, "Staff");
+      if (!started) return NextResponse.json({ error: "A fix is already running, or the deck is not finished yet." }, { status: 409 });
+      return NextResponse.json({ started: true }, { status: 202 });
     }
     if (d.action === "recheck") {
       const run = await db.presentationRun.findUnique({ where: { projectId_deckNumber: { projectId: scope.reportId, deckNumber: d.deckNumber } }, select: { id: true } });

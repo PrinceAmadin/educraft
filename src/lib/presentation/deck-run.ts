@@ -20,6 +20,7 @@
  * Server only.
  */
 
+import type { RepairLog } from "@/lib/repair/engine";
 import { maxHops } from "@/lib/host";
 import crypto from "crypto";
 import { waitUntil } from "@/lib/background";
@@ -438,7 +439,13 @@ export async function runDeckStep(runId: string, ctx: { invokedAt: number; hop: 
       } else if (ready) {
         const photos = await photographs(run, ready);
         await owned({ photos: photos as unknown as Prisma.InputJsonValue, status: "COMPLETED", completedAt: new Date(), lastError: null, failedSteps: 0 });
-        await refreshDeckChecks(runId).catch((e) => console.error("[deck] checks failed", e));
+        const deckChecked = await refreshDeckChecks(runId).catch((e) => {
+          console.error("[deck] checks failed", e);
+          return null;
+        });
+        // Fix only what failed, in place and automatically (18 Dec 2026): words that do not fit are shortened.
+        const deckRepair = await import("./deck-repair");
+        if (deckRepair.deckHasFixable(deckChecked)) await deckRepair.startDeckRepair(runId, "HQ, automatically").catch((e) => console.error("[deck] the repair did not start", e));
         if (run.startedById) {
           await notifyUsers([run.startedById], {
             type: "info",
@@ -746,6 +753,9 @@ export interface DeckView {
   order: { id: string; code: string; proBono: boolean } | null;
   slideTitles: string[];
   checks: StoredDeckChecks | null;
+  /** The shared repair engine: the last fix in place, and whether anything is fixable now. */
+  repair?: RepairLog | null;
+  fixable?: boolean;
   lastError: string | null;
   startedAt: string;
   completedAt: string | null;
@@ -830,6 +840,8 @@ export async function presentationState(reportProjectDbId: string, opts: { resta
     deckEstimateSeconds(),
   ]);
   const now = Date.now();
+  const repairMod = await import("./deck-repair");
+  const repairLogs = new Map(await Promise.all(runs.map(async (r) => [r.id, await repairMod.deckRepairLog(r.id).catch(() => null)] as const)));
   const decks: DeckView[] = runs.map((r) => {
     const quiet = ACTIVE.includes(r.status) && (!r.lockedUntil || r.lockedUntil.getTime() < now) && now - r.updatedAt.getTime() > QUIET_MS;
     if (quiet && opts.restartStalled) waitUntil(runDeckStep(r.id, { invokedAt: Date.now(), hop: 1 }).catch((e) => console.error("[deck] carry-on failed", e)));
@@ -849,6 +861,8 @@ export async function presentationState(reportProjectDbId: string, opts: { resta
       order: order ? { id: order.id, code: order.code, proBono: order.proBono } : null,
       slideTitles: r.status === "COMPLETED" ? (plan?.slides ?? []).map((s) => ("title" in s ? s.title : s.kind)) : [],
       checks: (r.checks as StoredDeckChecks | null) ?? null,
+      repair: repairLogs.get(r.id) ?? null,
+      fixable: repairMod.deckHasFixable(r.checks),
       lastError: r.lastError,
       startedAt: r.startedAt.toISOString(),
       completedAt: r.completedAt?.toISOString() ?? null,

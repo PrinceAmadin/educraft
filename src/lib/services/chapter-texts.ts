@@ -14,6 +14,7 @@
  * (chapter-review.ts approvedVersion); its read-back is on the version.
  */
 
+import { applyReportFixes, readReportFixes } from "@/lib/repair/report-fixes";
 import { db } from "@/lib/db";
 import { AssemblyError } from "@/lib/assembly/errors";
 import { extractMedia, type ImageType } from "@/lib/assembly/read-chapter-docx";
@@ -136,7 +137,7 @@ export async function versionChapterText(version: { id: string; fileName: string
   return { text: scopeImageKeys(text, version.id, keys), media, blocking: readback.blocking };
 }
 
-export async function loadChapterTexts(projectDbId: string, expected: readonly number[], source: ChapterTextSource): Promise<LoadedChapterTexts> {
+export async function loadChapterTexts(projectDbId: string, expected: readonly number[], source: ChapterTextSource, opts: { raw?: boolean } = {}): Promise<LoadedChapterTexts> {
   const [runs, items] = await Promise.all([
     db.generationCheckpoint.findMany({
       where: { projectId: projectDbId, chapterNumber: { in: [...expected] }, status: "COMPLETED" },
@@ -207,8 +208,10 @@ export async function loadChapterTexts(projectDbId: string, expected: readonly n
   for (const w of withPictures) for (const [key, value] of await loadVersionMedia(w.versionId, w.pathname, w.keys)) media.set(key, value);
 
   const allApproved = chapters.length > 0 && chapters.every((c) => c.origin === "approved");
+  // The complete report's in-place fixes (repair engine), while each chapter's text is the one they were made from.
+  const fixed = source === "latest" || opts.raw ? chapters : applyReportFixes(chapters, await readReportFixes(projectDbId)).chapters;
   return {
-    chapters,
+    chapters: fixed,
     media,
     builtFrom: allApproved ? Object.fromEntries(chapters.map((c) => [String(c.number), c.versionId as string])) : null,
     source: source === "ai" ? "ai" : allApproved ? "approved" : "working-copy",

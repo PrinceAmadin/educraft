@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { RepairStatus } from "@/components/repair/RepairStatus";
 import { ViewLink } from "@/components/documents/viewer/ViewLink";
 import { LuChevronDown, LuCircleAlert, LuCircleCheck, LuDownload, LuExternalLink, LuImage, LuLoaderCircle, LuPresentation, LuRefreshCw, LuSparkles, LuTriangleAlert, LuUpload } from "react-icons/lu";
 import { DownloadLink } from "@/components/shared/DownloadLink";
@@ -501,6 +502,10 @@ function DeckBlock({ deck, endpoint, projectCode, handIn, standalone, state, spe
       ) : null}
 
       {deck.checks ? <CheckList checks={deck.checks} /> : null}
+
+      {deck.status === "COMPLETED" ? (
+        <RepairStatus log={deck.repair ?? null} fixable={Boolean(deck.fixable)} canFix={!specialist} showCost={!specialist} onPoll={onChange} onFix={() => post({ action: "repair", deckNumber: deck.deckNumber }, "repair")} />
+      ) : null}
 
       {deck.status === "COMPLETED" && specialist ? <p className="rounded-xl bg-primary/5 p-4 text-sm text-foreground">{PRESENTATION_CARD_TEXT.edit}</p> : null}
 

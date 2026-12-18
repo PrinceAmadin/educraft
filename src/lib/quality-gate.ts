@@ -13,6 +13,7 @@
 
 import { OwnPagesServiceError, withOwnPages } from "@/lib/services/own-pages";
 import { Prisma, type ProjectStatus } from "@prisma/client";
+import type { RepairLog } from "@/lib/repair/engine";
 import { db } from "@/lib/db";
 import { failureLines } from "@/lib/quality/chapter-gate";
 import { callClaudeForJson } from "@/lib/anthropic";
@@ -118,6 +119,9 @@ export interface QualityRunResponse {
   ranAt: string | null;
   ranBy: string | null;
   history: StoredReport["history"];
+  /** The shared repair engine on this report: the last fix, and whether anything is fixable in place now. */
+  repair: RepairLog | null;
+  fixable: boolean;
 }
 
 const WAT = (d: Date) => d.toLocaleTimeString("en-GB", { timeZone: "Africa/Lagos", hour: "2-digit", minute: "2-digit" });
@@ -329,6 +333,8 @@ async function runLocked(
     history: [{ at: started.toISOString(), score: score.qualityScore, passed: score.passed, autoSubmitted: false, by: actor.name }, ...(previous?.history ?? [])].slice(0, HISTORY_KEPT),
   };
   await saveResults(project.id, score, stored, actor, started);
+  // Fix only what failed (18 Dec 2026): a failed report is fixed in place by itself, then checked again.
+  if (!score.passed) await import("@/lib/repair/report-repair").then((m) => m.autoRepairReport(project.id, actor)).catch((e) => console.error("[quality] the repair did not start", e));
 
   let autoSubmitError: string | null = null;
   if (canSubmit) {
@@ -470,6 +476,7 @@ export async function getQualityReport(projectDbId: string, opts: { autoSubmitEr
     ranAt: q?.qualityRunAt?.toISOString() ?? null,
     ranBy: stored?.ranBy ?? null,
     history: stored?.history ?? [],
+    ...(await import("@/lib/repair/report-repair").then((m) => m.reportRepairView(projectDbId)).catch(() => ({ log: null, fixable: false })).then((v) => ({ repair: v.log, fixable: v.fixable }))),
   };
 }
 
