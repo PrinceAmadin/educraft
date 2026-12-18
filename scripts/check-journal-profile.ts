@@ -307,6 +307,7 @@ const out = process.argv.includes("--out") ? process.argv[process.argv.indexOf("
   // A typed rule (no quote) is a person's word.
   const typed = applyVerdicts({ fees: { value: "None", quote: null, confirmed: false } }, { verdicts: [{ key: "fees", verdict: "NOT_STATED", value: "", quote: "", reason: "" }] }, guide);
   check("checker: a rule a person typed is never touched", typed.rules.fees?.value === "None");
+  check("checker: a typed rule still open is listed for a person", typed.forPerson.some((p) => p.label === "Fees" && /Typed by a person/.test(p.reason)));
   // HQ never confirms two limits that contradict each other.
   const bad = applyVerdicts({}, { verdicts: [
     { key: "keywordsMin", verdict: "CORRECT", value: "6", quote: "Keywords: three to five.", reason: "" },

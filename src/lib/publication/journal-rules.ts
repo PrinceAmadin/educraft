@@ -672,6 +672,12 @@ export function applyVerdicts(current: JournalRules, raw: unknown, guideText: st
       }
     }
   }
+  // Every rule still open is listed, typed ones included, so "nothing left for you" is never wrong.
+  for (const def of JOURNAL_RULES) {
+    const r = rules[def.key];
+    if (!r || r.confirmed || forPerson.some((p) => p.label === def.label)) continue;
+    forPerson.push({ label: def.label, reason: r.check ?? (r.quote ? "Not yet confirmed." : "Typed by a person and not yet confirmed. HQ confirms only what the guide states.") });
+  }
   return { rules, confirmed, corrected, forPerson };
 }
 
