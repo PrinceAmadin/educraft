@@ -45,6 +45,7 @@ import {
   limitsFor,
   checkPaper,
   checksSummary,
+  alignEquationLabels,
   cleanPartText,
   isTechnicalSection,
   paperPartMaxTokens,
@@ -81,6 +82,8 @@ import { DEFAULT_STEP_TIMES, type RunTiming } from "@/lib/generation/run-progres
 import { usualStepTimes } from "@/lib/services/run-timing";
 import { notifyRunStopped } from "@/lib/services/run-stopped";
 import type { RepairLog } from "@/lib/repair/engine";
+import { lookAtPictures, rankFindings } from "./paper-insights";
+import { insightsForPlan, type PaperInsights } from "./insight-rules";
 
 const TEMPLATE_PATH = path.join(process.cwd(), "prompts", "publication", "MASTER PUBLICATION PAPER GENERATION TEMPLATE.docx");
 /** A lease longer than a function can live (300 s): the slice that holds it cannot be outlived by it. */
@@ -201,6 +204,7 @@ export async function startPaper(input: { projectDbId: string; paper: number; fo
     partialOutput: null,
     fullOutput: null,
     checks: Prisma.DbNull,
+    insights: Prisma.DbNull,
     journal: journal as unknown as Prisma.InputJsonValue,
     // A new text needs a new approval.
     authorApproval: Prisma.DbNull,
@@ -285,18 +289,31 @@ async function otherPlans(run: PaperRun): Promise<{ n: number; title: string; fo
 }
 
 async function planStep(run: PaperRun, project: PaperProject, lease: Lease, deadline: number): Promise<void> {
+  // HQ reads the report first (18 Dec 2026): the pictures, then the findings, each in its own slice.
+  const stored = (run.insights as PaperInsights | Pick<PaperInsights, "pictures" | "at"> | null) ?? null;
+  if (run.sourceKind === "TEXT" && !stored) {
+    const pictures = await lookAtPictures(run);
+    await owned(lease, { insights: { at: new Date().toISOString(), pictures } as unknown as Prisma.InputJsonValue, status: "PLANNING" });
+    return;
+  }
+  if (run.sourceKind === "TEXT" && stored && !("findings" in stored)) {
+    const ranked = await rankFindings(run, stored.pictures);
+    await owned(lease, { insights: { ...stored, ...ranked } as unknown as Prisma.InputJsonValue, status: "PLANNING" });
+    return;
+  }
+  const insights = stored && "findings" in stored ? (stored as PaperInsights) : null;
   const journal = readPaperJournal(run.journal);
   const prior = (run.plan as { refused?: string[]; refusals?: number } | null) ?? null;
   const refused = prior?.refused ?? [];
   const user: ClaudeContentBlock[] = [
     await sourceBlock(run),
     { type: "text", text: brief(project, run) },
-    { type: "text", text: [PAPER_TEXT.planInstruction({ focus: run.requestedFocus, previous: await otherPlans(run), target: limitsFor(journal).words.target, limits: limitsFor(journal) }), ...(refused.length ? [PAPER_TEXT.planRefused(refused)] : [])].join("\n\n") },
+    { type: "text", text: [PAPER_TEXT.planInstruction({ focus: run.requestedFocus, previous: await otherPlans(run), target: limitsFor(journal).words.target, limits: limitsFor(journal) }), insightsForPlan(insights), ...(refused.length ? [PAPER_TEXT.planRefused(refused)] : [])].filter(Boolean).join("\n\n") },
   ];
   const result = await call(run, user, { plan: true, maxTokens: 16_000, deadline, step: `paper${run.paperNumber}_plan` });
   const tool = result.toolCalls.find((t) => t.name === PAPER_PLAN_TOOL.name);
   if (!tool) throw new Error("The reply recorded no plan.");
-  const checked = validatePaperPlan(tool.input, { sections: paperSectionsFor(sectionOf(project)), sourceText: run.sourceKind === "TEXT" ? run.sourceText : null, journal });
+  const checked = validatePaperPlan(tool.input, { sections: paperSectionsFor(sectionOf(project)), sourceText: run.sourceKind === "TEXT" ? run.sourceText : null, journal, insights });
   const blocking = blockingProblems(checked, prior?.refusals ?? 0);
   if (blocking.length) {
     const refusals = (prior?.refusals ?? 0) + 1;
@@ -353,7 +370,9 @@ async function partStep(run: PaperRun, project: PaperProject, lease: Lease, dead
   });
   // Fix only what failed, in place and automatically (17 Dec 2026): never a rewrite.
   const repair = await import("./paper-repair");
-  if (repair.paperHasFixable(checked)) await repair.startPaperRepair(run.id, "HQ, automatically").catch((e) => console.error("[paper] the repair did not start", e));
+  // A reviewer's pass first (Opus, as a journal reviewer), then the checks' repair: both edit in place.
+  void checked;
+  await repair.startPaperReviewAndRepair(run.id, "HQ, automatically").catch((e) => console.error("[paper] the review did not start", e));
   if (run.startedById) {
     await notifyUsers([run.startedById], {
       type: "info",
@@ -382,7 +401,12 @@ async function owned(lease: Lease, data: Prisma.PaperRunUpdateManyMutationInput)
 class LeaseLost extends Error {}
 
 function stepEstimateMs(run: PaperRun): number {
-  if (run.status !== "WRITING" || !run.plan) return 90_000;
+  if (run.status !== "WRITING" || !run.plan) {
+    // The reading before the plan: the pictures (Haiku, a few batches), then Opus over the whole report.
+    if (run.sourceKind === "TEXT" && !run.insights) return 120_000;
+    if (run.sourceKind === "TEXT" && run.insights && !("findings" in (run.insights as object))) return 200_000;
+    return 90_000;
+  }
   const plan = run.plan as unknown as PaperPlan;
   const part = paperParts(plan.sections)[run.partCursor] ?? [];
   const words = part.reduce((a, i) => a + (plan.sections[i]?.words ?? 0), 0);
@@ -486,7 +510,7 @@ async function paperInput(run: PaperRun): Promise<AssemblyInput> {
   const project = await db.project.findUniqueOrThrow({ where: { id: run.projectId }, select: BUILD_SELECT });
   // The banned constructions are fixed at build time too, so a paper written before a rule changed
   // (EC-00035's "remains", 3 Dec 2026) comes out clean the next time it is downloaded, with no Claude call.
-  const text = fixMechanicalVoice(run.fullOutput ?? "").text;
+  const text = alignEquationLabels(fixMechanicalVoice(run.fullOutput ?? "").text).text;
   const abstract = fixMechanicalVoice(plan.abstract ?? "").text;
   const journal = readPaperJournal(run.journal);
   return {
@@ -546,7 +570,7 @@ export async function refreshPaperChecks(runId: string): Promise<StoredPaperChec
     await db.paperRun.update({ where: { id: run.id }, data: { plan: plan as unknown as Prisma.InputJsonValue } });
   }
   const current = { ...run, plan: plan as unknown as Prisma.JsonValue };
-  const items = checkPaper({ plan, body: run.fullOutput, sourceText, journal: readPaperJournal(run.journal) });
+  const items = checkPaper({ plan, body: alignEquationLabels(run.fullOutput).text, sourceText, journal: readPaperJournal(run.journal) });
 
   const { buffer, input, report } = await buildPaperDocx(current);
   const formatting = runFormattingChecks(await readDocxParts(buffer), { input, report, profile: formatProfileFor(input).id, chapterScope: false });

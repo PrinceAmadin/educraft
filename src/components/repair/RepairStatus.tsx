@@ -18,7 +18,7 @@ export function RepairStatus({ log, fixable, canFix, onFix, onPoll, showCost }: 
     return () => window.clearInterval(t);
   }, [running, onPoll]);
   if (!log && !fixable) return null;
-  const cost = log?.rounds.reduce((a, r) => a + r.costNaira, 0) ?? 0;
+  const cost = (log?.rounds.reduce((a, r) => a + r.costNaira, 0) ?? 0) + (log?.review?.costNaira ?? 0);
   return (
     <div className="space-y-2 rounded-2xl bg-zone p-4" data-repair={log?.status ?? "none"}>
       {running ? (
@@ -50,6 +50,33 @@ export function RepairStatus({ log, fixable, canFix, onFix, onPoll, showCost }: 
           <LuCircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
           {REPAIR_TEXT.error}
         </p>
+      ) : null}
+      {log?.review ? (
+        <div className="space-y-1 text-[13px]">
+          <p className="text-foreground">
+            The reviewer&apos;s pass: {log.review.points.length} point{log.review.points.length === 1 ? "" : "s"} raised, {log.review.applied} fixed in place{log.review.refused.length ? `, ${log.review.refused.length} edit(s) refused to protect the content` : ""}.
+          </p>
+          {log.review.unfixable.length ? (
+            <>
+              <p className="font-medium text-foreground">For the person approving the paper:</p>
+              <ul className="list-disc space-y-0.5 pl-5 text-muted-foreground">
+                {log.review.unfixable.map((u) => (
+                  <li key={u}>{u}</li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+          {log.review.points.length ? (
+            <details>
+              <summary className="cursor-pointer text-muted-foreground">Every point the reviewer raised</summary>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5 text-muted-foreground">
+                {log.review.points.map((u) => (
+                  <li key={u}>{u}</li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
+        </div>
       ) : null}
       {log && log.rounds.length ? (
         <details className="text-[13px]">

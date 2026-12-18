@@ -8,6 +8,8 @@
  *   npm run check:paper
  */
 
+import { alignEquationLabels, badEquationReferences } from "../src/lib/publication/paper-rules";
+import { figureRefusal, insightsForPlan, mustCarry, pictureLines, readFindings, type PaperInsights, type PictureLabel } from "../src/lib/publication/insight-rules";
 import { Packer } from "docx";
 import {
   ABSTRACT_BAND,
@@ -407,6 +409,40 @@ void (async () => {
   check("I. to V. in capitals", ["I. INTRODUCTION", "II. THEORETICAL ANALYSIS", "III. DESIGN METHODOLOGY", "IV. RESULTS AND DISCUSSION", "V. CONCLUSION"].every((h) => xml.includes(h)));
   check("the sub-section is lettered A. by the builder", xml.includes("A. Patch Dimensions"));
   check("the equation is numbered (1)", xml.includes("(1)"));
+
+  // ─── 18 Dec 2026: equation numbers and HQ's reading of the report (EC-00069) ───
+  {
+    const t = ["[EQ] a = b | a [/EQ] (1)", "Eq. (1) gives it.", "[EQ] c = d | c [/EQ]", "[EQ] p = f(x) | p [/EQ] (6a)", "as in Eq. (6a), and Eqs. (1) and (6a); 4.5 (2) stays."].join("\n");
+    const al = alignEquationLabels(t);
+    check("a written equation label is dropped (no stray line)", !/\[\/EQ\]\s*\(/.test(al.text));
+    check("a reference to a lettered label points at the printed number", al.text.includes("Eq. (3)") && al.text.includes("Eqs. (1) and (3)"));
+    check("a number that is not an equation reference is left alone", al.text.includes("4.5 (2) stays"));
+    check("the old text is caught by the equation-reference check", badEquationReferences(t).length === 2 && badEquationReferences(al.text).length === 0);
+    check("a reference past the last equation is caught", badEquationReferences("[EQ] a | a [/EQ]\nSee Eq. (4).").length === 1);
+  }
+  {
+    const lines = pictureLines(SOURCE);
+    check("the report's pictures are read with their captions", lines.length >= 3 && lines.every((l) => l.key.startsWith("word/media/")));
+    const label = (key: string, kind: PictureLabel["kind"], evidence = 4): PictureLabel => ({ key, marker: `[IMAGE: ${key} | 1x1]`, caption: "", kind, shows: "", evidence });
+    check("a console printout is never a paper figure", Boolean(figureRefusal(label("x", "console_output"), 0)));
+    check("a test-runner screen is never a paper figure", Boolean(figureRefusal(label("x", "test_output"), 0)));
+    check("one app screen is allowed, a second is not", figureRefusal(label("x", "app_screen"), 0) === null && Boolean(figureRefusal(label("x", "app_screen"), 1)));
+    check("a results chart is allowed", figureRefusal(label("x", "results_chart"), 3) === null);
+    const ranked = readFindings({ contribution: "c", findings: [{ claim: "weak", evidence: "e", strength: 2, kind: "descriptive", pictures: [] }, { claim: "strong", evidence: "e", strength: 5, kind: "robustness", pictures: ["word/media/image3.png", "word/media/none.png"] }] }, [label("word/media/image3.png", "results_chart")]);
+    check("findings are ranked strongest first and numbered after", ranked.findings[0].claim === "strong" && ranked.findings[0].id === "F1");
+    check("a finding keeps only pictures the report has", ranked.findings[0].pictures.join() === "word/media/image3.png");
+    const ins: PaperInsights = { at: "", contribution: "c", findings: ranked.findings, pictures: [label("word/media/image3.png", "console_output", 2), label("word/media/image4.png", "results_chart", 5), label("word/media/image5.png", "method_diagram", 4)] };
+    check("only strong findings must be carried", mustCarry(ins).map((f) => f.id).join() === "F1");
+    const v = validatePaperPlan({ ...goodPlan, findings: ["F1"] }, { sections: SECTIONS, sourceText: SOURCE, insights: ins });
+    check("a console figure in the plan is left out with a note", !v.plan.figures.some((f) => f.marker.includes("image3")) && v.plan.notes.some((n) => /console output/.test(n)));
+    check("a plan carrying a MUST finding is accepted on that count", !v.problems.some((p) => /MUST/.test(p)));
+    const missing = validatePaperPlan({ ...goodPlan }, { sections: SECTIONS, sourceText: SOURCE, insights: ins });
+    check("a plan leaving out a MUST finding goes back", missing.problems.some((p) => /MUST/.test(p) && /F1/.test(p)));
+    const noEvidence = validatePaperPlan({ ...goodPlan, findings: ["F1"], figures: [{ marker: "[IMAGE: word/media/image3.png | 480x320]", caption: "console", section: 4 }] }, { sections: SECTIONS, sourceText: SOURCE, insights: ins });
+    check("a plan carrying none of the strongest evidence pictures goes back", noEvidence.problems.some((p) => /strongest evidence/.test(p)));
+    check("the plan instruction lists findings and labelled pictures", /F1 \(MUST\)/.test(insightsForPlan(ins)) && /console output, evidence 2\/5/.test(insightsForPlan(ins)));
+    check("no insights, no extra instruction (a PDF report)", insightsForPlan(null) === "");
+  }
 
   if (failures.length) {
     console.error(`check:paper — ${failures.length} failed, ${passed} passed:`);

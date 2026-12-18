@@ -15,6 +15,7 @@
  * a refund matter. PQ13 is real code for that reason, not a sentence in a prompt.
  */
 
+import { EVIDENCE_KINDS, figureRefusal, mustCarry, type PaperInsights } from "./insight-rules";
 import type { SectionKey } from "@/lib/generation/department-map";
 import { abstractParts, highlightLimits, paperLimits, paperStatements, ruleList, saysSimulated, admitsSimulated, type PaperJournal, type PaperLimits } from "./journal-rules";
 import { citationsIn, findPlaceholders, referencesForCitation } from "@/lib/assembly/text-rules";
@@ -201,6 +202,7 @@ export const PAPER_PLAN_TOOL = {
           required: ["marker", "caption", "section"],
         },
       },
+      findings: { type: "array", items: { type: "string" }, description: "The ids (F1, F2…) of HQ's ranked findings this paper carries, every MUST among them." },
       references: {
         type: "array",
         items: {
@@ -255,6 +257,8 @@ export interface PaperPlan {
   highlights?: string[];
   sections: PaperSectionPlan[];
   figures: PaperFigure[];
+  /** HQ's ranked findings the paper carries (ids F1…), from PaperRun.insights; absent before 18 Dec 2026. */
+  findings?: string[];
   references: PaperReference[];
   /** What the validator changed or left out, for the COO (never sent back to Claude). */
   notes: string[];
@@ -357,7 +361,7 @@ export interface PlanCheck {
  * null when it came as a PDF (its reference list cannot be checked here, so the references are kept
  * and the COO is told).
  */
-export function validatePaperPlan(raw: unknown, ctx: { sections: string[]; sourceText: string | null; journal?: PaperJournal | null }): PlanCheck {
+export function validatePaperPlan(raw: unknown, ctx: { sections: string[]; sourceText: string | null; journal?: PaperJournal | null; insights?: PaperInsights | null }): PlanCheck {
   const limits = limitsFor(ctx.journal);
   const A = limits.abstract;
   const K = limits.keywords;
@@ -458,6 +462,9 @@ export function validatePaperPlan(raw: unknown, ctx: { sections: string[]; sourc
   const sourceLines = ctx.sourceText ? byKey : null;
   const pictures = byKey.size;
   const figures: PaperFigure[] = [];
+  // HQ looked at every picture (insights): a printout or a test screen never goes in, one app screen at most.
+  const labelOf = new Map((ctx.insights?.pictures ?? []).map((p) => [p.key, p]));
+  let appScreens = 0;
   for (const f of listOf(r.figures)) {
     const x = (f && typeof f === "object" ? f : {}) as Record<string, unknown>;
     const given = str(x.marker);
@@ -470,6 +477,13 @@ export function validatePaperPlan(raw: unknown, ctx: { sections: string[]; sourc
       continue;
     }
     if (figures.some((g) => g.marker === marker)) continue;
+    const label = key ? labelOf.get(key) : undefined;
+    const refusal = figureRefusal(label, appScreens);
+    if (refusal) {
+      notes.push(`A figure was left out because ${refusal}: ${label?.caption || marker}.`);
+      continue;
+    }
+    if (label?.kind === "app_screen") appScreens++;
     if (figures.length >= MAX_PAPER_FIGURES) {
       notes.push(`Only the first ${MAX_PAPER_FIGURES} figures were kept.`);
       break;
@@ -480,6 +494,16 @@ export function validatePaperPlan(raw: unknown, ctx: { sections: string[]; sourc
   if (sourceLines && pictures >= FIGURES_EXPECTED_FROM && !figures.length) {
     problems.push(`The report has ${pictures} pictures but the plan carries none of its figures. Choose the ones the paper shows and discusses (usually 3 to 6), copying each [IMAGE: …] line exactly.`);
   }
+
+  // The strongest evidence must be in the paper: a plan that carries none of the report's strong charts or
+  // diagrams goes back, and so does one that leaves out a finding HQ's reading marked MUST.
+  const strong = (ctx.insights?.pictures ?? []).filter((p) => EVIDENCE_KINDS.has(p.kind) && p.evidence >= 4);
+  if (strong.length >= 2 && !figures.some((g) => EVIDENCE_KINDS.has(labelOf.get(pictureKey(g.marker) ?? "")?.kind ?? "other"))) {
+    problems.push(`The plan carries none of the report's strongest evidence pictures. Carry the results charts and diagrams the findings rest on, for example: ${strong.slice(0, 4).map((p) => p.marker).join(" ; ")}.`);
+  }
+  const carried = listOf(r.findings).map((x) => str(x).toUpperCase()).filter(Boolean);
+  const missingFindings = mustCarry(ctx.insights ?? null).filter((f) => !carried.includes(f.id));
+  if (missingFindings.length) problems.push(`The plan leaves out finding(s) HQ's reading marked MUST: ${missingFindings.map((f) => `${f.id} (${f.claim.slice(0, 120)})`).join("; ")}. Carry each and list its id in "findings".`);
 
   // Every reference must come from the report. One that does not is left out, never kept.
   const normalisedSource = ctx.sourceText ? normaliseForMatch(ctx.sourceText) : null;
@@ -509,7 +533,7 @@ export function validatePaperPlan(raw: unknown, ctx: { sections: string[]; sourc
   if (!normalisedSource) notes.push("The report came as a PDF, so the references could not be checked against its reference list here: check them by hand.");
 
   return {
-    plan: { focus, title, authors, affiliation, correspondingEmail, abstract, keywords, highlights: hl ? highlights : [], sections, figures, references, notes },
+    plan: { focus, title, authors, affiliation, correspondingEmail, abstract, keywords, highlights: hl ? highlights : [], sections, figures, ...(carried.length ? { findings: carried } : {}), references, notes },
     problems,
     soft,
   };
@@ -548,6 +572,48 @@ export function partProblem(text: string, firstTitle: string, words: number): st
 }
 
 /** Strips anything a part should not carry: a fence, a stray title or reference list, numbering on headings. */
+/**
+ * Equation numbers (EC-00069, 17 Dec 2026): the builder numbers equations 1, 2, 3 itself, but the writer
+ * sometimes adds its own label after an equation ("[/EQ] (6a)"). That label was printed as a stray line and
+ * the text cited it ("Eq. (6a)") while the equation was printed as (7). Here each written label is dropped
+ * and every reference to it points at the number the builder prints. Pure; run before building and checking.
+ */
+export function alignEquationLabels(text: string): { text: string; renumbered: { from: string; to: number }[] } {
+  const map = new Map<string, number>();
+  let n = 0;
+  const stripped = text.replace(/(\[\/EQ\])[ \t]*\(([0-9]+[a-z]?|[A-Za-z]?[0-9.]+[a-z]?)\)[ \t]*$/gm, (_m, close: string, label: string) => {
+    return `${close}\u0000${label}`;
+  });
+  // Number the equations in order, and remember the label each one carried.
+  const out = stripped.split("\n").map((line) => {
+    if (!/\[EQ\]/.test(line)) return line;
+    n += 1;
+    const m = /\u0000(.+)$/.exec(line);
+    if (m && !map.has(m[1])) map.set(m[1], n);
+    return line.replace(/\u0000.*$/, "");
+  });
+  const renumbered = [...map].filter(([from, to]) => from !== String(to)).map(([from, to]) => ({ from, to }));
+  let body = out.join("\n");
+  if (renumbered.length) {
+    const re = new RegExp(`(\\bEqs?\\.?\\s*\\(|\\band\\s*\\(|\\bto\\s*\\(|,\\s*\\()(${renumbered.map((r) => r.from.replace(/[.]/g, "\\.")).join("|")})\\)`, "g");
+    body = body.replace(re, (_m, lead: string, label: string) => `${lead}${map.get(label)})`);
+  }
+  return { text: body, renumbered };
+}
+
+/** References to an equation the paper does not have ("Eq. (9)" in a paper with 7), or a lettered label. */
+export function badEquationReferences(text: string): string[] {
+  const count = (text.match(/\[EQ\]/g) ?? []).length;
+  const bad: string[] = [];
+  for (const m of text.matchAll(/\bEqs?\.\s*\(([^)]+)\)(?:\s*(?:and|to|,)\s*\(([^)]+)\))?/g)) {
+    for (const label of [m[1], m[2]].filter(Boolean) as string[]) {
+      const n = Number(label);
+      if (!Number.isInteger(n) || n < 1 || n > count) bad.push(m[0]);
+    }
+  }
+  return [...new Set(bad)];
+}
+
 export function cleanPartText(text: string): string {
   let out = text.replace(/^```[a-z]*\s*$/gim, "").trim();
   // A reference list written despite the instruction: the builder writes the real one.
@@ -840,6 +906,12 @@ export function checkPaper({ plan, body, sourceText, journal = null }: PaperChec
       : check("FIGS", "Every table and figure discussed", "PASS", "Every table and figure is referred to in the text."),
   );
 
+  const eqBad = badEquationReferences(alignEquationLabels(body).text);
+  out.push(
+    eqBad.length
+      ? check("EQREF", "Equation references", "FAIL", `${eqBad.length} reference(s) to an equation the paper does not number that way.`, eqBad.slice(0, 12))
+      : check("EQREF", "Equation references", "PASS", "Every equation reference matches a printed number."),
+  );
   const blanks = [...new Set([...findPlaceholders(`${plan.authors.join(" ")} ${plan.affiliation} ${plan.correspondingEmail ?? ""}\n${body}`), ...paperStatements(journal).map((x) => x.text).filter((t) => t.startsWith("["))])];
   out.push(
     blanks.length

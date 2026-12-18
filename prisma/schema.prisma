@@ -4079,6 +4079,8 @@ model PaperRun {
   fullOutput     String?        @db.Text
   /// The paper's own checks (PQ rules, the formatting layer, the voice scan), from the last build.
   checks         Json?
+  /// HQ's reading of the report before planning (18 Dec 2026): each picture labelled, the findings ranked by strength.
+  insights       Json?
   /// The journal it is written for, frozen when writing starts (journal-rules.ts PaperJournal);
   /// null = a paper started before journals were added, so none of the journal rules apply to it.
   journal        Json?

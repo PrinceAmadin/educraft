@@ -261,6 +261,8 @@ export interface RepairLog {
   left: string[];
   by: string;
   error?: string;
+  /** A reviewer's pass before the checks' repair (papers: Opus as a journal reviewer). */
+  review?: { points: string[]; applied: number; refused: string[]; unfixable: string[]; costNaira: number };
 }
 
 export const REPAIR_TEXT = {

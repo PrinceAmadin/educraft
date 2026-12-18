@@ -47,6 +47,10 @@ export async function readRepairLog(logKey: string): Promise<RepairLog | null> {
   }
 }
 
+export async function writeRepairLog(key: string, log: RepairLog) {
+  return writeLog(key, log);
+}
+
 async function writeLog(key: string, log: RepairLog) {
   const value = JSON.stringify(log);
   await db.setting.upsert({ where: { key }, create: { key, value }, update: { value } });

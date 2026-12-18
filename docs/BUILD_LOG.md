@@ -991,3 +991,22 @@ On a report built from approved chapters, the QA page offers **Edit a chapter** 
 **Verified (private local Postgres, production build, Chrome with a fake microphone):** worker (390 px, touch) and COO (1280 px) swapped text, a reaction, a reply, an edit, a voice note recorded with pause and continue then played at 1.5x, a photo and a Word file, a pin and a delete; ticks went blue; the founder saw the deleted text. Client chat: the client (390 px, dark) sent text and a voice note, the client inbox showed "Voice note (0:02)" with 4 unread, the COO replied and the client saw it from "EduCraft" (never a staff name). Access: client on the Team chat 404, client on the admin route 403, worker on the client chat 404, another worker 404, CFO 403, signed out 401.
 
 **Risk:** a voice note recorded on Android or Chrome is WebM, which older iPhone Safari may not play. Untested on a real iPhone.
+
+## Fix only what failed, and a stronger paper writer (17-18 Dec 2026)
+
+**Founder (17 Dec):** a failed check could only be "checked again" or fixed by rewriting the whole document. Fix only the specific failures, check again automatically, and go again (without altering the content) until they pass, in every report service. And EC-00069 Paper 1 did not carry the strongest content of EC-00032, and its pictures were wrong.
+
+**The repair engine** (`src/lib/repair/engine.ts` pure, `run.ts` the loop; `npm run check:repair`, 38 checks):
+- free code fixes first (P2 dashes, P4 et al., double spaces);
+- Claude (Sonnet, low effort) returns find→replace edits for the sentences the failures name; each is applied only where its `find` occurs exactly once; locked: numbers and citations (never added or changed; removed only when the failure allows it, as for an abstract cut to length), heading, table, figure and equation lines, new paragraphs;
+- rebuild and check again; another round only while the failures shrink, at most 3; it stops and lists what is left. The log is a Setting (`repair:paper:<runId>`).
+- **Papers** use it now (`paper-repair.ts`): "Fix these failures" on the Papers tab (founder/COO; `RepairStatus`), and automatically once a paper is written. Rewriting stays as the last resort. Still to come: the full report, ENT and decks.
+- **Builder fix:** an en dash inside a compound ("train–test") is now a hyphen. Rule P2 reads any letter–dash–letter as a separator, so EC-00069's P2 failure could never have passed.
+
+**The paper writer:**
+- **Insights before planning** (`paper-insights.ts`, `insight-rules.ts`, column `PaperRun.insights`, migration `20261218090000_paper_insights`): every picture of the report looked at once (Haiku 5.5) and labelled (results chart, method/architecture diagram, app screen, console output, test output…) with an evidence value; then Opus 5.5 ranks the report's findings by strength (robustness, validation, baselines rank high). The plan is told both; the validator drops console/test/logo/photo figures, allows one app screen, sends back a plan that carries none of the strongest evidence pictures or leaves out a MUST finding (strength 4-5, top three).
+- **A reviewer's pass after writing:** Opus reviews the paper as a journal reviewer; its edits go through the engine's locks; points that need more than an edit are listed on the card for the person approving the paper. Then the checks' repair runs.
+- **Equation numbers:** the writer's own labels after `[/EQ]` ("(6a)") were printed as stray lines and cited in the text while the builder printed (7). `alignEquationLabels` drops them and points every reference at the printed number (at build and check); new check **EQREF**.
+- **Not a fault:** the "Use of generative AI" statement sits at the end of the Methods because that journal's confirmed rule (Journals page) asks for it there.
+
+**Verified:** `check:paper` 173 (19 new), `check:repair` 38, assembly 283, quality 185. **Not yet:** a live run. EC-00069 Paper 1 is rerun live after this deploy and compared with the old one.
