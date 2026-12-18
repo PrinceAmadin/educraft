@@ -625,8 +625,9 @@ export function applyVerdicts(current: JournalRules, raw: unknown, guideText: st
     seen.add(def.key);
     const key = def.key;
     const now = rules[key];
-    // A person's word stands: confirmed by a person, or typed by one.
-    if (now && now.by !== "HQ" && (now.confirmed || now.quote === null)) continue;
+    // A rule a person confirmed stands. One a person typed but never confirmed is checked like any proposal.
+    if (now && now.by !== "HQ" && now.confirmed) continue;
+    const typed = !!now && now.quote === null && now.by !== "HQ";
     const verdict = (VERDICTS as readonly string[]).includes(String(x.verdict)) ? (x.verdict as Verdict) : null;
     const reason = typeof x.reason === "string" ? squash(x.reason).slice(0, 400) : "";
     const quote = typeof x.quote === "string" ? squash(x.quote) : "";
@@ -652,6 +653,9 @@ export function applyVerdicts(current: JournalRules, raw: unknown, guideText: st
         const why = `The first reading took it from the line quoted, but HQ's checker says the guide does not state it${reason ? `: ${reason}` : "."}`;
         rules[key] = { ...now, confirmed: false, by: undefined, check: why };
         forPerson.push({ label: def.label, reason: why });
+      } else if (typed) {
+        // A person typed it and the guide is silent: it is kept, for the person to confirm or clear.
+        rules[key] = { ...now!, check: "Typed by a person; the guide does not state it." };
       } else if (now) delete rules[key]; // the guide is silent: a blank says "not in the guide"
       continue;
     }

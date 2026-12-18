@@ -306,8 +306,14 @@ const out = process.argv.includes("--out") ? process.argv[process.argv.indexOf("
   check("checker: when the two readers disagree, a person decides", split.rules.keywordsMax?.value === 5 && !split.rules.keywordsMax.confirmed && split.forPerson.length === 1);
   // A typed rule (no quote) is a person's word.
   const typed = applyVerdicts({ fees: { value: "None", quote: null, confirmed: false } }, { verdicts: [{ key: "fees", verdict: "NOT_STATED", value: "", quote: "", reason: "" }] }, guide);
-  check("checker: a rule a person typed is never touched", typed.rules.fees?.value === "None");
+  check("checker: a typed rule the guide is silent on is kept", typed.rules.fees?.value === "None");
   check("checker: a typed rule still open is listed for a person", typed.forPerson.some((p) => p.label === "Fees" && /Typed by a person/.test(p.reason)));
+  const typedFixed = applyVerdicts({ abstractMaxWords: { value: 300, quote: null, confirmed: false } }, { verdicts: [{ key: "abstractMaxWords", verdict: "CORRECT", value: "250", quote: "Abstracts must not exceed 250 words.", reason: "250." }] }, guide);
+  check("checker: a typed rule never confirmed is corrected from the guide", typedFixed.rules.abstractMaxWords?.value === 250 && typedFixed.rules.abstractMaxWords.by === "HQ");
+  const typedOk = applyVerdicts({ referenceStyle: { value: "IEEE", quote: null, confirmed: false } }, { verdicts: [{ key: "referenceStyle", verdict: "CONFIRM", value: "IEEE", quote: "References follow the IEEE style.", reason: "" }] }, guide);
+  check("checker: a typed rule the guide states is confirmed with its line", typedOk.rules.referenceStyle?.confirmed === true && typedOk.rules.referenceStyle.quote === "References follow the IEEE style.");
+  const typedSure = applyVerdicts({ referenceStyle: { value: "IEEE", quote: null, confirmed: true } }, { verdicts: [{ key: "referenceStyle", verdict: "CORRECT", value: "APA", quote: "References follow the IEEE style.", reason: "" }] }, guide);
+  check("checker: a typed rule a person confirmed is never changed", typedSure.rules.referenceStyle?.value === "IEEE" && typedSure.rules.referenceStyle.by === undefined);
   // HQ never confirms two limits that contradict each other.
   const bad = applyVerdicts({}, { verdicts: [
     { key: "keywordsMin", verdict: "CORRECT", value: "6", quote: "Keywords: three to five.", reason: "" },
