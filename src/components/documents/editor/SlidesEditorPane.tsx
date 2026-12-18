@@ -16,6 +16,16 @@ export default function SlidesEditorPane({ bytes, handle, onDirty, onFail, readO
       async save() {
         return editor.current?.save() ?? null;
       },
+      undo() {
+        editor.current?.exec({ type: "undo" });
+      },
+      redo() {
+        editor.current?.exec({ type: "redo" });
+      },
+      history() {
+        const s = editor.current?.snapshot();
+        return { canUndo: Boolean(s?.canUndo), canRedo: Boolean(s?.canRedo) };
+      },
     };
     handle.current = own;
     return () => {

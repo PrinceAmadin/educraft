@@ -58,6 +58,8 @@ export async function DocumentsTab({
   const ownPages = chapterReview ? await currentOwnPages(project.id) : {};
   // Merged download: only chapters that are written can be picked ("Approved only" offers just the approved ones).
   const runs = reviewedRuns(active);
+  // "Edit chapters" on a chapter-built complete report: the longest run of written chapters, in the range editor.
+  const editSpan = runs.latest.reduce<number[]>((best, r) => (r.length > best.length ? r : best), []);
 
   return (
     <div className="space-y-12">
@@ -76,7 +78,7 @@ export async function DocumentsTab({
           </p>
         </div>
         {chapterReview && (runs.latest.length > 0 || runs.approved.length > 0) ? (
-          <MergeChaptersControl runs={runs.latest} approvedRuns={runs.approved} href={`/api/admin/projects/${encodeURIComponent(project.projectId)}/documents/merged`} variant="admin" />
+          <MergeChaptersControl runs={runs.latest} approvedRuns={runs.approved} href={`/api/admin/projects/${encodeURIComponent(project.projectId)}/documents/merged`} variant="admin" editBase={`/admin/projects/${encodeURIComponent(project.projectId)}/edit/chapters`} />
         ) : null}
         <div className="divide-y divide-border/80">
           {active.map((d) => (
@@ -89,6 +91,7 @@ export async function DocumentsTab({
               contact={contact}
               chapterReview={chapterReview}
               ownPages={d.kind === "FINAL" ? ownPages : undefined}
+              chapterSpan={editSpan.length >= 2 ? { from: editSpan[0], to: editSpan[editSpan.length - 1] } : null}
             />
           ))}
         </div>

@@ -3,6 +3,7 @@
 import * as React from "react";
 import { RepairStatus } from "@/components/repair/RepairStatus";
 import { ViewLink } from "@/components/documents/viewer/ViewLink";
+import { HqDraftEditLink } from "@/components/documents/editor/HqDraftEditLink";
 import { LuChevronDown, LuCircleAlert, LuCircleCheck, LuDownload, LuExternalLink, LuImage, LuLoaderCircle, LuPresentation, LuRefreshCw, LuSparkles, LuTriangleAlert, LuUpload } from "react-icons/lu";
 import { DownloadLink } from "@/components/shared/DownloadLink";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -441,6 +442,7 @@ function DeckBlock({ deck, endpoint, projectCode, handIn, standalone, state, spe
         {deck.status === "COMPLETED" ? (
           <div className="flex flex-wrap gap-2">
             <ViewLink href={`${endpoint}/${deck.deckNumber}/pptx`} title="Slides" className={buttonVariants({ size: "sm", variant: "outline" })} />
+            <HqDraftEditLink side={specialist ? "worker" : "admin"} projectCode={projectCode} draft={`deck-${deck.deckNumber}`} className={buttonVariants({ size: "sm", variant: "outline" })} />
             <DownloadLink href={`${endpoint}/${deck.deckNumber}/pptx`} className={buttonVariants({ size: "sm" })}>
               <LuDownload className="h-4 w-4" aria-hidden />
               {PRESENTATION_CARD_TEXT.download}

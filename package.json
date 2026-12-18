@@ -75,6 +75,7 @@
     "check:qa-ticks": "tsx scripts/check-qa-ticks.ts",
     "check:doc-editor": "tsx scripts/check-doc-editor.ts",
     "check:doc-viewer": "tsx scripts/check-doc-viewer.ts",
+    "check:range-edit": "tsx scripts/check-range-edit.ts",
     "check:repair": "tsx scripts/check-repair.ts",
     "check:balance-hold": "tsx scripts/check-balance-hold.ts",
     "check:corrections": "tsx scripts/check-corrections.ts",

@@ -32,6 +32,7 @@ export const MERGE_TEXT = {
   to: "To",
   chapter: (n: number) => `Chapter ${n}`,
   button: (from: number, to: number) => `Download Chapters ${from} to ${to}`,
+  editButton: (from: number, to: number) => `Edit Chapters ${from} to ${to}`,
   approvedOnly: "Approved chapters only",
   workingCopy: "Working copy",
   workingCopyHint: "Uses each chapter's newest file: the specialist's upload, or the draft where there is none. For your own reading, not for the client.",

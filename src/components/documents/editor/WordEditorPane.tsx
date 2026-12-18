@@ -23,6 +23,16 @@ export default function WordEditorPane({ bytes, handle, title, onSaveRequest, on
         const out = await editor.current?.save();
         return out ? new Uint8Array(out) : null;
       },
+      undo() {
+        editor.current?.exec({ type: "undo" });
+      },
+      redo() {
+        editor.current?.exec({ type: "redo" });
+      },
+      history() {
+        const s = editor.current?.snapshot();
+        return { canUndo: Boolean(s?.canUndo), canRedo: Boolean(s?.canRedo) };
+      },
     };
     handle.current = own;
     return () => {

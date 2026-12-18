@@ -3,7 +3,8 @@
 import { DownloadLink } from "@/components/shared/DownloadLink";
 import { ViewLink } from "@/components/documents/viewer/ViewLink";
 import { useMemo, useState } from "react";
-import { LuDownload } from "react-icons/lu";
+import Link from "next/link";
+import { LuDownload, LuPencil } from "react-icons/lu";
 import { Select } from "@/components/ui/select";
 import { MERGE_TEXT } from "@/lib/chapter-merge";
 import { cn } from "@/lib/utils";
@@ -19,6 +20,7 @@ export function MergeChaptersControl({
   approvedRuns,
   href,
   variant = "client",
+  editBase,
 }: {
   /** Consecutive chapters that can be merged, each run at least two long (mergeRuns). */
   runs: number[][];
@@ -26,6 +28,12 @@ export function MergeChaptersControl({
   approvedRuns?: number[][];
   href: string;
   variant?: "client" | "admin" | "specialist";
+  /**
+   * Staff only (founder, 18 Dec 2026): the range editor's page, e.g. /admin/projects/EC-00032/edit/chapters.
+   * The range opens as each chapter's newest file and every changed chapter is saved as its new version.
+   * Never passed on a client screen: clients view a range, they never edit it.
+   */
+  editBase?: string;
 }) {
   const [workingCopy, setWorkingCopy] = useState(false);
   const runs = variant === "admin" && !workingCopy && approvedRuns ? approvedRuns : allRuns;
@@ -92,6 +100,15 @@ export function MergeChaptersControl({
           </Select>
         </label>
         <ViewLink href={`${href}?${query.toString()}`} title={MERGE_TEXT.button(from, validTo)} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium text-primary transition-colors hover:bg-elevated sm:w-auto" />
+        {editBase && variant !== "client" ? (
+          <Link
+            href={`${editBase}?from=${from}&to=${validTo}`}
+            className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium text-primary transition-colors hover:bg-elevated sm:w-auto"
+          >
+            <LuPencil className="size-4" aria-hidden />
+            {MERGE_TEXT.editButton(from, validTo)}
+          </Link>
+        ) : null}
         <DownloadLink
           href={`${href}?${query.toString()}`}
           className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-hover sm:w-auto"

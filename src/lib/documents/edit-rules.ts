@@ -46,3 +46,35 @@ export function editRefusal(f: EditFacts): string | null {
 export function isStaleBase(basedOnVersionId: string | null | undefined, latestVersionId: string | null): boolean {
   return basedOnVersionId != null && basedOnVersionId !== latestVersionId;
 }
+
+/**
+ * Who may view and who may also edit a document (founder, 18 Dec 2026). One table for every screen:
+ *   client uploads, built-from-data pages and older versions: view only, for everyone;
+ *   the current version of a chapter or document, a chapter range, a chapter-built report ("Edit chapters")
+ *   and HQ's own drafts (paper, ENT report, deck): view + edit for the founder and the COO, and for the
+ *   specialist while they may send a version; clients always view only;
+ *   PDFs, spreadsheets, pictures, code and audio: view only (no free editor).
+ * `editRefusal` still has the last word on one file (archived, comments, a report built from chapters).
+ */
+export type DocumentSource = "client-upload" | "version" | "range" | "built-report" | "hq-draft" | "built-from-data";
+
+export interface AccessFacts {
+  side: "ADMIN" | "WORKER" | "CLIENT";
+  source: DocumentSource;
+  fileName: string;
+  /** The newest version of its document (always true for a range, a built report or a draft). */
+  isCurrent: boolean;
+  /** A specialist may send a new version of it now. */
+  workerMaySubmit: boolean;
+}
+
+export function documentAccess(f: AccessFacts): "view" | "view-edit" {
+  if (f.side === "CLIENT") return "view";
+  if (f.source === "client-upload" || f.source === "built-from-data") return "view";
+  if (!isEditable(f.fileName)) return "view";
+  if (f.source === "version" && !f.isCurrent) return "view";
+  if (f.side === "WORKER" && !f.workerMaySubmit) return "view";
+  return "view-edit";
+}
+
+export const OLDER_VERSION_TEXT = "Older version: view only. Edit the newest version instead.";

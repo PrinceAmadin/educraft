@@ -60,6 +60,33 @@ async function build(projectDbId: string, projectCode: string, draft: HqDraft): 
   return { deliverableKey: run.orderProjectId ? subOrderDeliverableKey(run.orderProjectId) : slides ? "slides" : "final", name: `Deck ${draft.number}`, failed, buffer, fileName: deckFileName(projectCode, run), contentType: PPTX_TYPE, ext: "pptx" };
 }
 
+/** The document HQ's draft is filed under, by key: what Edit saves to (founder, 18 Dec 2026). */
+export async function hqDraftDeliverableKey(projectDbId: string, draft: HqDraft): Promise<{ key: string; ext: "docx" | "pptx" }> {
+  if (draft.kind === "paper") return { key: `paper${draft.number}`, ext: "docx" };
+  if (draft.kind === "ent") return { key: "final", ext: "docx" };
+  const run = await deckRunFor(projectDbId, draft.number);
+  if (run.orderProjectId) return { key: subOrderDeliverableKey(run.orderProjectId), ext: "pptx" };
+  const slides = await db.projectDeliverable.findUnique({ where: { projectId_key: { projectId: projectDbId, key: "slides" } }, select: { id: true } });
+  return { key: slides ? "slides" : "final", ext: "pptx" };
+}
+
+/** "paper-2" / "ent" / "deck-1", as the editor's address carries it. */
+export function parseHqDraft(value: string): HqDraft | null {
+  if (value === "ent") return { kind: "ent" };
+  const m = /^(paper|deck)-(\d{1,2})$/.exec(value);
+  if (!m) return null;
+  const number = Number(m[2]);
+  if (number < 1) return null;
+  return m[1] === "paper" ? { kind: "paper", number } : { kind: "deck", number };
+}
+
+/** Where the draft's file is built, under the caller's project API. */
+export function hqDraftHref(api: string, draft: HqDraft): string {
+  if (draft.kind === "paper") return `${api}/papers/${draft.number}/docx`;
+  if (draft.kind === "ent") return `${api}/ent/docx`;
+  return `${api}/presentation/${draft.number}/pptx`;
+}
+
 /** `projectDbId` is the project that holds the draft: for slides added to a report, the report. */
 export async function submitHqDraft(input: {
   projectDbId: string;

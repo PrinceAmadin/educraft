@@ -3,6 +3,7 @@
 import * as React from "react";
 import { RepairStatus } from "@/components/repair/RepairStatus";
 import { ViewLink } from "@/components/documents/viewer/ViewLink";
+import { HqDraftEditLink } from "@/components/documents/editor/HqDraftEditLink";
 import { LuBriefcaseBusiness, LuChevronDown, LuCircleAlert, LuCircleCheck, LuDownload, LuImage, LuLoaderCircle, LuPenLine, LuRefreshCw, LuSave, LuTrash2, LuTriangleAlert } from "react-icons/lu";
 import { DownloadLink } from "@/components/shared/DownloadLink";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -444,6 +445,7 @@ export function EntReportCard({ endpoint, projectCode, specialist = false }: { e
           {data.status === "COMPLETED" ? (
             <div className="flex flex-wrap gap-2">
               <ViewLink href={`${endpoint}/docx`} title="Business report" className={buttonVariants({ size: "sm", variant: "outline" })} />
+              <HqDraftEditLink side={specialist ? "worker" : "admin"} projectCode={projectCode} draft="ent" className={buttonVariants({ size: "sm", variant: "outline" })} />
               <DownloadLink href={`${endpoint}/docx`} className={buttonVariants({ size: "sm" })}>
                 <LuDownload className="h-4 w-4" aria-hidden />
                 {ENT_CARD_TEXT.download}

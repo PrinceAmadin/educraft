@@ -3,8 +3,10 @@
 import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import dynamic from "next/dynamic";
-import { LuEye, LuX } from "react-icons/lu";
-import { viewerKind } from "@/lib/documents/viewer-kinds";
+import Link from "next/link";
+import { LuEye, LuInfo, LuPencil, LuX } from "react-icons/lu";
+import { OLDER_VERSION_TEXT } from "@/lib/documents/edit-rules";
+import { isEditable, viewerKind } from "@/lib/documents/viewer-kinds";
 
 const DocumentReader = dynamic(() => import("./DocumentReader").then((m) => m.DocumentReader), { ssr: false });
 
@@ -19,13 +21,19 @@ export function ViewLink({
   className,
   children,
   actions,
+  editHref,
+  older,
   ...rest
 }: Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "title" | "onClick" | "type"> & {
   href: string;
   title: string;
   fileName?: string | null;
-  /** Extra buttons for the viewer's bar, such as Edit. */
+  /** Extra buttons for the viewer's bar. */
   actions?: React.ReactNode;
+  /** This version may be edited by the viewer (lib/documents/edit-rules.ts documentAccess): Edit in the bar. */
+  editHref?: string | null;
+  /** An older version: the viewer says it is view only. */
+  older?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
   if (fileName && !viewerKind(fileName)) return null;
@@ -39,13 +47,29 @@ export function ViewLink({
           </>
         )}
       </button>
-      {open ? <DocumentViewer href={href} title={title} fileName={fileName} actions={actions} onClose={() => setOpen(false)} /> : null}
+      {open ? <DocumentViewer href={href} title={title} fileName={fileName} actions={actions} editHref={editHref && (!fileName || isEditable(fileName)) ? editHref : null} older={older} onClose={() => setOpen(false)} /> : null}
     </>
   );
 }
 
 /** The full-screen viewer. The phone's Back button closes it and leaves the page underneath where it was. */
-export function DocumentViewer({ href, title, fileName, actions, onClose }: { href: string; title: string; fileName?: string | null; actions?: React.ReactNode; onClose: () => void }) {
+export function DocumentViewer({
+  href,
+  title,
+  fileName,
+  actions,
+  editHref,
+  older,
+  onClose,
+}: {
+  href: string;
+  title: string;
+  fileName?: string | null;
+  actions?: React.ReactNode;
+  editHref?: string | null;
+  older?: boolean;
+  onClose: () => void;
+}) {
   const close = React.useRef(onClose);
   close.current = onClose;
   const pushed = React.useRef(false);
@@ -66,16 +90,32 @@ export function DocumentViewer({ href, title, fileName, actions, onClose }: { hr
   return (
     <DialogPrimitive.Root open onOpenChange={(open) => (open ? null : dismiss())}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Content aria-describedby={undefined} className="fixed inset-0 z-modal bg-background pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] focus:outline-none">
+        <DialogPrimitive.Content aria-describedby={undefined} className="fixed inset-0 z-modal flex flex-col bg-background pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] focus:outline-none">
           <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title>
+          {older ? (
+            <p className="flex shrink-0 items-start gap-2 bg-zone px-3 py-2 text-[13px] text-muted-foreground">
+              <LuInfo className="mt-0.5 size-4 shrink-0" aria-hidden />
+              {OLDER_VERSION_TEXT}
+            </p>
+          ) : null}
           <DocumentReader
             href={href}
             title={title}
             fileName={fileName}
-            className="h-full"
+            className="min-h-0 flex-1"
             actions={
               <>
                 {actions}
+                {editHref ? (
+                  <Link
+                    href={editHref}
+                    title="Edit in HQ"
+                    className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-primary transition-colors hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <LuPencil className="size-4" aria-hidden />
+                    <span className="hidden sm:inline">Edit</span>
+                  </Link>
+                ) : null}
                 <DialogPrimitive.Close aria-label="Close" title="Close" className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-foreground transition-colors hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <LuX className="size-5" aria-hidden />
                 </DialogPrimitive.Close>

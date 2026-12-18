@@ -1,6 +1,11 @@
 export interface EditorHandle {
   /** The document as it is now, ready to upload; null when it can't be saved. */
   save(): Promise<Uint8Array | null>;
+  /** Step back / forward through the editor's own history (founder, 18 Dec: every editable format). */
+  undo(): void;
+  redo(): void;
+  /** Whether undo and redo have anything to apply now. */
+  history(): { canUndo: boolean; canRedo: boolean };
 }
 
 export interface EditorPaneProps {

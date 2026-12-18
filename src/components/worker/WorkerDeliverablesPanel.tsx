@@ -1,6 +1,5 @@
 "use client";
 
-import { EditLink } from "@/components/documents/editor/EditLink";
 import { FileRow } from "@/components/documents/viewer/FileRow";
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -106,6 +105,8 @@ export function WorkerDeliverablesPanel({
   const reviewed = deliverables.some((d) => d.review);
   // Every chapter written so far can be downloaded together, each in its newest version.
   const runs = reviewedRuns(deliverables).latest;
+  // The range editor, while the specialist may send chapters (each changed chapter goes in as their upload).
+  const mayEditChapters = deliverables.some((d) => d.kind === "CHAPTER" && d.canSubmit);
   return (
     <div className="space-y-8">
       <p className="text-sm text-muted-foreground">
@@ -116,7 +117,7 @@ export function WorkerDeliverablesPanel({
           : "Upload each chapter as it is ready. EduCraft reviews it and releases it to the client, or sends it back with a note. The complete document goes to the QA review."}
       </p>
       {runs.length > 0 ? (
-        <MergeChaptersControl runs={runs} href={`/api/worker/projects/${encodeURIComponent(projectCode)}/documents/merged`} variant="specialist" />
+        <MergeChaptersControl runs={runs} href={`/api/worker/projects/${encodeURIComponent(projectCode)}/documents/merged`} variant="specialist" editBase={mayEditChapters ? `/worker/projects/${encodeURIComponent(projectCode)}/edit/chapters` : undefined} />
       ) : null}
       <ul className="divide-y divide-border/80">
         {deliverables.map((d) => (
@@ -214,7 +215,7 @@ function DeliverableRow({ projectCode, deliverable: d }: { projectCode: string; 
           <FileRow title={`${d.title}, AI draft`} fileName={draft.fileName}
             href={`/api/worker/projects/${code}/files/${draft.fileId}`}
             className="flex items-center gap-3 text-sm font-medium text-foreground hover:underline focus-visible:underline focus-visible:outline-none"
-           extra={d.canSubmit ? <EditLink href={`/worker/projects/${code}/edit/${draft.fileId}`} title={d.title} fileName={draft.fileName} /> : null}>
+           editHref={d.canSubmit ? `/worker/projects/${code}/edit/${draft.fileId}` : null}>
             <LuFileCheck className="size-4 shrink-0 text-primary" aria-hidden />
             Open the AI draft of {d.title}
           </FileRow>
@@ -253,7 +254,8 @@ function DeliverableRow({ projectCode, deliverable: d }: { projectCode: string; 
               <FileRow title={`${d.title}, ${v.aiDraft ? "AI draft" : `upload ${v.version}`}`} fileName={v.fileName}
                 href={`/api/worker/projects/${code}/files/${v.status === "RELEASED" && v.formattedFile ? v.formattedFile.id : v.fileId}`}
                 className="flex items-center gap-3 rounded-lg px-2 py-2 text-sm transition-colors hover:bg-elevated focus-visible:bg-elevated focus-visible:outline-none"
-               extra={d.canSubmit && v === d.versions[0] && !(v.aiDraft && draft) ? <EditLink href={`/worker/projects/${code}/edit/${v.fileId}`} title={d.title} fileName={v.fileName} /> : null}>
+               editHref={d.canSubmit && v === d.versions[0] && !(v.aiDraft && draft) ? `/worker/projects/${code}/edit/${v.fileId}` : null}
+               older={v !== d.versions[0]}>
                 <LuFileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-foreground">

@@ -250,7 +250,7 @@ function UnderReview({ items, routeBase }: { items: { title: string; version: nu
                 {href ? (
                   <div className="mt-2 flex flex-wrap gap-2">
                     {u.file.storage === "PRIVATE_BLOB" ? (
-                      <ViewLink href={href} title={u.title} fileName={u.file.fileName} className={cn(buttonVariants({ size: "sm" }), "h-11")} />
+                      <ViewLink href={href} title={u.title} fileName={u.file.fileName} editHref={`${routeBase.replace(/^\/api/, "")}/edit/${u.file.id}?from=qa`} className={cn(buttonVariants({ size: "sm" }), "h-11")} />
                     ) : null}
                     <a href={href} target={u.file.storage === "PRIVATE_BLOB" ? undefined : "_blank"} rel="noopener noreferrer" className={cn(buttonVariants({ size: "sm", variant: "outline" }), "h-11")}>
                       <LuDownload className="size-4" aria-hidden />

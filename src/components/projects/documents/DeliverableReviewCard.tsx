@@ -2,7 +2,6 @@
 
 import { isQaCorrection, QA_CORRECTION_TEXT } from "@/lib/operations/qa-correction";
 import { rebuildReport } from "@/components/operations/QaCorrectionPanel";
-import { EditLink } from "@/components/documents/editor/EditLink";
 import { DownloadLink } from "@/components/shared/DownloadLink";
 import { FileRow } from "@/components/documents/viewer/FileRow";
 import * as React from "react";
@@ -18,6 +17,7 @@ import {
   LuLoaderCircle,
   LuLock,
   LuMessageCircle,
+  LuPencil,
   LuSettings2,
   LuUpload,
 } from "react-icons/lu";
@@ -88,6 +88,7 @@ export function DeliverableReviewCard({
   contact,
   chapterReview = false,
   ownPages,
+  chapterSpan = null,
 }: {
   projectCode: string;
   deliverable: DeliverableView;
@@ -99,6 +100,8 @@ export function DeliverableReviewCard({
   chapterReview?: boolean;
   /** The complete document only: the founder's own preliminary and supplementary pages. */
   ownPages?: Partial<Record<OwnPagesSlotKey, OwnPagesFileView>>;
+  /** The written chapters in one run: the complete report's "Edit chapters" opens them in the range editor. */
+  chapterSpan?: { from: number; to: number } | null;
 }) {
   const router = useRouter();
   const code = encodeURIComponent(projectCode);
@@ -237,7 +240,7 @@ export function DeliverableReviewCard({
           <FileRow title={`${d.title}, upload ${pending.version}`} fileName={pending.fileName}
             href={`/api/admin/projects/${code}/files/${pending.fileId}`}
             className="flex items-center gap-3 text-sm text-foreground hover:underline"
-           extra={editable ? <EditLink href={editHref(pending.fileId)} title={d.title} fileName={pending.fileName} /> : null}>
+           editHref={editable ? editHref(pending.fileId) : null}>
             <LuFileText className="size-4 shrink-0 text-primary" aria-hidden />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{pending.fileName}</span>
@@ -320,7 +323,7 @@ export function DeliverableReviewCard({
         </div>
       ) : null}
 
-      {isFinal && chapterReview && !d.archived ? <RebuildFromChapters projectCode={projectCode} /> : null}
+      {isFinal && chapterReview && !d.archived ? <RebuildFromChapters projectCode={projectCode} chapterSpan={chapterSpan} /> : null}
       {isFinal && chapterReview && !d.archived ? <OwnPagesSlots projectCode={projectCode} finalDeliverableId={d.id} pages={ownPages ?? {}} /> : null}
 
       {waUrl ? (
@@ -351,7 +354,8 @@ export function DeliverableReviewCard({
                 <FileRow title={`${d.title}, version ${v.releaseNo}`} fileName={v.formattedFile ? `${d.title}.docx` : v.fileName}
                   href={`/api/admin/projects/${code}/files/${v.formattedFile?.id ?? v.fileId}`}
                   className="flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm transition-colors hover:bg-elevated"
-                 extra={editable && !pending && v === released[0] ? <EditLink href={editHref(v.formattedFile?.id ?? v.fileId)} title={d.title} fileName={v.formattedFile ? `${d.title}.docx` : v.fileName} /> : null}>
+                 editHref={editable && !pending && v === released[0] ? editHref(v.formattedFile?.id ?? v.fileId) : null}
+                 older={v !== released[0] || Boolean(pending)}>
                   <LuFileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                   <span className="min-w-0 flex-1 truncate text-foreground">
                     Version {v.releaseNo} · {v.formattedFile ? `${CHAPTER_REVIEW_TEXT.check.formattedCopy} · ` : ""}
@@ -653,7 +657,7 @@ function ChapterReviewPanel({
 
       {upload ? (
         <div className="space-y-3">
-          <FileRow title={`${d.title}, upload ${upload.version}`} fileName={upload.fileName} href={`/api/admin/projects/${code}/files/${upload.fileId}`} className="flex items-center gap-3 text-sm text-foreground hover:underline" extra={<EditLink href={`/admin/projects/${code}/edit/${upload.fileId}`} title={d.title} fileName={upload.fileName} />}>
+          <FileRow title={`${d.title}, upload ${upload.version}`} fileName={upload.fileName} href={`/api/admin/projects/${code}/files/${upload.fileId}`} className="flex items-center gap-3 text-sm text-foreground hover:underline" editHref={`/admin/projects/${code}/edit/${upload.fileId}`}>
             <LuFileText className="size-4 shrink-0 text-primary" aria-hidden />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{upload.fileName}</span>
@@ -703,7 +707,7 @@ function ChapterReviewPanel({
       ) : draft && draft.status === "SUPERSEDED" && state === "WRITING" ? (
         <div className="space-y-1.5" data-chapter-replaced>
           <p className="text-sm text-foreground">{CHAPTER_REVIEW_TEXT.replacedDraft}</p>
-          <FileRow title={`${d.title}, earlier draft`} fileName={draft.fileName} href={`/api/admin/projects/${code}/files/${draft.fileId}`} className="flex items-center gap-3 text-sm text-muted-foreground hover:underline">
+          <FileRow title={`${d.title}, earlier draft`} fileName={draft.fileName} href={`/api/admin/projects/${code}/files/${draft.fileId}`} className="flex items-center gap-3 text-sm text-muted-foreground hover:underline" older>
             <LuFileText className="size-4 shrink-0" aria-hidden />
             <span className="min-w-0 flex-1">
               <span className="block truncate">{draft.fileName}</span>
@@ -713,7 +717,7 @@ function ChapterReviewPanel({
         </div>
       ) : draft && (state === "DRAFT_READY" || state === "RETURNED" || state === "WRITING" || (state === "UPDATE_WAITING" && draftTarget)) ? (
         <div className="space-y-2">
-          <FileRow title={`${d.title}, AI draft`} fileName={draft.fileName} href={`/api/admin/projects/${code}/files/${draft.fileId}`} className="flex items-center gap-3 text-sm text-foreground hover:underline" extra={<EditLink href={`/admin/projects/${code}/edit/${draft.fileId}`} title={d.title} fileName={draft.fileName} />}>
+          <FileRow title={`${d.title}, AI draft`} fileName={draft.fileName} href={`/api/admin/projects/${code}/files/${draft.fileId}`} className="flex items-center gap-3 text-sm text-foreground hover:underline" editHref={`/admin/projects/${code}/edit/${draft.fileId}`}>
             <LuFileText className="size-4 shrink-0 text-muted-foreground" aria-hidden />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{draft.fileName}</span>
@@ -839,7 +843,7 @@ function ChapterReviewPanel({
 }
 
 /** Chapter review: the complete document built again from the approved chapters (the quality check runs). */
-function RebuildFromChapters({ projectCode }: { projectCode: string }) {
+function RebuildFromChapters({ projectCode, chapterSpan }: { projectCode: string; chapterSpan: { from: number; to: number } | null }) {
   const router = useRouter();
   const [busy, setBusy] = React.useState(false);
   const [message, setMessage] = React.useState<{ tone: "ok" | "error"; text: string } | null>(null);
@@ -873,6 +877,16 @@ function RebuildFromChapters({ projectCode }: { projectCode: string }) {
   }
   return (
     <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+      {chapterSpan ? (
+        // Founder, 18 Dec 2026: the complete report is corrected through its chapters, never by hand.
+        <Link
+          href={`/admin/projects/${encodeURIComponent(projectCode)}/edit/chapters?from=${chapterSpan.from}&to=${chapterSpan.to}`}
+          className="inline-flex min-h-10 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium text-primary transition-colors hover:bg-elevated"
+        >
+          <LuPencil className="size-4" aria-hidden />
+          Edit chapters
+        </Link>
+      ) : null}
       <Button type="button" variant="outline" size="sm" onClick={() => void rebuild()} disabled={busy} className="min-h-10">
         {busy ? <LuLoaderCircle className="animate-spin" aria-hidden /> : <LuHammer aria-hidden />}
         {busy ? "Rebuilding and checking…" : "Rebuild from approved chapters"}
