@@ -167,7 +167,7 @@ export function ClientPaymentsPanel({
                         {row.shown}
                       </dd>
                     </div>
-                    {preview ? null : <CopyValueButton value={row.copy} what={row.label.toLowerCase()} />}
+                    <CopyValueButton value={row.copy} what={row.label.toLowerCase()} />
                   </div>
                 ))}
               </dl>
