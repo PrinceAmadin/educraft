@@ -44,18 +44,23 @@ export default function WordReader({ bytes, onControls, onNotice, onFail }: Read
     return () => window.clearInterval(timer);
   }, [onControls, onNotice, onFail]);
 
+  // Without its toolbar (chrome={false}) the library leaves its scrolling page area as tall as the whole document,
+  // so nothing could scroll (founder, 19 Dec). It is held to the reader's height here: measured in a browser,
+  // 672 px tall over 78,336 px of pages, and it scrolls.
   return (
-    <DocxEditor
-      ref={ref}
-      document={bytes}
-      fonts={fonts}
-      mode="view"
-      chrome={false}
-      openFailure={false}
-      contextMenu={false}
-      zoomMode={{ type: "fit", fit: "pageWidth", maxZoom: 1.5 }}
-      colorMode={resolvedTheme === "dark" ? "dark" : "light"}
-      navigation={{ open: finding, onOpenChange: setFinding, tab: "find", toggle: false }}
-    />
+    <div className="h-full min-h-0 [&>.docx-editor]:h-full">
+      <DocxEditor
+        ref={ref}
+        document={bytes}
+        fonts={fonts}
+        mode="view"
+        chrome={false}
+        openFailure={false}
+        contextMenu={false}
+        zoomMode={{ type: "fit", fit: "pageWidth", maxZoom: 1.5 }}
+        colorMode={resolvedTheme === "dark" ? "dark" : "light"}
+        navigation={{ open: finding, onOpenChange: setFinding, tab: "find", toggle: false }}
+      />
+    </div>
   );
 }
