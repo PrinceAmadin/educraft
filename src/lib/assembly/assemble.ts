@@ -770,14 +770,34 @@ const isNumeric = (s: string) => /^[\s(]*[-−+]?[\d.,]+%?\**[)\s]*$/.test(s) ||
  * 4.5 times its share of the longest words).
  */
 function columnWidths(rows: string[][], columns: number, within: number): number[] {
+  const cellsOf = (c: number) => rows.map((r) => (r[c] ?? "").trim());
   const weight = Array.from({ length: columns }, (_, c) => {
-    const cells = rows.map((r) => (r[c] ?? "").trim());
+    const cells = cellsOf(c);
     const longest = Math.max(4, ...cells.map((t) => t.length));
     const longestWord = Math.max(3, ...cells.flatMap((t) => t.split(/\s+/).map((w) => w.length)));
     return Math.min(Math.max(longest, longestWord * 1.5), 45);
   });
   const total = weight.reduce((a, w) => a + w, 0);
   const widths = weight.map((w) => Math.max(700, Math.floor((w / total) * within)));
+  // A column is never narrower than its longest unbreakable word or figure: "130,264,639" must not break as
+  // "130,264,63 / 9". Word used to widen such columns itself when it opened the file; LibreOffice (the PDF
+  // converter) and other readers use the widths as written (found 19 Dec 2026, the ENT balance sheet). The
+  // columns that can wrap (long labels) give up the room, never below their own longest word.
+  const minWidth = Array.from({ length: columns }, (_, c) => {
+    const word = Math.max(3, ...cellsOf(c).flatMap((t) => t.split(/\s+/).map((w) => w.length)));
+    return Math.min(TWIPS_PER_CHAR * word + CELL_PADDING_TWIPS, Math.floor(within / columns) * 2);
+  });
+  const short = widths.map((w, c) => Math.max(0, minWidth[c] - w));
+  const needed = short.reduce((a, n) => a + n, 0);
+  if (needed > 0) {
+    const slack = widths.map((w, c) => Math.max(0, w - minWidth[c]));
+    const totalSlack = slack.reduce((a, s) => a + s, 0);
+    const give = Math.min(needed, totalSlack);
+    for (let c = 0; c < columns; c++) {
+      if (short[c] > 0) widths[c] += Math.floor((short[c] / needed) * give);
+      else if (totalSlack > 0) widths[c] -= Math.ceil((slack[c] / totalSlack) * give);
+    }
+  }
   const over = widths.reduce((a, w) => a + w, 0) - within;
   if (over > 0) {
     const widest = widths.indexOf(Math.max(...widths));
@@ -785,6 +805,10 @@ function columnWidths(rows: string[][], columns: number, within: number): number
   }
   return widths;
 }
+
+/** About one character of 12 pt Times New Roman (digits are half an em: 120 twips) and a cell's left + right padding. */
+const TWIPS_PER_CHAR = 125;
+const CELL_PADDING_TWIPS = 250;
 
 export function dataTable(block: Extract<Block, { kind: "table" }>, label: string, ctx: Ctx, chapterReport: ChapterReport): (Paragraph | Table)[] {
   const journal = ctx.format.journal;

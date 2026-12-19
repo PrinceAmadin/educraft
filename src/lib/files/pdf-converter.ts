@@ -43,6 +43,13 @@ export async function convertToPdf(bytes: Uint8Array, fileName: string, opts: { 
   const form = new FormData();
   // A plain ASCII name: LibreOffice only uses it to know the format.
   form.append("files", new Blob([Buffer.from(bytes)], { type: TYPES[ext] ?? "application/octet-stream" }), `document.${ext}`);
+  // Keep the document's own table of contents and lists of tables/figures as written. Left on, LibreOffice
+  // rebuilds them in its own style: dotted leaders (formatting rule: never) and an extra page (checked 19 Dec 2026
+  // against Word 16's own PDF of the check:assembly reports).
+  form.append("updateIndexes", "false");
+  // LibreOffice treats a page number restart (Chapter One = page 1) as a right-hand page and inserts a blank
+  // left-hand page before it, as for a printed book. Word does not: drop those blank pages.
+  form.append("skipEmptyPages", "true");
 
   const headers: Record<string, string> = {};
   const user = process.env.PDF_CONVERTER_USER?.trim();
