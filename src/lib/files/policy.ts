@@ -76,7 +76,7 @@ export const UPLOAD_PURPOSES: readonly UploadPurpose[] = ["deliverable", "messag
  * - "bank_confirmation": a bank-transfer confirmation a finance user attaches to a payout batch (Phase 5).
  * - "statement": a generated weekly financial statement, PDF or spreadsheet (Phase 7).
  * - "pdf": the PDF copy of an approved document, made by the converter (DocumentPdf, 18 Dec 2026). */
-export type StoredPurpose = UploadPurpose | "source" | "receipt" | "research" | "bank_confirmation" | "statement" | "pdf";
+export type StoredPurpose = UploadPurpose | "source" | "receipt" | "research" | "bank_confirmation" | "statement" | "pdf" | "connect";
 
 /** What the caller's route knows about the upload (D4): whose project it is and whether it is paused for data. */
 export interface UploadContext {
@@ -130,6 +130,9 @@ const TYPES: Record<string, string> = {
   opus: "audio/ogg",
   webm: "audio/webm",
   m4a: "audio/mp4",
+  mp4: "video/mp4",
+  mov: "video/quicktime",
+  "3gp": "video/3gpp",
   mp3: "audio/mpeg",
   wav: "audio/wav",
   aac: "audio/aac",
@@ -162,10 +165,12 @@ const EXTENSIONS: Record<StoredPurpose, readonly string[]> = {
   statement: ["pdf", "csv", "xlsx"],
   // The PDF copy of an approved document (download format picker). Server-written only.
   pdf: ["pdf"],
+  // EduCraft Connect chats (1.11): everything a project chat takes, plus phone videos.
+  connect: ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "png", "jpg", "jpeg", "webp", ...AUDIO_EXTENSIONS, "mp4", "mov", "3gp"],
 };
 
 const MB = 1024 * 1024;
-const MAX_BYTES: Record<StoredPurpose, number> = { deliverable: 50 * MB, message: 25 * MB, source: 25 * MB, data: 25 * MB, correction: 25 * MB, report: 50 * MB, receipt: 512 * 1024, research: 25 * MB, bank_confirmation: 10 * MB, statement: 25 * MB, pdf: 100 * MB };
+const MAX_BYTES: Record<StoredPurpose, number> = { deliverable: 50 * MB, message: 25 * MB, source: 25 * MB, data: 25 * MB, correction: 25 * MB, report: 50 * MB, receipt: 512 * 1024, research: 25 * MB, bank_confirmation: 10 * MB, statement: 25 * MB, pdf: 100 * MB, connect: 100 * MB };
 
 export function maxBytesFor(purpose: StoredPurpose): number {
   return MAX_BYTES[purpose];
@@ -187,7 +192,7 @@ export function allowedContentTypes(purpose: UploadPurpose): string[] {
 }
 
 /** For the file picker's `accept` attribute. */
-export function acceptAttribute(purpose: UploadPurpose): string {
+export function acceptAttribute(purpose: UploadPurpose | "connect"): string {
   return EXTENSIONS[purpose].map((e) => `.${e}`).join(",");
 }
 
@@ -234,6 +239,9 @@ export function magicMatches(fileName: string, head: Uint8Array): boolean {
     case "webm":
       return starts(0x1a, 0x45, 0xdf, 0xa3);
     case "m4a":
+    case "mp4":
+    case "mov":
+    case "3gp":
       return head[4] === 0x66 && head[5] === 0x74 && head[6] === 0x79 && head[7] === 0x70; // ....ftyp
     case "mp3":
       return starts(0x49, 0x44, 0x33) || (head[0] === 0xff && (head[1] & 0xe0) === 0xe0); // ID3, or a frame sync

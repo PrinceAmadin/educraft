@@ -35,7 +35,8 @@ const cases: [UploaderRole, UploadPurpose, Parameters<typeof canUpload>[2], bool
   ["CLIENT", "message", {}, true, "client may attach files to messages"],
   ["WORKER", "data", {}, true, "worker may add data files"],
   ["WORKER", "deliverable", {}, true, "worker uploads chapters"],
-  ["WORKER", "message", {}, false, "worker never writes in the client thread"],
+  // Since 17 Dec 2026 the specialist sends files in the Team chat; the chat routes (resolvers.ts) keep them out of the client chat.
+  ["WORKER", "message", {}, true, "worker sends files in the Team chat (never the client chat: the chat routes refuse it)"],
   ["ADMIN", "data", {}, true, "admin may add data files"],
   ["ADMIN", "deliverable", {}, true, "admin uploads documents"],
   ["ADMIN", "message", {}, true, "admin attaches to messages"],

@@ -32,7 +32,7 @@ import { VoiceNoteRecorder, type RecordedVoice } from "@/components/chat/VoiceNo
 import { eventMatchesEndpoint, isTypingEvent } from "@/lib/connect/events";
 import { TYPING_SEND_EVERY_MS, TYPING_SHOW_MS } from "@/lib/connect/rules";
 import { useLive, useLiveConnected } from "@/components/connect/live";
-import { MAX_BODY, MAX_FILES_PER_MESSAGE, POLL_MS, LIVE_POLL_MS, REACTIONS, canDelete, canEdit, dayKey, dayLabel, isAudio, isPhoto, nextReaction, previewOf, type Reaction } from "@/lib/chat/rules";
+import { MAX_BODY, MAX_FILES_PER_MESSAGE, POLL_MS, LIVE_POLL_MS, REACTIONS, canDelete, canEdit, dayKey, dayLabel, isAudio, isPhoto, isVideo, nextReaction, previewOf, type Reaction } from "@/lib/chat/rules";
 import type { ChatItem, ChatState } from "@/lib/chat/types";
 import { acceptAttribute } from "@/lib/files/policy";
 import { MESSAGE_TARGET } from "@/lib/files/paths";
@@ -54,8 +54,10 @@ export interface ChatViewProps {
   readOnly?: boolean;
   /** The founder sees what a deleted message said. */
   founder?: boolean;
-  /** Photos, files and voice notes (off in Connect chats until item 1.11). */
+  /** Photos, files and voice notes. */
   allowFiles?: boolean;
+  /** Which kinds of file the picker offers: a project chat's, or a Connect chat's (adds phone videos). */
+  fileKinds?: "message" | "connect";
   /** Connect chats: Star and "Delete for me" in the message menu. */
   personal?: boolean;
   /** Connect chats: Forward in the message menu (the screen picks where to). */
@@ -75,6 +77,8 @@ interface PendingFile {
   progress: number | null;
   ref: UploadedRef | null;
   error: string | null;
+  /** A picked photo or video, shown small before sending (an object URL, released when the chip goes). */
+  preview?: { url: string; video: boolean };
 }
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -85,7 +89,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: 
  * it is on screen (an unchanged chat costs one small query), and only then marks the other side's messages
  * read: the admin project page mounts every tab at once, hidden.
  */
-export function ChatView({ endpoint, uploadEndpoint, filesBase, initial, placeholder, emptyHint, note, readOnly, founder, allowFiles = true, personal, onForward, cannotPostNote, typingName }: ChatViewProps) {
+export function ChatView({ endpoint, uploadEndpoint, filesBase, initial, placeholder, emptyHint, note, readOnly, founder, allowFiles = true, fileKinds = "message", personal, onForward, cannotPostNote, typingName }: ChatViewProps) {
   const confirm = useConfirm();
   const [state, setState] = React.useState<ChatState>(initial);
   const [inView, setInView] = React.useState(false);
@@ -109,6 +113,13 @@ export function ChatView({ endpoint, uploadEndpoint, filesBase, initial, placeho
   const items = state.items;
   const pinned = items.filter((m) => m.pinned);
   const uploading = files.some((f) => f.progress !== null);
+  // Release each preview's object URL once its chip is gone (sent or removed).
+  const previews = React.useRef(new Set<string>());
+  React.useEffect(() => {
+    const live = new Set(files.flatMap((f) => (f.preview ? [f.preview.url] : [])));
+    for (const url of previews.current) if (!live.has(url)) URL.revokeObjectURL(url);
+    previews.current = live;
+  }, [files]);
   const ready = files.filter((f) => f.ref).map((f) => f.ref!);
 
   const scrollToEnd = React.useCallback((smooth = false) => {
@@ -262,7 +273,9 @@ export function ChatView({ endpoint, uploadEndpoint, filesBase, initial, placeho
     if (list.length > picked.length) setError(`Send up to ${MAX_FILES_PER_MESSAGE} files at a time.`);
     for (const file of picked) {
       const key = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      setFiles((prev) => [...prev, { key, name: file.name, progress: 0, ref: null, error: null }]);
+      const visual = isPhoto(file.name) || isVideo(file.name);
+      const preview = visual ? { url: URL.createObjectURL(file), video: isVideo(file.name) } : undefined;
+      setFiles((prev) => [...prev, { key, name: file.name, progress: 0, ref: null, error: null, preview }]);
       try {
         const ref = await uploadPrivateFile(file, { endpoint: uploadEndpoint, purpose: "message", targetId: MESSAGE_TARGET, onProgress: (p) => setFiles((prev) => prev.map((f) => (f.key === key ? { ...f, progress: p } : f))) });
         setFiles((prev) => prev.map((f) => (f.key === key ? { ...f, progress: null, ref } : f)));
@@ -408,7 +421,7 @@ export function ChatView({ endpoint, uploadEndpoint, filesBase, initial, placeho
                     onJump={jumpTo}
                     onStar={personal ? () => act(m, { action: "star", starred: !m.starred }) : undefined}
                     onHide={personal ? () => hide(m) : undefined}
-                    onForward={onForward && m.kind === "TEXT" ? () => onForward(m) : undefined}
+                    onForward={onForward && !m.deleted ? () => onForward(m) : undefined}
                   />
                 )}
               </React.Fragment>
@@ -463,7 +476,14 @@ export function ChatView({ endpoint, uploadEndpoint, filesBase, initial, placeho
                   <ul className="flex flex-wrap gap-1.5 px-2 pt-2" aria-label="Files to send">
                     {files.map((f) => (
                       <li key={f.key} className={cn("flex max-w-full items-center gap-1.5 rounded-lg px-2 py-1 text-xs", f.error ? "bg-danger/10 text-danger" : "bg-zone text-foreground")}>
-                        {f.progress !== null ? <LuLoaderCircle className="size-3.5 shrink-0 animate-spin" aria-hidden /> : <LuFileText className="size-3.5 shrink-0" aria-hidden />}
+                        {f.preview && !f.error ? (
+                          f.preview.video ? (
+                            <video src={f.preview.url} muted playsInline preload="metadata" className="size-10 shrink-0 rounded-md bg-black object-cover" aria-hidden />
+                          ) : (
+                            // eslint-disable-next-line @next/next/no-img-element -- a local object URL, not something next/image can optimise
+                            <img src={f.preview.url} alt="" className="size-10 shrink-0 rounded-md object-cover" />
+                          )
+                        ) : f.progress !== null ? <LuLoaderCircle className="size-3.5 shrink-0 animate-spin" aria-hidden /> : <LuFileText className="size-3.5 shrink-0" aria-hidden />}
                         <span className="max-w-[11rem] truncate">{f.error ?? f.name}</span>
                         {f.progress !== null ? <span className="font-mono tabular-nums">{f.progress}%</span> : (
                           <button type="button" onClick={() => setFiles((prev) => prev.filter((x) => x.key !== f.key))} className="inline-flex size-6 items-center justify-center rounded text-muted-foreground hover:text-foreground" aria-label={`Remove ${f.name}`}>
@@ -505,7 +525,7 @@ export function ChatView({ endpoint, uploadEndpoint, filesBase, initial, placeho
                     ref={fileInput}
                     type="file"
                     multiple
-                    accept={acceptAttribute("message")}
+                    accept={acceptAttribute(fileKinds)}
                     className="sr-only"
                     tabIndex={-1}
                     onChange={(e) => {
@@ -599,7 +619,8 @@ function Bubble({
 
   const photos = m.attachments.filter((a) => isPhoto(a.fileName));
   const voice = m.kind === "VOICE" ? m.attachments.find((a) => isAudio(a.fileName)) : undefined;
-  const others = m.attachments.filter((a) => !isPhoto(a.fileName) && a !== voice);
+  const videos = m.attachments.filter((a) => isVideo(a.fileName));
+  const others = m.attachments.filter((a) => !isPhoto(a.fileName) && !isVideo(a.fileName) && a !== voice);
 
   return (
     <li id={`chat-${m.id}`} className={cn("flex scroll-my-24", m.mine ? "justify-end" : "justify-start", firstOfRun && "pt-2")}>
@@ -701,6 +722,10 @@ function Bubble({
                 {photos.map((a) => <ChatPhoto key={a.id} href={`${filesBase}/${a.id}`} fileName={a.fileName} />)}
               </div>
             ) : null}
+            {videos.map((a) => (
+              // preload="metadata": the first frame and length only; the rest streams when played (byte ranges).
+              <video key={a.id} src={`${filesBase}/${a.id}`} controls playsInline preload="metadata" className="mt-1 max-h-80 w-full max-w-sm rounded-lg bg-black" aria-label={a.fileName} />
+            ))}
             {others.length ? <div className="mt-1 space-y-1">{others.map((a) => <ChatFile key={a.id} href={`${filesBase}/${a.id}`} fileName={a.fileName} fileSize={a.fileSize} mine={m.mine} />)}</div> : null}
             {m.body ? <p className="whitespace-pre-wrap break-words pr-1 text-[15px] leading-snug text-foreground">{m.body}<span className="inline-block w-20" aria-hidden /></p> : null}
           </>

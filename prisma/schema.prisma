@@ -2691,6 +2691,8 @@ model Conversation {
   /// Only admins may post (channels, announcements).
   onlyAdminsPost Boolean              @default(false)
   createdById    String?
+  /// Connect 1.11: photos, videos, documents and voice notes sent in this chat.
+  files          ConnectFile[]
 
   @@unique([kind, projectId])
 }
@@ -2802,6 +2804,8 @@ model ChatMessage {
   forwardedFromId  String?
   stars            ChatStar[]
   hiddenFor        ChatHidden[]
+  /// Connect chats (direct, group, channel): their files live here, not in ProjectFile (no project).
+  connectFiles     ConnectFile[]
 
   @@index([conversationId, createdAt])
   @@index([authorSide, readAt])
@@ -4650,4 +4654,27 @@ model DocumentPdf {
 
   @@index([projectId])
   @@index([sourceFileId])
+}
+
+/// EduCraft Connect 1.11: a file in a direct chat, group or channel. Stored privately at
+/// connect/{conversationId}/{random}.{ext} (no names in the path), streamed only to the chat's members
+/// (and to the CEO, audited) by /api/connect/conversations/[id]/files/[fileId]. A forwarded file gets a
+/// new row pointing at the same stored file, so the path is not unique. Rows are kept when a message is
+/// deleted for everyone (disputes), as project chat files are.
+model ConnectFile {
+  id             String       @id @default(cuid())
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  messageId      String?
+  message        ChatMessage? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  uploadedById   String
+  fileName       String
+  fileType       String
+  fileSize       Int
+  blobPathname   String
+  createdAt      DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
+  @@index([messageId])
+  @@index([uploadedById, createdAt])
 }

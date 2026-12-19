@@ -104,6 +104,8 @@ export function storedPathInfo(pathname: string): { purpose: StoredPurpose; name
   if (project) return { purpose: project.purpose, name: project.name };
   const finance = parseFinancePath(pathname);
   if (finance) return { purpose: finance.purpose, name: finance.name };
+  const connect = parseConnectPath(pathname);
+  if (connect) return { purpose: "connect", name: connect.name };
   return null;
 }
 
@@ -120,4 +122,19 @@ export const MESSAGE_TARGET = "thread";
  */
 export function buildReceiptPath(input: { projectDbId: string; paymentDbId: string; random: string }): string {
   return buildPrivatePath({ projectDbId: input.projectDbId, purpose: "receipt", targetId: input.paymentDbId, random: input.random, ext: "pdf" });
+}
+
+// ─── EduCraft Connect files (1.11): a chat's, not a project's ───────────────
+
+/** connect/{conversationId}/{random}.{ext}: the chat's internal id and a random name, nothing else. */
+export function buildConnectPath(input: { conversationId: string; random: string; ext: string }): string {
+  return `connect/${input.conversationId}/${input.random}.${input.ext}`;
+}
+
+export function parseConnectPath(pathname: string): { conversationId: string; name: string } | null {
+  const parts = pathname.split("/");
+  if (parts.length !== 3 || parts[0] !== "connect") return null;
+  const [, conversationId, name] = parts;
+  if (!ID.test(conversationId) || !NAME.test(name)) return null;
+  return { conversationId, name };
 }

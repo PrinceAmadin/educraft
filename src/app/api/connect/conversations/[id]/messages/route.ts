@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { badRequest } from "@/lib/api";
-import { MAX_BODY } from "@/lib/chat/rules";
+import { MAX_BODY, MAX_FILES_PER_MESSAGE } from "@/lib/chat/rules";
 import { connectFailed, connectViewer, noStore } from "@/lib/connect/route-helpers";
 import { announceTyping, getChat, sendMessage } from "@/lib/services/connect";
 
@@ -25,9 +25,12 @@ export async function GET(req: NextRequest, { params }: Ctx) {
 const schema = z.object({
   body: z.string().max(MAX_BODY, `Keep messages under ${MAX_BODY} characters.`).default(""),
   replyToId: z.string().max(60).nullish(),
-  // Files and voice notes in Connect chats come with item 1.11; until then the screen does not offer them.
-  attachments: z.array(z.unknown()).max(0, "Files can't be sent in this chat yet.").default([]),
-  voiceDurationSec: z.null().optional(),
+  // Photos, videos, documents and voice notes (1.11): uploaded first, checked again by sendMessage.
+  attachments: z
+    .array(z.object({ pathname: z.string().trim().min(10).max(300), ticket: z.string().trim().min(10).max(100), fileName: z.string().trim().min(1).max(200) }))
+    .max(MAX_FILES_PER_MESSAGE, `Send up to ${MAX_FILES_PER_MESSAGE} files at a time.`)
+    .default([]),
+  voiceDurationSec: z.number().nullish(),
 });
 
 export async function POST(req: NextRequest, { params }: Ctx) {
@@ -36,7 +39,7 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return badRequest(parsed.error.issues[0]?.message ?? "Write a message first.");
   try {
-    const item = await sendMessage(v.viewer, params.id, { body: parsed.data.body, replyToId: parsed.data.replyToId });
+    const item = await sendMessage(v.viewer, params.id, parsed.data);
     return NextResponse.json({ item }, { status: 201 });
   } catch (error) {
     return connectFailed("POST /api/connect/conversations/[id]/messages", error);

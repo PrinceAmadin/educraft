@@ -124,6 +124,28 @@ function check(name: string, ok: boolean, detail?: unknown) {
   const { typingAllowed } = await import("../src/lib/connect/realtime");
   check("the server sends one typing event per person per chat every 2.5 s", typingAllowed("u:c", 1_000) && !typingAllowed("u:c", 2_000) && typingAllowed("u:c", 3_600) && typingAllowed("u:other", 2_000));
 
+  // 1.11: files in Connect chats.
+  const paths = await import("../src/lib/files/paths");
+  const policy = await import("../src/lib/files/policy");
+  const { parseRange } = await import("../src/lib/files/range");
+  const cr = await import("../src/lib/chat/rules");
+  const cp = paths.buildConnectPath({ conversationId: "cmconv1abc", random: "a".repeat(24), ext: "mp4" });
+  check("a Connect file lives under connect/<chat>/ with a random name only", cp === `connect/cmconv1abc/${"a".repeat(24)}.mp4` && JSON.stringify(paths.parseConnectPath(cp)) === JSON.stringify({ conversationId: "cmconv1abc", name: `${"a".repeat(24)}.mp4` }));
+  check("a Connect path is never mistaken for a project path, and the other way round", paths.parsePrivatePath(cp) === null && paths.parseConnectPath(`projects/cmproj1abc/message/thread/${"a".repeat(24)}.pdf`) === null);
+  check("a made-up Connect path is refused", paths.parseConnectPath("connect/../x.mp4") === null && paths.parseConnectPath(`connect/cmconv1abc/sub/${"a".repeat(24)}.mp4`) === null && paths.parseConnectPath("connect/cmconv1abc/evil.html") === null);
+  check("storage knows a Connect file's kind (content type, size cap)", paths.storedPathInfo(cp)?.purpose === "connect");
+  check("Connect chats take phone videos; project chats still don't", policy.contentTypeFor("connect", "clip.MP4") === "video/mp4" && policy.contentTypeFor("connect", "clip.mov") === "video/quicktime" && policy.contentTypeFor("connect", "old.3gp") === "video/3gpp" && policy.contentTypeFor("message", "clip.mp4") === null);
+  check("Connect chats take what project chats take (photos, documents, voice notes)", ["a.jpg", "a.png", "a.pdf", "a.docx", "a.xlsx", "a.pptx", "a.ogg", "a.webm", "a.m4a"].every((f) => policy.contentTypeFor("connect", f) !== null));
+  check("programs, pages and archives are refused", ["a.exe", "a.html", "a.js", "a.zip", "a.apk", "a.svg"].every((f) => policy.contentTypeFor("connect", f) === null));
+  check("a Connect file may be up to 100 MB (phone videos)", policy.maxBytesFor("connect") === 100 * 1024 * 1024);
+  const ftyp = new Uint8Array([0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0]);
+  check("a real MP4/MOV starts with ftyp; a page renamed .mp4 is refused", policy.magicMatches("a.mp4", ftyp) && policy.magicMatches("a.mov", ftyp) && !policy.magicMatches("a.mp4", new TextEncoder().encode("<html><body>....")));
+  check("the picker offers videos in Connect chats only", policy.acceptAttribute("connect").includes(".mp4") && !policy.acceptAttribute("message").includes(".mp4"));
+  check("videos are recognised; voice notes and photos are not videos", cr.isVideo("a.mp4") && cr.isVideo("A.MOV") && !cr.isVideo("a.webm") && !cr.isVideo("a.jpg"));
+  check("byte ranges: a start and an end", JSON.stringify(parseRange("bytes=0-1023", 5000)) === "[0,1023]" && JSON.stringify(parseRange("bytes=4000-", 5000)) === "[4000,4999]");
+  check("byte ranges: the last N bytes, an end past the file", JSON.stringify(parseRange("bytes=-500", 5000)) === "[4500,4999]" && JSON.stringify(parseRange("bytes=100-99999", 5000)) === "[100,4999]");
+  check("byte ranges: nonsense and past-the-end are refused", parseRange("bytes=6000-", 5000) === null && parseRange("bytes=0-1,5-9", 5000) === null && parseRange("items=0-1", 5000) === null && parseRange(null, 5000) === null && parseRange("bytes=-0", 5000) === null);
+
   if (failed.length) {
     console.error(`check:connect — ${failed.length} failed, ${passed} passed`);
     for (const f of failed) console.error(`  FAIL ${f}`);

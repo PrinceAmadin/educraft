@@ -326,12 +326,12 @@ function OpenChat({ id, onBack, onChanged, onForward }: { id: string; onBack: ()
       {header && initial ? (
         <ChatView
           endpoint={endpoint}
-          uploadEndpoint=""
-          filesBase=""
+          uploadEndpoint={`/api/connect/conversations/${encodeURIComponent(id)}/upload`}
+          filesBase={`/api/connect/conversations/${encodeURIComponent(id)}/files`}
+          fileKinds="connect"
           initial={initial}
           placeholder="Message"
           emptyHint={header.kind === "DIRECT" ? `Say hello to ${header.title.split(" ")[0]}.` : "No messages yet."}
-          allowFiles={false}
           typingName={(by) => {
             const m = header.members.find((x) => x.userId === by && !x.me);
             return m ? m.name.split(" ")[0] : null;

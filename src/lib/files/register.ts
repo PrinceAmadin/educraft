@@ -1,5 +1,5 @@
-import { contentTypeFor, extensionOf, magicMatches, maxBytesFor, type UploadPurpose } from "@/lib/files/policy";
-import { parsePrivatePath } from "@/lib/files/paths";
+import { contentTypeFor, extensionOf, magicMatches, maxBytesFor, type StoredPurpose, type UploadPurpose } from "@/lib/files/policy";
+import { parseConnectPath, parsePrivatePath } from "@/lib/files/paths";
 import { REGISTER_WINDOW_MS, verifyTicket } from "@/lib/files/ticket";
 import { deleteStoredFile, headFile, readFirstBytes } from "@/lib/files/storage";
 
@@ -42,15 +42,27 @@ export async function checkUploadedFile(
     throw new UploadCheckError("That upload has expired. Upload the file again.");
   }
 
+  return verifyStored(input, expect.purpose, parsed.name);
+}
+
+/** Connect 1.11: a file uploaded into a Connect chat, checked exactly as a project file is. */
+export async function checkConnectUpload(input: UploadedFileInput, expect: { userId: string; conversationId: string }): Promise<CheckedUpload> {
+  const parsed = parseConnectPath(input.pathname);
+  if (!parsed || parsed.conversationId !== expect.conversationId) throw new UploadCheckError("That upload doesn't belong here. Upload the file again.");
+  if (!verifyTicket(input.ticket, input.pathname, expect.userId, REGISTER_WINDOW_MS)) throw new UploadCheckError("That upload has expired. Upload the file again.");
+  return verifyStored(input, "connect", parsed.name);
+}
+
+async function verifyStored(input: UploadedFileInput, purpose: StoredPurpose, storedName: string): Promise<CheckedUpload> {
   const fileName = input.fileName.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 200) || "file";
-  const contentType = contentTypeFor(expect.purpose, fileName);
-  if (!contentType || extensionOf(fileName) !== extensionOf(parsed.name)) {
+  const contentType = contentTypeFor(purpose, fileName);
+  if (!contentType || extensionOf(fileName) !== extensionOf(storedName)) {
     throw new UploadCheckError("That kind of file can't be uploaded here.");
   }
 
   const info = await headFile(input.pathname);
   if (!info) throw new UploadCheckError("The upload didn't finish. Upload the file again.");
-  if (info.size <= 0 || info.size > maxBytesFor(expect.purpose)) {
+  if (info.size <= 0 || info.size > maxBytesFor(purpose)) {
     await deleteStoredFile(input.pathname).catch(() => undefined);
     throw new UploadCheckError("That file is empty or too large.");
   }

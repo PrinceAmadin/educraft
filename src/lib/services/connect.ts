@@ -39,7 +39,9 @@ import {
   type PermissionRow,
   PRESENCE_WRITE_EVERY_MS,
 } from "@/lib/connect/rules";
-import { MAX_BODY, canDelete, canEdit, isReaction, pinsToRelease, previewOf, type Tick } from "@/lib/chat/rules";
+import { MAX_BODY, MAX_FILES_PER_MESSAGE, canDelete, canEdit, isAudio, isReaction, pinsToRelease, previewOf, type Tick } from "@/lib/chat/rules";
+import { MAX_VOICE_SECONDS } from "@/lib/corrections/rules";
+import { checkConnectUpload, UploadCheckError, type CheckedUpload, type UploadedFileInput } from "@/lib/files/register";
 import type { ChatItem, ChatState } from "@/lib/chat/types";
 
 export class ConnectError extends Error {
@@ -57,6 +59,8 @@ export interface ConnectViewer {
 }
 
 const PER_HOUR = 200;
+/** Connect 1.11: files one person may put into Connect chats in 24 hours (project chats have their own 100). */
+const FILES_PER_DAY = 100;
 const WINDOW = 300;
 const MEMBER_KINDS: ConversationKind[] = ["DIRECT", "GROUP", "CHANNEL"];
 
@@ -243,7 +247,7 @@ export async function listChats(viewer: ConnectViewer): Promise<ChatListItem[]> 
             where: { hiddenFor: { none: { userId: viewer.userId } } },
             orderBy: { createdAt: "desc" },
             take: 1,
-            select: { kind: true, body: true, voiceDurationSec: true, deletedAt: true, authorUserId: true, author: { select: PERSON }, files: { select: { fileName: true } } },
+            select: { kind: true, body: true, voiceDurationSec: true, deletedAt: true, authorUserId: true, author: { select: PERSON }, connectFiles: { select: { fileName: true } } },
           },
         },
       },
@@ -266,7 +270,7 @@ export async function listChats(viewer: ConnectViewer): Promise<ChatListItem[]> 
         kind: c.kind as ChatListItem["kind"],
         title: other ? personName(other) : c.title ?? "Group",
         subtitle: other ? ROLE_LABEL[connectRoleOf(other.role) ?? "CLIENT"] : `${c.members.length} people`,
-        preview: last ? (last.deletedAt ? "This message was deleted" : who + previewOf({ kind: last.kind, body: last.body, voiceDurationSec: last.voiceDurationSec, fileNames: last.files.map((f) => f.fileName) })) : null,
+        preview: last ? (last.deletedAt ? "This message was deleted" : who + previewOf({ kind: last.kind, body: last.body, voiceDurationSec: last.voiceDurationSec, fileNames: last.connectFiles.map((f) => f.fileName) })) : null,
         lastMessageAt: c.lastMessageAt?.toISOString() ?? null,
         createdAt: c.createdAt.toISOString(),
         unread: unread[i],
@@ -294,8 +298,8 @@ const MESSAGE = {
   pinnedAt: true,
   forwardedFromId: true,
   author: { select: PERSON },
-  replyTo: { select: { id: true, kind: true, body: true, voiceDurationSec: true, deletedAt: true, author: { select: PERSON }, files: { select: { fileName: true } } } },
-  files: { where: { deletedAt: null }, orderBy: { createdAt: "asc" }, select: { id: true, fileName: true, fileSize: true } },
+  replyTo: { select: { id: true, kind: true, body: true, voiceDurationSec: true, deletedAt: true, author: { select: PERSON }, connectFiles: { select: { fileName: true } } } },
+  connectFiles: { orderBy: { createdAt: "asc" }, select: { id: true, fileName: true, fileSize: true } },
   reactions: { orderBy: { createdAt: "asc" }, select: { emoji: true, userId: true, user: { select: PERSON } } },
 } satisfies Prisma.ChatMessageSelect;
 type Row = Prisma.ChatMessageGetPayload<{ select: typeof MESSAGE }>;
@@ -360,8 +364,8 @@ function toItem(r: Row, viewer: ConnectViewer, a: Access, reads: Map<string, Dat
     createdAt: r.createdAt.toISOString(),
     editedAt: r.editedAt && !deleted ? r.editedAt.toISOString() : null,
     deleted,
-    replyTo: r.replyTo ? { id: r.replyTo.id, authorName: r.replyTo.author.id === viewer.userId ? "You" : personName(r.replyTo.author), preview: previewOf({ ...r.replyTo, fileNames: r.replyTo.files.map((f) => f.fileName) }) } : null,
-    attachments: deleted ? [] : r.files,
+    replyTo: r.replyTo ? { id: r.replyTo.id, authorName: r.replyTo.author.id === viewer.userId ? "You" : personName(r.replyTo.author), preview: previewOf({ ...r.replyTo, fileNames: r.replyTo.connectFiles.map((f) => f.fileName) }) } : null,
+    attachments: deleted ? [] : r.connectFiles,
     reactions: [...reactions.values()],
     pinned: Boolean(r.pinnedAt) && !deleted,
     tick: mine ? tickFor(r, others) : null,
@@ -448,6 +452,24 @@ export async function getChat(viewer: ConnectViewer, conversationId: string, opt
 
 const bump = (conversationId: string) => db.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() }, select: { updatedAt: true } });
 
+/** Connect 1.11: may this person upload a file into this chat right now? Throws the reason when not. */
+export async function assertMayUpload(viewer: ConnectViewer, conversationId: string): Promise<string> {
+  const a = await access(viewer, conversationId);
+  if (!(await canPostHere(viewer, a))) throw new ConnectError(a.conv.kind === "CHANNEL" || a.conv.onlyAdminsPost ? "Only admins can post here." : "You can't message this person on Connect.", 403);
+  const today = await db.connectFile.count({ where: { uploadedById: viewer.userId, createdAt: { gte: new Date(Date.now() - 86_400_000) } } });
+  if (today >= FILES_PER_DAY) throw new ConnectError("Upload limit reached for today. Try again tomorrow.", 429);
+  return a.conv.id;
+}
+
+/** Connect 1.11: a file in a chat, for someone who may read that chat (the CEO's reading of a chat he isn't in is audited by access()). */
+export async function fileForViewer(viewer: ConnectViewer, conversationId: string, fileId: string) {
+  const a = await access(viewer, conversationId, { forReading: true });
+  return db.connectFile.findFirst({
+    where: { id: fileId, conversationId: a.conv.id, OR: [{ messageId: null, uploadedById: viewer.userId }, { message: { deletedAt: null } }] },
+    select: { id: true, fileName: true, fileType: true, fileSize: true, blobPathname: true, messageId: true, uploadedById: true },
+  });
+}
+
 /** Connect 1.8: a member who may post is typing; the other members hear it (with the typer's id, which they see in the header). */
 export async function announceTyping(viewer: ConnectViewer, conversationId: string): Promise<void> {
   if (!typingAllowed(`${viewer.userId}:${conversationId}`)) return;
@@ -465,20 +487,49 @@ function announce(conversationId: string, userIds: string[]): void {
   waitUntil(publishToUsers(userIds, convEvent(conversationId)));
 }
 
-export async function sendMessage(viewer: ConnectViewer, conversationId: string, input: { body: string; replyToId?: string | null; forwardedFromId?: string | null }): Promise<ChatItem> {
+/** A file being forwarded: the same stored file, a new row in the new chat. */
+type ForwardedFile = { fileName: string; fileType: string; fileSize: number; blobPathname: string };
+
+export async function sendMessage(
+  viewer: ConnectViewer,
+  conversationId: string,
+  input: { body: string; replyToId?: string | null; forwardedFromId?: string | null; attachments?: UploadedFileInput[]; voiceDurationSec?: number | null; forwardedFiles?: ForwardedFile[]; forwardedKind?: "TEXT" | "VOICE" | "FILE"; forwardedVoiceSec?: number | null },
+): Promise<ChatItem> {
   const a = await access(viewer, conversationId);
   if (!(await canPostHere(viewer, a))) throw new ConnectError(a.conv.kind === "CHANNEL" || a.conv.onlyAdminsPost ? "Only admins can post here." : "You can't message this person on Connect.", 403);
   const body = input.body.trim();
-  if (!body) throw new ConnectError("Write a message first.");
+  const uploads = input.attachments ?? [];
+  const forwarded = input.forwardedFiles ?? [];
+  const voice = input.voiceDurationSec != null;
+  if (!body && !uploads.length && !forwarded.length) throw new ConnectError("Write a message first.");
   if (body.length > MAX_BODY) throw new ConnectError(`Keep messages under ${MAX_BODY} characters.`);
+  if (uploads.length > MAX_FILES_PER_MESSAGE) throw new ConnectError(`Send up to ${MAX_FILES_PER_MESSAGE} files at a time.`);
+  if (voice && (uploads.length !== 1 || !isAudio(uploads[0].fileName) || body)) throw new ConnectError("A voice note is one recording.");
+  if (voice && (!Number.isFinite(input.voiceDurationSec) || input.voiceDurationSec! < 1 || input.voiceDurationSec! > MAX_VOICE_SECONDS + 5)) throw new ConnectError(`A voice note can be up to ${MAX_VOICE_SECONDS / 60} minutes.`);
+  // Every uploaded file is checked before anything refers to it: this chat's path, this person's ticket, real content.
+  const checked: CheckedUpload[] = [];
+  for (const upload of uploads) {
+    try {
+      checked.push(await checkConnectUpload(upload, { userId: viewer.userId, conversationId: a.conv.id }));
+    } catch (error) {
+      if (error instanceof UploadCheckError) throw new ConnectError(error.message);
+      throw error;
+    }
+  }
+  const kind = input.forwardedKind ?? (voice ? "VOICE" : checked.length ? "FILE" : "TEXT");
   const lastHour = await db.chatMessage.count({ where: { authorUserId: viewer.userId, conversation: { kind: { in: MEMBER_KINDS } }, createdAt: { gte: new Date(Date.now() - 3_600_000) } } });
   if (lastHour >= PER_HOUR) throw new ConnectError("That's a lot of messages in an hour. Please wait a little.", 429);
   const replyToId = input.replyToId ? (await db.chatMessage.findFirst({ where: { id: input.replyToId, conversationId: a.conv.id }, select: { id: true } }))?.id ?? null : null;
   const row = await db.$transaction(async (tx) => {
     const m = await tx.chatMessage.create({
-      data: { conversationId: a.conv.id, authorUserId: viewer.userId, authorSide: sideOf(a.myRole), kind: "TEXT", body, replyToId, forwardedFromId: input.forwardedFromId ?? null },
+      data: { conversationId: a.conv.id, authorUserId: viewer.userId, authorSide: sideOf(a.myRole), kind, body, replyToId, forwardedFromId: input.forwardedFromId ?? null, voiceDurationSec: voice ? Math.round(input.voiceDurationSec!) : (input.forwardedVoiceSec ?? null) },
       select: { id: true, createdAt: true },
     });
+    const files = [
+      ...checked.map((c) => ({ fileName: c.fileName, fileType: c.contentType, fileSize: c.size, blobPathname: c.pathname })),
+      ...forwarded,
+    ];
+    if (files.length) await tx.connectFile.createMany({ data: files.map((f) => ({ ...f, conversationId: a.conv.id, messageId: m.id, uploadedById: viewer.userId })) });
     await tx.conversation.update({ where: { id: a.conv.id }, data: { lastMessageAt: m.createdAt } });
     // Sending counts as having read everything before it.
     await tx.conversationRead.upsert({ where: { conversationId_userId: { conversationId: a.conv.id, userId: viewer.userId } }, update: { lastReadAt: m.createdAt }, create: { conversationId: a.conv.id, userId: viewer.userId, lastReadAt: m.createdAt } });
@@ -488,17 +539,27 @@ export async function sendMessage(viewer: ConnectViewer, conversationId: string,
   return toItem(row, viewer, a, new Map(), new Set());
 }
 
-/** Forward one message (text only for now) into chats the viewer may post in. */
+/** Forward one message (its text and files: the same stored files, new rows) into up to 5 chats the viewer may post in. */
 export async function forwardMessage(viewer: ConnectViewer, messageId: string, targetIds: string[]): Promise<number> {
-  const source = await db.chatMessage.findUnique({ where: { id: messageId }, select: { id: true, body: true, kind: true, deletedAt: true, conversationId: true, forwardedFromId: true } });
+  const source = await db.chatMessage.findUnique({
+    where: { id: messageId },
+    select: { id: true, body: true, kind: true, voiceDurationSec: true, deletedAt: true, conversationId: true, forwardedFromId: true, connectFiles: { orderBy: { createdAt: "asc" }, select: { fileName: true, fileType: true, fileSize: true, blobPathname: true } } },
+  });
   if (!source || source.deletedAt) throw new ConnectError("That message is gone.", 404);
   // The viewer must be able to see the message they forward.
   await access(viewer, source.conversationId);
-  if (source.kind !== "TEXT" || !source.body) throw new ConnectError("Only text can be forwarded for now.");
+  // A project chat's message (no Connect files) can't be forwarded from here: only messages in Connect chats.
+  if (!source.body && !source.connectFiles.length) throw new ConnectError("There's nothing in that message to forward.");
   const ids = [...new Set(targetIds)].slice(0, 5);
   let sent = 0;
   for (const id of ids) {
-    await sendMessage(viewer, id, { body: source.body, forwardedFromId: source.forwardedFromId ?? source.id });
+    await sendMessage(viewer, id, {
+      body: source.kind === "VOICE" ? "" : source.body,
+      forwardedFromId: source.forwardedFromId ?? source.id,
+      forwardedFiles: source.connectFiles,
+      forwardedKind: source.kind,
+      forwardedVoiceSec: source.voiceDurationSec,
+    });
     sent++;
   }
   return sent;

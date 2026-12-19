@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { maxBytesFor } from "@/lib/files/policy";
-import { parsePrivatePath } from "@/lib/files/paths";
+import { parseConnectPath, parsePrivatePath } from "@/lib/files/paths";
 import { UPLOAD_WINDOW_MS, verifyTicket } from "@/lib/files/ticket";
 import { storageDriver, writeLocalFile } from "@/lib/files/storage";
 
@@ -28,7 +28,8 @@ export async function PUT(req: NextRequest) {
 
   const pathname = req.nextUrl.searchParams.get("path") ?? "";
   const ticket = req.nextUrl.searchParams.get("ticket") ?? "";
-  const parsed = parsePrivatePath(pathname);
+  const project = parsePrivatePath(pathname);
+  const parsed = project ?? (parseConnectPath(pathname) ? { purpose: "connect" as const } : null);
   if (!parsed || !verifyTicket(ticket, pathname, session.user.id, UPLOAD_WINDOW_MS)) {
     return NextResponse.json({ error: "This upload is not allowed. Try again." }, { status: 403 });
   }

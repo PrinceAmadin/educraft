@@ -126,6 +126,11 @@ export function isPhoto(fileName: string): boolean {
   return /\.(png|jpe?g|webp)$/i.test(fileName);
 }
 
+/** Connect 1.11: phone videos (MP4 from Android, MOV from iPhone, 3GP from older phones). */
+export function isVideo(fileName: string): boolean {
+  return /\.(mp4|mov|3gp)$/i.test(fileName);
+}
+
 export function isAudio(fileName: string): boolean {
   return /\.(ogg|opus|webm|m4a|mp3|wav|aac)$/i.test(fileName);
 }

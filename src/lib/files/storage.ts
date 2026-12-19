@@ -157,6 +157,30 @@ export async function readFile(pathname: string): Promise<{ stream: ReadableStre
   return { stream: result.stream, size: result.blob.size };
 }
 
+/**
+ * Part of a file, for video players (iPhones only play video when the server answers byte ranges).
+ * `end` is inclusive. Returns the bytes served and whether they really are the part asked for: a store
+ * that ignores the range sends the whole file, and the caller then answers 200 with all of it.
+ */
+export async function readFileRange(pathname: string, start: number, end: number): Promise<{ stream: ReadableStream<Uint8Array>; partial: boolean; length: number } | null> {
+  if (storageDriver() === "local") {
+    try {
+      const full = localPath(pathname);
+      const stat = await fs.stat(full);
+      const last = Math.min(end, stat.size - 1);
+      const stream = Readable.toWeb(createReadStream(full, { start, end: last })) as unknown as ReadableStream<Uint8Array>;
+      return { stream, partial: true, length: last - start + 1 };
+    } catch {
+      return null;
+    }
+  }
+  const auth = await blobAuth();
+  const result = await get(pathname, { access: "private", ...auth, headers: { Range: `bytes=${start}-${end}` } });
+  if (!result || result.statusCode !== 200) return null;
+  const partial = Boolean(result.headers.get("content-range"));
+  return { stream: result.stream, partial, length: result.blob.size };
+}
+
 /** A whole stored file in memory (chapter review reads approved Word files back), or null when missing. Refuses anything over `maxBytes`. */
 export async function readFileBytes(pathname: string, maxBytes: number): Promise<Uint8Array | null> {
   const file = await readFile(pathname);
