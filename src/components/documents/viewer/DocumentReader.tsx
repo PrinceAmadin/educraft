@@ -89,9 +89,13 @@ export function DocumentReader({ href, title, fileName, actions, className }: { 
         {state.at === "refused" ? <Message text={state.message} /> : null}
         {state.at === "failed" ? <Message text="HQ could not show this file. Download it to open it on your device." file={state.file} /> : null}
         {state.at === "open" ? (
-          <ReaderBoundary onError={onFail}>
-            <Body bytes={state.bytes} name={state.file.name} blob={state.file.blob} file={state.file} onControls={setControls} onNotice={setNotice} onFail={onFail} />
-          </ReaderBoundary>
+          // A box with a fixed height, as the editor screen has: without it the Word reader grew to the whole
+          // document's height inside this clipped area, so there was nothing to scroll (founder, 19 Dec).
+          <div className="absolute inset-0">
+            <ReaderBoundary onError={onFail}>
+              <Body bytes={state.bytes} name={state.file.name} blob={state.file.blob} file={state.file} onControls={setControls} onNotice={setNotice} onFail={onFail} />
+            </ReaderBoundary>
+          </div>
         ) : null}
       </div>
     </div>
