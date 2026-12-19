@@ -154,8 +154,8 @@ function toItem(r: Row, viewer: ChatViewer, kind: ChatKind, p: ProjectFacts): Ch
   return {
     id: r.id,
     mine,
-    side: r.authorSide,
-    authorName: mine ? "You" : nameFor(r.author, r.authorSide, viewer, p),
+    side: r.authorSide as ChatSide,
+    authorName: mine ? "You" : nameFor(r.author, r.authorSide as ChatSide, viewer, p),
     authorUserId: r.authorUserId,
     kind: r.kind,
     body: deleted ? "" : r.body,
@@ -167,7 +167,7 @@ function toItem(r: Row, viewer: ChatViewer, kind: ChatKind, p: ProjectFacts): Ch
     replyTo: r.replyTo
       ? {
           id: r.replyTo.id,
-          authorName: r.replyTo.author.id === viewer.userId ? "You" : nameFor(r.replyTo.author, r.replyTo.authorSide, viewer, p),
+          authorName: r.replyTo.author.id === viewer.userId ? "You" : nameFor(r.replyTo.author, r.replyTo.authorSide as ChatSide, viewer, p),
           preview: previewOf({ ...r.replyTo, fileNames: r.replyTo.files.map((f) => f.fileName) }),
         }
       : null,

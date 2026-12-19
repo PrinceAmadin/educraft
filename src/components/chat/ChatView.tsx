@@ -9,7 +9,9 @@ import {
   LuChevronDown,
   LuCircleAlert,
   LuCopy,
+  LuEyeOff,
   LuFileText,
+  LuForward,
   LuLoaderCircle,
   LuMic,
   LuPaperclip,
@@ -18,6 +20,8 @@ import {
   LuPinOff,
   LuReply,
   LuSend,
+  LuStar,
+  LuStarOff,
   LuTrash2,
   LuX,
 } from "react-icons/lu";
@@ -49,6 +53,14 @@ export interface ChatViewProps {
   readOnly?: boolean;
   /** The founder sees what a deleted message said. */
   founder?: boolean;
+  /** Photos, files and voice notes (off in Connect chats until item 1.11). */
+  allowFiles?: boolean;
+  /** Connect chats: Star and "Delete for me" in the message menu. */
+  personal?: boolean;
+  /** Connect chats: Forward in the message menu (the screen picks where to). */
+  onForward?: (m: ChatItem) => void;
+  /** Set when the viewer may read and react but not write (a channel's members): shown instead of the box. */
+  cannotPostNote?: string | null;
 }
 
 interface PendingFile {
@@ -67,7 +79,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: 
  * it is on screen (an unchanged chat costs one small query), and only then marks the other side's messages
  * read: the admin project page mounts every tab at once, hidden.
  */
-export function ChatView({ endpoint, uploadEndpoint, filesBase, initial, placeholder, emptyHint, note, readOnly, founder }: ChatViewProps) {
+export function ChatView({ endpoint, uploadEndpoint, filesBase, initial, placeholder, emptyHint, note, readOnly, founder, allowFiles = true, personal, onForward, cannotPostNote }: ChatViewProps) {
   const confirm = useConfirm();
   const [state, setState] = React.useState<ChatState>(initial);
   const [inView, setInView] = React.useState(false);
@@ -189,6 +201,12 @@ export function ChatView({ endpoint, uploadEndpoint, filesBase, initial, placeho
     }
   }
 
+  async function hide(m: ChatItem) {
+    const ok = await confirm({ title: "Delete this message for you?", description: "It goes from your screen only. Everyone else still sees it.", confirmLabel: "Delete for me", tone: "danger" });
+    if (!ok) return;
+    await act(m, { action: "hide" });
+  }
+
   async function remove(m: ChatItem) {
     const ok = await confirm({ title: "Delete this message for everyone?", description: "Everyone in this chat will see that a message was deleted.", confirmLabel: "Delete for everyone", tone: "danger" });
     if (!ok) return;
@@ -296,7 +314,7 @@ export function ChatView({ endpoint, uploadEndpoint, filesBase, initial, placeho
     t.style.height = `${Math.min(t.scrollHeight, 160)}px`;
   }, [draft]);
 
-  const showMic = !editing && !draft.trim() && ready.length === 0 && !uploading;
+  const showMic = allowFiles && !editing && !draft.trim() && ready.length === 0 && !uploading;
   const pin = pinned.length ? pinned[pinIndex % pinned.length] : null;
 
   return (
@@ -353,6 +371,9 @@ export function ChatView({ endpoint, uploadEndpoint, filesBase, initial, placeho
                     onPin={() => act(m, { action: "pin", pinned: !m.pinned })}
                     onDelete={() => remove(m)}
                     onJump={jumpTo}
+                    onStar={personal ? () => act(m, { action: "star", starred: !m.starred }) : undefined}
+                    onHide={personal ? () => hide(m) : undefined}
+                    onForward={onForward && m.kind === "TEXT" ? () => onForward(m) : undefined}
                   />
                 )}
               </React.Fragment>
@@ -370,7 +391,9 @@ export function ChatView({ endpoint, uploadEndpoint, filesBase, initial, placeho
         </div>
       ) : null}
 
-      {readOnly ? null : (
+      {readOnly ? null : cannotPostNote ? (
+        <p className="shrink-0 px-4 pb-4 pt-2 text-center text-sm text-muted-foreground">{cannotPostNote}</p>
+      ) : (
         <div className="shrink-0 space-y-2 px-2 pb-2 pt-1 sm:px-3">
           {error ? (
             <p role="alert" className="flex items-start gap-2 px-1 text-sm text-danger">
@@ -428,7 +451,7 @@ export function ChatView({ endpoint, uploadEndpoint, filesBase, initial, placeho
                     placeholder={placeholder}
                     className="max-h-40 min-h-12 flex-1 resize-none bg-transparent px-4 py-3 text-[15px] leading-6 text-foreground placeholder:text-muted-foreground focus:outline-none"
                   />
-                  {!editing ? (
+                  {!editing && allowFiles ? (
                     <button type="button" onClick={() => fileInput.current?.click()} disabled={files.length >= MAX_FILES_PER_MESSAGE} aria-label="Attach a photo or file" className="inline-flex size-12 shrink-0 items-center justify-center text-muted-foreground transition-colors hover:text-foreground disabled:opacity-50">
                       <LuPaperclip className="size-5" aria-hidden />
                     </button>
@@ -484,6 +507,9 @@ function Bubble({
   onPin,
   onDelete,
   onJump,
+  onStar,
+  onHide,
+  onForward,
 }: {
   m: ChatItem;
   firstOfRun: boolean;
@@ -497,6 +523,9 @@ function Bubble({
   onPin: () => void;
   onDelete: () => void;
   onJump: (id: string) => void;
+  onStar?: () => void;
+  onHide?: () => void;
+  onForward?: () => void;
 }) {
   const reduce = useReducedMotion();
   // Swipe to reply is for fingers; a mouse drag would get in the way of selecting text.
@@ -544,6 +573,13 @@ function Bubble({
           e.preventDefault();
           setMenu(true);
         }}
+        // A double-click replies on a computer (a phone swipes instead), as WhatsApp Web does.
+        onDoubleClick={(e) => {
+          if (!interactive || touch) return;
+          e.preventDefault();
+          window.getSelection()?.removeAllRanges();
+          onReply();
+        }}
         className={cn(
           "group relative max-w-[85%] select-text rounded-xl px-2.5 pb-1.5 pt-1.5 shadow-sm transition-colors sm:max-w-[70%]",
           m.mine ? "bg-[#d9f2ee] dark:bg-[#0f4c47]" : "bg-card",
@@ -584,11 +620,17 @@ function Bubble({
               {m.body ? <DropdownMenuItem onSelect={() => void navigator.clipboard?.writeText(m.body)} className="min-h-10 gap-2"><LuCopy className="size-4" aria-hidden />Copy</DropdownMenuItem> : null}
               {editable ? <DropdownMenuItem onSelect={onEdit} className="min-h-10 gap-2"><LuPencil className="size-4" aria-hidden />Edit</DropdownMenuItem> : null}
               <DropdownMenuItem onSelect={onPin} className="min-h-10 gap-2">{m.pinned ? <LuPinOff className="size-4" aria-hidden /> : <LuPin className="size-4" aria-hidden />}{m.pinned ? "Unpin" : "Pin"}</DropdownMenuItem>
+              {onForward ? <DropdownMenuItem onSelect={onForward} className="min-h-10 gap-2"><LuForward className="size-4" aria-hidden />Forward</DropdownMenuItem> : null}
+              {onStar ? <DropdownMenuItem onSelect={onStar} className="min-h-10 gap-2">{m.starred ? <LuStarOff className="size-4" aria-hidden /> : <LuStar className="size-4" aria-hidden />}{m.starred ? "Unstar" : "Star"}</DropdownMenuItem> : null}
+              {onHide ? <DropdownMenuItem onSelect={onHide} className="min-h-10 gap-2 text-danger focus:text-danger"><LuEyeOff className="size-4" aria-hidden />Delete for me</DropdownMenuItem> : null}
               {deletable ? <DropdownMenuItem onSelect={onDelete} className="min-h-10 gap-2 text-danger focus:text-danger"><LuTrash2 className="size-4" aria-hidden />Delete for everyone</DropdownMenuItem> : null}
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null}
 
+        {m.forwarded ? (
+          <p className="mb-0.5 flex items-center gap-1 text-xs italic text-muted-foreground"><LuForward className="size-3" aria-hidden />Forwarded</p>
+        ) : null}
         {m.replyTo && !m.deleted ? (
           <button type="button" onClick={() => onJump(m.replyTo!.id)} className="mb-1 block w-full rounded-md border-l-4 border-primary bg-foreground/5 px-2 py-1 text-left">
             <span className="block text-xs font-semibold text-primary">{m.replyTo.authorName}</span>
@@ -620,6 +662,7 @@ function Bubble({
         )}
 
         <span className={cn("flex items-center justify-end gap-1 text-[11px] leading-none text-muted-foreground", m.body && !m.deleted ? "-mt-3.5" : "mt-1")}>
+          {m.starred ? <LuStar className="size-3" aria-label="Starred" /> : null}
           {m.pinned ? <LuPin className="size-3" aria-label="Pinned" /> : null}
           {m.editedAt ? <span>Edited</span> : null}
           <time dateTime={m.createdAt}>{time(m.createdAt)}</time>

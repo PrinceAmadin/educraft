@@ -115,10 +115,11 @@ model User {
   trainingQuizAttempts       TrainingQuizAttempt[]
 
   // Phase 4 (Operations Platform)
-  projectNotes      ProjectNote[]   @relation("ProjectNoteAuthor")
-  workerNotes       WorkerNote[]    @relation("WorkerNoteAuthor")
-  workerFlagsRaised WorkerFlag[]    @relation("WorkerFlagAuthor")
-  documentDrafts    DocumentDraft[]
+  projectNotes       ProjectNote[]        @relation("ProjectNoteAuthor")
+  workerNotes        WorkerNote[]         @relation("WorkerNoteAuthor")
+  workerFlagsRaised  WorkerFlag[]         @relation("WorkerFlagAuthor")
+  documentDrafts     DocumentDraft[]
+  connectMemberships ConversationMember[]
 
   @@index([role])
 }
@@ -2637,12 +2638,24 @@ enum ConversationKind {
   PROJECT_TEAM
   /// The client and EduCraft on one project. Workers never see it.
   PROJECT_CLIENT
+  /// EduCraft Connect: two people (directKey = both user ids, sorted).
+  DIRECT
+  /// EduCraft Connect: a named group with members and admins.
+  GROUP
+  /// EduCraft Connect: a broadcast group (only admins post, e.g. the ambassador community).
+  CHANNEL
+}
+
+enum ConnectMemberRole {
+  MEMBER
+  ADMIN
 }
 
 enum ChatSide {
   WORKER
   STAFF
   CLIENT
+  AMBASSADOR
 }
 
 enum ChatMessageKind {
@@ -2653,19 +2666,94 @@ enum ChatMessageKind {
 
 /// One chat. A project chat's members are worked out from the project each time (src/lib/chat/rules.ts), never stored.
 model Conversation {
-  id            String             @id @default(cuid())
-  kind          ConversationKind
-  projectId     String?
-  project       Project?           @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  title         String?
-  lastMessageAt DateTime?
-  createdAt     DateTime           @default(now())
+  id             String               @id @default(cuid())
+  kind           ConversationKind
+  projectId      String?
+  project        Project?             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title          String?
+  lastMessageAt  DateTime?
+  createdAt      DateTime             @default(now())
   /// Bumped by anything a viewer must see again (a message, an edit, a reaction, a read): open chats poll it.
-  updatedAt     DateTime           @updatedAt
-  messages      ChatMessage[]
-  reads         ConversationRead[]
+  updatedAt      DateTime             @updatedAt
+  messages       ChatMessage[]
+  reads          ConversationRead[]
+  /// EduCraft Connect: who is in a direct chat, group or channel (project chats work theirs out from the project).
+  members        ConversationMember[]
+  /// A direct chat's two user ids, sorted and joined: one direct chat per pair.
+  directKey      String?              @unique
+  /// A built-in group HQ keeps in step with its own data (executives, the ambassador community, a Core's team).
+  systemKey      String?              @unique
+  description    String?
+  /// Only admins may post (channels, announcements).
+  onlyAdminsPost Boolean              @default(false)
+  createdById    String?
 
   @@unique([kind, projectId])
+}
+
+/// A person in a Connect chat (direct, group or channel), with their own settings for it.
+model ConversationMember {
+  conversationId String
+  conversation   Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           ConnectMemberRole @default(MEMBER)
+  joinedAt       DateTime          @default(now())
+  addedById      String?
+  /// Muted until this time (far future = always).
+  mutedUntil     DateTime?
+  archivedAt     DateTime?
+
+  @@id([conversationId, userId])
+  @@index([userId])
+}
+
+/// A message someone starred, for themselves.
+model ChatStar {
+  messageId String
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId    String
+  createdAt DateTime    @default(now())
+
+  @@id([messageId, userId])
+  @@index([userId, createdAt])
+}
+
+/// "Delete for me": the message is gone from this person's screen only.
+model ChatHidden {
+  messageId String
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  userId    String
+  createdAt DateTime    @default(now())
+
+  @@id([messageId, userId])
+}
+
+/// Who may message, open and call whom in Connect, per Connect role (CEO, COO, CFO, HOG, AGENCY_OWNER, WORKER,
+/// AMBASSADOR, CLIENT). Every check reads this table, so a rule changes without a code change (blueprint section 5).
+model ConnectPermission {
+  role         String   @id
+  canMessage   String[]
+  canOpen      String[]
+  canStartCall String[]
+  /// A role switched off has no Connect at all (the Agency Owner until it launches).
+  enabled      Boolean  @default(true)
+  note         String?
+  updatedAt    DateTime @updatedAt
+}
+
+/// Connect actions the CEO reviews: an executive opening a chat outside their area, the CEO's own super-admin
+/// access, deletes for everyone and exports.
+model ConnectAuditLog {
+  id        String   @id @default(cuid())
+  actorId   String
+  action    String
+  target    String
+  detail    Json?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([actorId, createdAt])
 }
 
 /// When each person last read a chat (unread counts per person; the messenger's lists).
@@ -2706,6 +2794,10 @@ model ChatMessage {
   createdAt        DateTime        @default(now())
   files            ProjectFile[]
   reactions        ChatReaction[]
+  /// Forwarded: the message it was copied from (no relation: the original may be deleted).
+  forwardedFromId  String?
+  stars            ChatStar[]
+  hiddenFor        ChatHidden[]
 
   @@index([conversationId, createdAt])
   @@index([authorSide, readAt])

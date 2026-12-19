@@ -115,6 +115,7 @@ expect("CFO cannot open the ambassador leaderboard", canAccessRoute("CO_CEO_CFO"
 expect("HOG cannot open /admin/finance/payouts", canAccessRoute("HOG", "/admin/finance/payouts"), false);
 expect("only SUPER_ADMIN opens the Command Center", EXEC_ROLES.map((r) => canAccessRoute(r, "/admin")), [true, false, false, false]);
 expect("only SUPER_ADMIN opens Team & roles", EXEC_ROLES.map((r) => canAccessRoute(r, "/admin/settings/team")), [true, false, false, false]);
+expect("every executive opens Connect (the messenger)", EXEC_ROLES.map((r) => canAccessRoute(r, "/admin/connect")), [true, true, true, true]);
 expect("everyone opens Bank details", EXEC_ROLES.map((r) => canAccessRoute(r, "/admin/settings/bank")), [true, true, true, true]);
 expect("nested pages inherit (COO on a project)", canAccessRoute("COO", "/admin/projects/abc/assign"), true);
 expect("nested pages inherit (CFO on expenses)", canAccessRoute("CO_CEO_CFO", "/admin/finance/expenses"), true);

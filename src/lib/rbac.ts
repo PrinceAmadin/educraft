@@ -103,6 +103,8 @@ export const ROUTE_PERMISSIONS: readonly RoutePermission[] = [
   // The commission structure: every executive may read it; only the founder publishes (founder, 30 Sept 2026).
   { prefix: "/admin/settings/cashflow", roles: ALL_EXECS },
   { prefix: "/admin/settings/bank", roles: ALL_EXECS },
+  // EduCraft Connect, the messenger: every executive (who they may message is the ConnectPermission table's call).
+  { prefix: "/admin/connect", roles: ALL_EXECS },
   // The WhatsApp welcome the HOG sends a newly approved ambassador: the CEO and the HOG edit it.
   { prefix: "/admin/settings/ambassador-welcome", roles: ["SUPER_ADMIN", "HOG"] },
   // Each executive's own commissions and bonuses (owed and paid), from the payout ledger (Phase 3).

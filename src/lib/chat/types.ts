@@ -5,7 +5,8 @@ export interface ChatItem {
   id: string;
   /** Written by the person looking at it (right-hand side). */
   mine: boolean;
-  side: ChatSide;
+  /** AMBASSADOR only in Connect chats; a project chat has the three sides. */
+  side: ChatSide | "AMBASSADOR";
   authorName: string;
   authorUserId: string;
   kind: "TEXT" | "VOICE" | "FILE";
@@ -22,6 +23,10 @@ export interface ChatItem {
   pinned: boolean;
   /** Your own messages only. */
   tick: Tick | null;
+  /** Connect chats: starred by the person looking (only they see it). */
+  starred?: boolean;
+  /** Connect chats: copied from another chat. */
+  forwarded?: boolean;
   /** The Team chat's hand-overs ("Sent to QA"): something that happened, not something somebody wrote. */
   event?: string;
 }

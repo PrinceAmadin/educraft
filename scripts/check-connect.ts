@@ -68,6 +68,43 @@ function check(name: string, ok: boolean, detail?: unknown) {
   check("each person has their own topic", ev.userTopic("abc") === "user:abc");
   check("the server's sender name can never be an HQ user id (cuids have no hyphens)", ev.SERVER_SENDER.includes("-"));
 
+  // Phase 1: who may message whom (the blueprint's role table + its hard rules).
+  const r = await import("../src/lib/connect/rules");
+  const P = r.DEFAULT_PERMISSIONS;
+  const may = (a: string, b: string, f = {}) => r.mayMessage(P, a as never, b as never, f);
+  check("every HQ role maps to a Connect role (OPS_MANAGER is the COO)", ["SUPER_ADMIN", "COO", "OPS_MANAGER", "CO_CEO_CFO", "HOG", "WORKER", "AMBASSADOR", "CLIENT"].map(r.connectRoleOf).join() === "CEO,COO,COO,CFO,HOG,WORKER,AMBASSADOR,CLIENT" && r.connectRoleOf("nope") === null);
+  check("the CEO messages the COO, CFO and HOG", may("CEO", "COO") && may("CEO", "CFO") && may("CEO", "HOG"));
+  check("the CEO meets workers in project rooms, not direct chats", !may("CEO", "WORKER"));
+  check("the CEO never starts a chat with a client", !may("CEO", "CLIENT"));
+  check("the COO messages clients, workers and the other executives", ["CLIENT", "WORKER", "CEO", "CFO", "HOG"].every((t) => may("COO", t)));
+  check("the CFO messages only the CEO, COO and HOG", may("CFO", "CEO") && may("CFO", "COO") && may("CFO", "HOG") && !may("CFO", "WORKER") && !may("CFO", "AMBASSADOR") && !may("CFO", "CLIENT"));
+  check("the HOG messages ambassadors, not workers or clients", may("HOG", "AMBASSADOR") && !may("HOG", "WORKER") && !may("HOG", "CLIENT"));
+  check("a worker messages only the COO", may("WORKER", "COO") && !may("WORKER", "CEO") && !may("WORKER", "CFO") && !may("WORKER", "HOG") && !may("WORKER", "AMBASSADOR"));
+  check("workers never message workers, even if the table were changed to allow it", !r.mayMessage(P.map((x) => (x.role === "WORKER" ? { ...x, canMessage: ["COO", "WORKER"] } : x)), "WORKER", "WORKER"));
+  check("nobody but the COO messages a client, even if the table were changed", !r.mayMessage(P.map((x) => (x.role === "HOG" ? { ...x, canMessage: [...x.canMessage, "CLIENT"] } : x)), "HOG", "CLIENT"));
+  check("a client starts nothing", ["CEO", "COO", "CFO", "HOG", "WORKER", "AMBASSADOR", "CLIENT"].every((t) => !may("CLIENT", t)));
+  check("an ambassador reaches another ambassador only in their own team", !may("AMBASSADOR", "AMBASSADOR") && may("AMBASSADOR", "AMBASSADOR", { sameAmbassadorTeam: true }));
+  check("an ambassador messages the HOG, never the COO or a worker", may("AMBASSADOR", "HOG") && !may("AMBASSADOR", "COO") && !may("AMBASSADOR", "WORKER"));
+  check("the Agency Owner is built but switched off", !r.roleEnabled(P, "AGENCY_OWNER") && !may("HOG", "AGENCY_OWNER") && !may("AGENCY_OWNER", "HOG"));
+  check("a role switched off in the table loses Connect", !r.mayMessage(P.map((x) => (x.role === "CFO" ? { ...x, enabled: false } : x)), "CEO", "CFO"));
+  check("an open direct chat can be answered by either side", r.mayWriteDirect(P, "WORKER", "COO") && r.mayWriteDirect(P, "COO", "WORKER") && !r.mayWriteDirect(P, "WORKER", "WORKER"));
+  check("one direct chat per pair, whoever starts it", r.directKey("b", "a") === r.directKey("a", "b"));
+  check("executives and ambassadors may make groups; workers and clients may not", r.mayCreateGroup("CEO") && r.mayCreateGroup("AMBASSADOR") && !r.mayCreateGroup("WORKER") && !r.mayCreateGroup("CLIENT"));
+  check("in a channel only admins post", !r.mayPost({ kind: "CHANNEL", onlyAdminsPost: false }, { userId: "u", role: "MEMBER" }) && r.mayPost({ kind: "CHANNEL", onlyAdminsPost: false }, { userId: "u", role: "ADMIN" }));
+  check("an admins-only group: members read, admins post", !r.mayPost({ kind: "GROUP", onlyAdminsPost: true }, { userId: "u", role: "MEMBER" }) && r.mayPost({ kind: "GROUP", onlyAdminsPost: false }, { userId: "u", role: "MEMBER" }));
+  check("a non-member never posts", !r.mayPost({ kind: "GROUP", onlyAdminsPost: false }, null));
+  check("a built-in group's members are never edited by hand", !r.mayManage({ systemKey: "executives" }, { userId: "u", role: "ADMIN" }) && r.mayManage({ systemKey: null }, { userId: "u", role: "ADMIN" }) && !r.mayManage({ systemKey: null }, { userId: "u", role: "MEMBER" }));
+  check("the last admin can't leave others stranded", r.wouldOrphan([{ userId: "a", role: "ADMIN" }, { userId: "b", role: "MEMBER" }], "a") && !r.wouldOrphan([{ userId: "a", role: "ADMIN" }, { userId: "b", role: "ADMIN" }], "a") && !r.wouldOrphan([{ userId: "a", role: "ADMIN" }], "a"));
+  check("group names are tidied and capped", r.cleanTitle("  Final   year\n team  ") === "Final year team" && r.cleanTitle("x".repeat(99)).length === r.MAX_TITLE);
+  const t0 = Date.UTC(2026, 11, 19);
+  check("mute for 8 hours ends after 8 hours", r.isMuted(r.muteUntil("8h", t0), t0 + 7 * 3_600_000) && !r.isMuted(r.muteUntil("8h", t0), t0 + 9 * 3_600_000) && r.muteUntil("off", t0) === null);
+  check("a new message brings an archived chat back", r.isArchived(new Date(t0), new Date(t0 - 1000)) && !r.isArchived(new Date(t0), new Date(t0 + 1000)) && !r.isArchived(null, new Date(t0)));
+  check("the chat list puts the newest first", [{ lastMessageAt: "2026-12-01T00:00:00Z", createdAt: "2026-11-01T00:00:00Z" }, { lastMessageAt: null, createdAt: "2026-12-05T00:00:00Z" }].sort(r.listOrder)[0].createdAt === "2026-12-05T00:00:00Z");
+  check("the CEO opening anyone's chat is audited; an executive outside their area is audited; members never", r.auditForOpening("CEO", false) === "super_admin_opened" && r.auditForOpening("CFO", false) === "opened_outside_area" && r.auditForOpening("CEO", true) === null && r.auditForOpening("WORKER", false) === null);
+  const conv = ev.convEvent("cmconv1");
+  check("a Connect chat event holds only its id", Object.keys(conv).sort().join() === "id,t" && JSON.stringify(ev.parseLiveEvent({ ...conv, body: "x" })) === JSON.stringify(conv));
+  check("a Connect chat event refreshes only its own chat", ev.eventMatchesEndpoint(conv, "/api/connect/conversations/cmconv1/messages?read=1") && !ev.eventMatchesEndpoint(conv, "/api/connect/conversations/cmconv2/messages") && !ev.eventMatchesEndpoint(chat, "/api/connect/conversations/cmconv1/messages"));
+
   if (failed.length) {
     console.error(`check:connect — ${failed.length} failed, ${passed} passed`);
     for (const f of failed) console.error(`  FAIL ${f}`);

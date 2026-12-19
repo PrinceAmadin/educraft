@@ -10,6 +10,7 @@ import { LogoLockup } from "@/components/shared/Logo";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
 import { AiBalanceIndicator } from "@/components/layout/AiBalanceIndicator";
 import { NotificationBell } from "@/components/layout/NotificationBell";
+import { ConnectButton } from "@/components/connect/ConnectButton";
 import { RoleChip } from "@/components/layout/RoleChip";
 import { FlagByCodeDialog } from "@/components/cleanup/FlagByCodeDialog";
 import { canAccessRoute, showsAiBalance } from "@/lib/rbac";
@@ -142,6 +143,9 @@ export function Topbar({ role, userRole, linkedExecRole = null, switchAccounts =
         {role === "admin" && showsAiBalance(userRole) ? <AiBalanceIndicator /> : null}
         {/* Workers see the credit left too (12 Dec 2026, founder), without the link to the AI usage tab */}
         {role === "worker" ? <AiBalanceIndicator audience="worker" /> : null}
+
+        {/* EduCraft Connect: every portal but the client's (clients talk to EduCraft HQ in their project rooms) */}
+        {role !== "client" ? <ConnectButton href={`/${role}/connect`} /> : null}
 
         <NotificationBell />
 
