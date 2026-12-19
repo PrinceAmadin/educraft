@@ -39,8 +39,8 @@ import { isStaffRole } from "@/lib/roles";
 import { notifyClient } from "@/lib/services/client-notify";
 import { OPERATIONS_ROLES, notifyUsers } from "@/lib/services/notifications";
 import { waitUntil } from "@/lib/background";
-import { chatEvent } from "@/lib/connect/events";
-import { publishToUsers } from "@/lib/connect/realtime";
+import { chatEvent, typingEvent } from "@/lib/connect/events";
+import { publishToUsers, typingAllowed } from "@/lib/connect/realtime";
 
 /**
  * EduCraft Connect: tell everyone who sees this chat that it changed, so their screen looks again at once.
@@ -59,6 +59,21 @@ function announceChange(kind: ChatKind, projectDbId: string): void {
       await publishToUsers([...office.map((u) => u.id), other], chatEvent(projectDbId, p.projectId, kind === "PROJECT_TEAM" ? "team" : "client"));
     })(),
   );
+}
+
+/**
+ * Connect 1.8: "typing" in a project chat goes only to the OTHER side, so the event needs no name. The office's
+ * typing reaches the specialist (Team chat) or the client (client chat), who read it as EduCraft HQ; the
+ * specialist's or client's typing reaches the office. Colleagues in the office don't see each other typing.
+ */
+export async function announceTyping(projectDbId: string, kind: ChatKind, viewer: ChatViewer): Promise<void> {
+  if (!typingAllowed(`${viewer.userId}:${projectDbId}:${kind}`)) return;
+  const p = await db.project.findUnique({ where: { id: projectDbId }, select: { projectId: true, worker: { select: { userId: true } }, client: { select: { userId: true } } } });
+  if (!p) return;
+  let to: (string | null | undefined)[];
+  if (viewer.side === "STAFF") to = [kind === "PROJECT_TEAM" ? p.worker?.userId : p.client.userId];
+  else to = (await db.user.findMany({ where: { role: { in: OPERATIONS_ROLES }, isActive: true }, select: { id: true } })).map((u) => u.id);
+  await publishToUsers(to.filter((id): id is string => Boolean(id) && id !== viewer.userId), typingEvent(projectDbId, p.projectId, kind === "PROJECT_TEAM" ? "team" : "client"));
 }
 
 export class ChatError extends Error {

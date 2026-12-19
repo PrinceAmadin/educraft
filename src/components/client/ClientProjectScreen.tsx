@@ -394,6 +394,7 @@ async function MessagesTab({ view, preview }: { view: ClientProjectView; preview
         emptyHint="No messages yet. Write to us, send a photo or a file, or tap the mic for a voice note."
         note="Our team usually replies within a few hours."
         readOnly={preview}
+        typingName="EduCraft HQ"
         uploadEndpoint={`/api/client/projects/${encodeURIComponent(view.code)}/upload`}
         filesBase={`/api/client/projects/${encodeURIComponent(view.code)}/files`}
       />

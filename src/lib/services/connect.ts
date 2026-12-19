@@ -11,8 +11,8 @@
 import type { ChatSide, ConversationKind, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { waitUntil } from "@/lib/background";
-import { publishToUsers } from "@/lib/connect/realtime";
-import { convEvent } from "@/lib/connect/events";
+import { publishToUsers, typingAllowed } from "@/lib/connect/realtime";
+import { convEvent, convTypingEvent } from "@/lib/connect/events";
 import {
   DEFAULT_PERMISSIONS,
   MAX_DESCRIPTION,
@@ -37,6 +37,7 @@ import {
   type ConnectRole,
   type MuteChoice,
   type PermissionRow,
+  PRESENCE_WRITE_EVERY_MS,
 } from "@/lib/connect/rules";
 import { MAX_BODY, canDelete, canEdit, isReaction, pinsToRelease, previewOf, type Tick } from "@/lib/chat/rules";
 import type { ChatItem, ChatState } from "@/lib/chat/types";
@@ -66,6 +67,7 @@ const PERSON = {
   role: true,
   isActive: true,
   displayName: true,
+  lastSeenAt: true,
   execProfile: { select: { fullName: true } },
   workerProfile: { select: { fullName: true, status: true } },
   ambassadorProfile: { select: { id: true, fullName: true, status: true, parentId: true } },
@@ -382,6 +384,8 @@ export interface ChatHeader {
   onlyAdminsPost: boolean;
   description: string | null;
   members: { userId: string; name: string; roleLabel: string; admin: boolean; me: boolean }[];
+  /** A direct chat: when the other person last had HQ open (the screen words it: online / last seen). */
+  otherLastSeenAt: string | null;
 }
 
 export async function getHeader(viewer: ConnectViewer, conversationId: string): Promise<ChatHeader> {
@@ -401,6 +405,7 @@ export async function getHeader(viewer: ConnectViewer, conversationId: string): 
     builtIn: Boolean(a.conv.systemKey),
     onlyAdminsPost: a.conv.onlyAdminsPost,
     description: a.conv.description,
+    otherLastSeenAt: other?.lastSeenAt ? other.lastSeenAt.toISOString() : null,
     members: a.members
       .map((m) => ({ userId: m.userId, name: m.userId === viewer.userId ? "You" : personName(m.user), roleLabel: ROLE_LABEL[connectRoleOf(m.user.role) ?? "CLIENT"], admin: m.role === "ADMIN", me: m.userId === viewer.userId }))
       .sort((x, y) => Number(y.me) - Number(x.me) || Number(y.admin) - Number(x.admin) || x.name.localeCompare(y.name)),
@@ -442,6 +447,19 @@ export async function getChat(viewer: ConnectViewer, conversationId: string, opt
 }
 
 const bump = (conversationId: string) => db.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() }, select: { updatedAt: true } });
+
+/** Connect 1.8: a member who may post is typing; the other members hear it (with the typer's id, which they see in the header). */
+export async function announceTyping(viewer: ConnectViewer, conversationId: string): Promise<void> {
+  if (!typingAllowed(`${viewer.userId}:${conversationId}`)) return;
+  const a = await access(viewer, conversationId);
+  if (!a.member || !(await canPostHere(viewer, a))) return;
+  await publishToUsers(a.members.map((m) => m.userId).filter((id) => id !== viewer.userId), convTypingEvent(a.conv.id, viewer.userId));
+}
+
+/** Connect 1.8: "still here" from an open HQ screen; written at most every 45 s. */
+export async function touchPresence(userId: string): Promise<void> {
+  await db.user.updateMany({ where: { id: userId, OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: new Date(Date.now() - PRESENCE_WRITE_EVERY_MS) } }] }, data: { lastSeenAt: new Date() } });
+}
 
 function announce(conversationId: string, userIds: string[]): void {
   waitUntil(publishToUsers(userIds, convEvent(conversationId)));

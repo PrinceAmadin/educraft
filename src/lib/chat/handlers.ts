@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { badRequest, serverError } from "@/lib/api";
 import { MAX_BODY, MAX_FILES_PER_MESSAGE, type ChatKind } from "@/lib/chat/rules";
-import { ChatError, actOnMessage, getChat, sendMessage, type ChatAction, type ChatViewer } from "@/lib/services/chat";
+import { ChatError, actOnMessage, announceTyping, getChat, sendMessage, type ChatAction, type ChatViewer } from "@/lib/services/chat";
 
 export type Resolved = { ok: true; projectDbId: string; viewer: ChatViewer } | { ok: false; response: NextResponse };
 export type Resolver = (projectParam: string, kind: ChatKind) => Promise<Resolved>;
@@ -71,6 +71,17 @@ export function chatRoutes(param: string, resolve: Resolver, where: string) {
         return NextResponse.json({ item }, { status: 201 });
       } catch (error) {
         return failed(`POST ${where}`, error);
+      }
+    },
+    /** PUT: "I'm typing" (Connect 1.8). Sent at most every 3 s while typing; tells the other side, names nobody. */
+    async PUT(_req: NextRequest, ctx: Ctx) {
+      const r = await open(ctx);
+      if (!r.ok) return r.response;
+      try {
+        await announceTyping(r.projectDbId, r.kind, r.viewer);
+        return new NextResponse(null, { status: 204 });
+      } catch (error) {
+        return failed(`PUT ${where}`, error);
       }
     },
     /** PATCH { action: edit | pin | react }, on one message. */

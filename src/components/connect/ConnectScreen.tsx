@@ -23,6 +23,7 @@ import { useConfirm } from "@/components/ui/confirm";
 import { fieldClasses } from "@/components/ui/input";
 import { useDebounced, useLive } from "@/components/connect/live";
 import type { ChatItem, ChatState } from "@/lib/chat/types";
+import { TYPING_SHOW_MS, lastSeenLabel } from "@/lib/connect/rules";
 import type { ChatHeader, ChatListItem, Contact } from "@/lib/services/connect";
 import { cn } from "@/lib/utils";
 
@@ -85,8 +86,16 @@ export function ConnectScreen({ canMakeGroups, canMakeChannels }: { canMakeGroup
     return () => window.clearInterval(t);
   }, [loadChats]);
   const soon = useDebounced(() => void loadChats(), 500);
+  // Who is typing where (the list says "typing…" in place of the last message for a few seconds).
+  const [typingIn, setTypingIn] = React.useState<Record<string, number>>({});
   useLive((e) => {
-    if (e.t === "conv") soon();
+    if (e.t === "conv") {
+      soon();
+      setTypingIn((t) => (t[e.id] ? (({ [e.id]: _gone, ...rest }) => rest)(t) : t));
+    } else if (e.t === "ctyping") {
+      setTypingIn((t) => ({ ...t, [e.id]: Date.now() }));
+      window.setTimeout(() => setTypingIn((t) => (t[e.id] && Date.now() - t[e.id] >= TYPING_SHOW_MS - 50 ? (({ [e.id]: _gone, ...rest }) => rest)(t) : t)), TYPING_SHOW_MS);
+    }
   });
 
   const open = (id: string | null) => router.push(id ? `${pathname}?c=${encodeURIComponent(id)}` : pathname, { scroll: false });
@@ -164,7 +173,11 @@ export function ConnectScreen({ canMakeGroups, canMakeChannels }: { canMakeGroup
                       <time className={cn("shrink-0 text-xs", c.unread ? "font-medium text-primary" : "text-muted-foreground")}>{when(c.lastMessageAt ?? c.createdAt)}</time>
                     </span>
                     <span className="mt-0.5 flex items-center gap-2">
-                      <span className={cn("min-w-0 flex-1 truncate text-sm", c.unread ? "text-foreground" : "text-muted-foreground")}>{c.preview ?? c.subtitle}</span>
+                      {typingIn[c.id] ? (
+                        <span className="min-w-0 flex-1 truncate text-sm italic text-primary">typing…</span>
+                      ) : (
+                        <span className={cn("min-w-0 flex-1 truncate text-sm", c.unread ? "text-foreground" : "text-muted-foreground")}>{c.preview ?? c.subtitle}</span>
+                      )}
                       {c.muted ? <LuBellOff className="size-4 shrink-0 text-muted-foreground" aria-label="Muted" /> : null}
                       {c.unread ? <span className={cn("min-w-5 shrink-0 rounded-full px-1.5 text-center font-mono text-[11px] leading-5", c.muted ? "bg-muted-foreground/30 text-foreground" : "bg-primary text-primary-foreground")} aria-label={`${c.unread} unread`}>{c.unread}</span> : null}
                     </span>
@@ -230,6 +243,16 @@ function OpenChat({ id, onBack, onChanged, onForward }: { id: string; onBack: ()
   useLive((e) => {
     if (e.t === "conv" && e.id === id) soon();
   });
+  // "online" / "last seen" moves on by itself: look again every minute while the chat is open.
+  React.useEffect(() => {
+    const t = window.setInterval(() => document.visibilityState === "visible" && void loadHeader(), 60_000);
+    return () => window.clearInterval(t);
+  }, [loadHeader]);
+  const [, tick] = React.useState(0);
+  React.useEffect(() => {
+    const t = window.setInterval(() => tick((n) => n + 1), 30_000);
+    return () => window.clearInterval(t);
+  }, []);
 
   async function settings(body: object) {
     setError(null);
@@ -264,7 +287,7 @@ function OpenChat({ id, onBack, onChanged, onForward }: { id: string; onBack: ()
               <span className="min-w-0">
                 <span className="block truncate font-semibold text-foreground">{header.title}</span>
                 <span className="block truncate text-xs text-muted-foreground">
-                  {header.kind === "DIRECT" ? header.subtitle : header.members.map((m) => m.name).join(", ")}
+                  {header.kind === "DIRECT" ? lastSeenLabel(header.otherLastSeenAt) || header.subtitle : header.members.map((m) => m.name).join(", ")}
                 </span>
               </span>
             </button>
@@ -309,6 +332,10 @@ function OpenChat({ id, onBack, onChanged, onForward }: { id: string; onBack: ()
           placeholder="Message"
           emptyHint={header.kind === "DIRECT" ? `Say hello to ${header.title.split(" ")[0]}.` : "No messages yet."}
           allowFiles={false}
+          typingName={(by) => {
+            const m = header.members.find((x) => x.userId === by && !x.me);
+            return m ? m.name.split(" ")[0] : null;
+          }}
           personal={header.isMember}
           readOnly={!header.isMember}
           onForward={onForward}

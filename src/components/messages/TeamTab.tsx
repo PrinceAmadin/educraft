@@ -35,6 +35,7 @@ export function TeamTab({ side, projectCode, initial, otherName, founder }: { si
         note={worker ? TEXT.workerNote : TEXT.staffNote(name)}
         readOnly={!worker && !otherName && initial.items.every((i) => i.event)}
         founder={founder}
+        typingName={worker ? "EduCraft HQ" : (otherName?.split(" ")[0] ?? "The specialist")}
       />
     </section>
   );

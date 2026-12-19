@@ -3,7 +3,7 @@ import { z } from "zod";
 import { badRequest } from "@/lib/api";
 import { MAX_BODY } from "@/lib/chat/rules";
 import { connectFailed, connectViewer, noStore } from "@/lib/connect/route-helpers";
-import { getChat, sendMessage } from "@/lib/services/connect";
+import { announceTyping, getChat, sendMessage } from "@/lib/services/connect";
 
 export const dynamic = "force-dynamic";
 type Ctx = { params: { id: string } };
@@ -40,5 +40,17 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     return NextResponse.json({ item }, { status: 201 });
   } catch (error) {
     return connectFailed("POST /api/connect/conversations/[id]/messages", error);
+  }
+}
+
+/** PUT: "I'm typing" (Connect 1.8); the other members hear it. At most every 3 s from the screen. */
+export async function PUT(_req: NextRequest, { params }: Ctx) {
+  const v = await connectViewer();
+  if (!v.ok) return v.response;
+  try {
+    await announceTyping(v.viewer, params.id);
+    return new NextResponse(null, { status: 204 });
+  } catch (error) {
+    return connectFailed("PUT /api/connect/conversations/[id]/messages", error);
   }
 }

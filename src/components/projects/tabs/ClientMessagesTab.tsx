@@ -90,6 +90,7 @@ export async function ClientMessagesTab({
             uploadEndpoint={`/api/admin/projects/${encodeURIComponent(project.projectId)}/upload`}
             filesBase={`/api/admin/projects/${encodeURIComponent(project.projectId)}/files`}
             founder={session?.user?.role === "SUPER_ADMIN"}
+            typingName={firstName}
           />
         </div>
       </section>

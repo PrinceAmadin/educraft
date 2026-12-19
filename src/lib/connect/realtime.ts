@@ -57,3 +57,14 @@ export async function publishToUsers(userIds: (string | null | undefined)[], eve
     console.error("[connect] live event not sent", error instanceof Error ? error.message : error);
   }
 }
+
+
+const lastTyping = new Map<string, number>();
+/** True when `key` (person + chat) has not announced typing in the last 2.5 s; keeps the map small. */
+export function typingAllowed(key: string, now = Date.now()): boolean {
+  const last = lastTyping.get(key);
+  if (last && now - last < 2_500) return false;
+  lastTyping.set(key, now);
+  if (lastTyping.size > 2_000) for (const [k, t] of lastTyping) if (now - t > 10_000) lastTyping.delete(k);
+  return true;
+}

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { PRESENCE_PING_MS } from "@/lib/connect/rules";
 import { LIVE_EVENT, parseLiveEvent } from "@/lib/connect/events";
 import { emitLive, setLiveConnected } from "@/components/connect/live";
 
@@ -37,6 +38,14 @@ export function LiveUpdates() {
       }
     }
 
+    // Online status (1.8): "still here" once a minute while this screen is in front, and on coming back to it.
+    const ping = () => {
+      if (document.visibilityState === "visible") void fetch("/api/connect/presence", { method: "POST", keepalive: true }).catch(() => undefined);
+    };
+    ping();
+    const presence = window.setInterval(ping, PRESENCE_PING_MS);
+    document.addEventListener("visibilitychange", ping);
+
     (async () => {
       const first = await currentPass();
       if (stopped || !first?.url || !first.anonKey) return;
@@ -59,6 +68,8 @@ export function LiveUpdates() {
 
     return () => {
       stopped = true;
+      window.clearInterval(presence);
+      document.removeEventListener("visibilitychange", ping);
       if (renew) window.clearInterval(renew);
       setLiveConnected(false);
       void client?.removeAllChannels();

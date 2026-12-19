@@ -173,3 +173,33 @@ export function auditForOpening(viewerRole: ConnectRole | null, isMember: boolea
 
 /** Connect never shows money: a message naming a commission, bucket, draw or earnings is fine to send, but no screen of Connect reads those tables. */
 export const NEVER_SHOWN = ["commissions", "buckets", "draws", "earnings"] as const;
+
+
+// ── Typing and online status (1.8) ───────────────────────────────────────────
+
+/** While someone types, their screen says so at most this often; the other screen shows it for TYPING_SHOW_MS. */
+export const TYPING_SEND_EVERY_MS = 3_000;
+export const TYPING_SHOW_MS = 6_000;
+/** Each open HQ screen says "still here" this often; someone seen within ONLINE_WITHIN_MS is online. */
+export const PRESENCE_PING_MS = 60_000;
+export const ONLINE_WITHIN_MS = 2 * 60_000;
+/** The server writes "last seen" at most this often per person (a ping between writes changes nothing). */
+export const PRESENCE_WRITE_EVERY_MS = 45_000;
+
+export function isOnline(lastSeenAt: Date | string | null | undefined, now = Date.now()): boolean {
+  if (!lastSeenAt) return false;
+  return now - new Date(lastSeenAt).getTime() < ONLINE_WITHIN_MS;
+}
+
+/** "online", "last seen today at 14:02", "last seen yesterday at 09:10", "last seen 12 Dec"; "" when never seen. */
+export function lastSeenLabel(lastSeenAt: Date | string | null | undefined, now = Date.now(), timeZone = "Africa/Lagos"): string {
+  if (!lastSeenAt) return "";
+  if (isOnline(lastSeenAt, now)) return "online";
+  const d = new Date(lastSeenAt);
+  const day = (x: Date) => x.toLocaleDateString("en-GB", { timeZone });
+  const at = d.toLocaleTimeString("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hour12: false });
+  if (day(d) === day(new Date(now))) return `last seen today at ${at}`;
+  if (day(d) === day(new Date(now - 86_400_000))) return `last seen yesterday at ${at}`;
+  const sameYear = d.toLocaleDateString("en-GB", { timeZone, year: "numeric" }) === new Date(now).toLocaleDateString("en-GB", { timeZone, year: "numeric" });
+  return `last seen ${d.toLocaleDateString("en-GB", { timeZone, day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) })}`;
+}

@@ -76,6 +76,10 @@ model User {
   /// Last successful password sign-in. Null means they have never signed in:
   /// Team & Roles lists an invited executive as pending until this is set.
   lastSignInAt        DateTime?
+  /// EduCraft Connect online status (1.8): every open HQ screen says "still here" once a minute
+  /// (POST /api/connect/presence, written at most every 45 s). Seen within 2 minutes = online.
+  /// Shown only to the people this login may chat with; a client never sees the office's.
+  lastSeenAt          DateTime?
   /// The founder appointed this login to flag test projects (Settings > Test
   /// data). The COO may by role; only the founder deletes.
   canFlagTestProjects Boolean   @default(false)

@@ -105,6 +105,25 @@ function check(name: string, ok: boolean, detail?: unknown) {
   check("a Connect chat event holds only its id", Object.keys(conv).sort().join() === "id,t" && JSON.stringify(ev.parseLiveEvent({ ...conv, body: "x" })) === JSON.stringify(conv));
   check("a Connect chat event refreshes only its own chat", ev.eventMatchesEndpoint(conv, "/api/connect/conversations/cmconv1/messages?read=1") && !ev.eventMatchesEndpoint(conv, "/api/connect/conversations/cmconv2/messages") && !ev.eventMatchesEndpoint(chat, "/api/connect/conversations/cmconv1/messages"));
 
+  // 1.8: typing names nobody in a project chat; a Connect chat's typing carries only the chat id and the member's id.
+  const ty = ev.typingEvent("cmproj1", "EC-00067", "client");
+  check("project-chat typing holds no name, no person, no text", Object.keys(ty).sort().join() === "chat,code,project,t" && JSON.stringify(ev.parseLiveEvent({ ...ty, who: "Prince", body: "x" })) === JSON.stringify(ty));
+  const ct = ev.convTypingEvent("cmconv1", "cmuser1");
+  check("Connect typing holds only the chat and the member", Object.keys(ct).sort().join() === "by,id,t" && JSON.stringify(ev.parseLiveEvent({ ...ct, name: "Wale" })) === JSON.stringify(ct));
+  check("typing events are recognised as typing, chat events are not", ev.isTypingEvent(ty) && ev.isTypingEvent(ct) && !ev.isTypingEvent(chat) && !ev.isTypingEvent(conv));
+  check("typing reaches the screen of its own chat only", ev.eventMatchesEndpoint(ty, "/api/client/projects/EC-00067/chat/client") && !ev.eventMatchesEndpoint(ty, "/api/admin/projects/EC-00067/chat/team") && ev.eventMatchesEndpoint(ct, "/api/connect/conversations/cmconv1/messages") && !ev.eventMatchesEndpoint(ct, "/api/connect/conversations/cmconv9/messages"));
+  check("a malformed typing event is dropped", ev.parseLiveEvent({ t: "typing", project: "p", code: "c", chat: "secret" }) === null && ev.parseLiveEvent({ t: "ctyping", id: "c" }) === null);
+  check("every event kind has its key list", ["chat", "conv", "bell", "typing", "ctyping"].every((k) => Array.isArray((ev.ALLOWED_KEYS as Record<string, unknown>)[k])));
+  const lagos2pm = Date.UTC(2026, 11, 19, 13, 0); // 14:00 in Lagos
+  check("seen a minute ago is online", r.isOnline(new Date(lagos2pm - 60_000), lagos2pm) && r.lastSeenLabel(new Date(lagos2pm - 60_000), lagos2pm) === "online");
+  check("seen 3 minutes ago is not online", !r.isOnline(new Date(lagos2pm - 180_000), lagos2pm) && r.lastSeenLabel(new Date(lagos2pm - 180_000), lagos2pm) === "last seen today at 13:57");
+  check("yesterday, in Lagos time", r.lastSeenLabel(new Date(Date.UTC(2026, 11, 18, 20, 5)), lagos2pm) === "last seen yesterday at 21:05");
+  check("older: the date", r.lastSeenLabel(new Date(Date.UTC(2026, 11, 12, 9, 0)), lagos2pm) === "last seen 12 Dec" && r.lastSeenLabel(new Date(Date.UTC(2025, 5, 2, 9, 0)), lagos2pm) === "last seen 2 Jun 2025");
+  check("never seen says nothing", r.lastSeenLabel(null, lagos2pm) === "" && !r.isOnline(null, lagos2pm));
+  check("typing is sent less often than it is shown", r.TYPING_SEND_EVERY_MS < r.TYPING_SHOW_MS && r.PRESENCE_PING_MS < r.ONLINE_WITHIN_MS && r.PRESENCE_WRITE_EVERY_MS < r.PRESENCE_PING_MS);
+  const { typingAllowed } = await import("../src/lib/connect/realtime");
+  check("the server sends one typing event per person per chat every 2.5 s", typingAllowed("u:c", 1_000) && !typingAllowed("u:c", 2_000) && typingAllowed("u:c", 3_600) && typingAllowed("u:other", 2_000));
+
   if (failed.length) {
     console.error(`check:connect — ${failed.length} failed, ${passed} passed`);
     for (const f of failed) console.error(`  FAIL ${f}`);

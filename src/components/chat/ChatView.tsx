@@ -29,7 +29,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { useConfirm } from "@/components/ui/confirm";
 import { ChatFile, ChatPhoto, VoiceNotePlayer } from "@/components/chat/media";
 import { VoiceNoteRecorder, type RecordedVoice } from "@/components/chat/VoiceNoteRecorder";
-import { eventMatchesEndpoint } from "@/lib/connect/events";
+import { eventMatchesEndpoint, isTypingEvent } from "@/lib/connect/events";
+import { TYPING_SEND_EVERY_MS, TYPING_SHOW_MS } from "@/lib/connect/rules";
 import { useLive, useLiveConnected } from "@/components/connect/live";
 import { MAX_BODY, MAX_FILES_PER_MESSAGE, POLL_MS, LIVE_POLL_MS, REACTIONS, canDelete, canEdit, dayKey, dayLabel, isAudio, isPhoto, nextReaction, previewOf, type Reaction } from "@/lib/chat/rules";
 import type { ChatItem, ChatState } from "@/lib/chat/types";
@@ -59,6 +60,11 @@ export interface ChatViewProps {
   personal?: boolean;
   /** Connect chats: Forward in the message menu (the screen picks where to). */
   onForward?: (m: ChatItem) => void;
+  /**
+   * Who "is typing" (Connect 1.8). A project chat's typing always comes from the other side, so it is one name
+   * ("EduCraft HQ" for a client); a Connect chat names the member by id. Leave it out and typing isn't shown.
+   */
+  typingName?: string | ((userId: string) => string | null);
   /** Set when the viewer may read and react but not write (a channel's members): shown instead of the box. */
   cannotPostNote?: string | null;
 }
@@ -79,7 +85,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: 
  * it is on screen (an unchanged chat costs one small query), and only then marks the other side's messages
  * read: the admin project page mounts every tab at once, hidden.
  */
-export function ChatView({ endpoint, uploadEndpoint, filesBase, initial, placeholder, emptyHint, note, readOnly, founder, allowFiles = true, personal, onForward, cannotPostNote }: ChatViewProps) {
+export function ChatView({ endpoint, uploadEndpoint, filesBase, initial, placeholder, emptyHint, note, readOnly, founder, allowFiles = true, personal, onForward, cannotPostNote, typingName }: ChatViewProps) {
   const confirm = useConfirm();
   const [state, setState] = React.useState<ChatState>(initial);
   const [inView, setInView] = React.useState(false);
@@ -142,9 +148,38 @@ export function ChatView({ endpoint, uploadEndpoint, filesBase, initial, placeho
   const live = useLiveConnected();
   const shown = React.useRef(false);
   shown.current = inView && !readOnly;
+  const [typing, setTyping] = React.useState<string | null>(null);
+  const typingTimer = React.useRef<number | null>(null);
+  const stopTyping = React.useCallback(() => {
+    if (typingTimer.current) window.clearTimeout(typingTimer.current);
+    typingTimer.current = null;
+    setTyping(null);
+  }, []);
+  React.useEffect(() => () => {
+    if (typingTimer.current) window.clearTimeout(typingTimer.current);
+  }, []);
   useLive((e) => {
-    if (shown.current && eventMatchesEndpoint(e, endpoint)) void refresh();
+    if (!shown.current || !eventMatchesEndpoint(e, endpoint)) return;
+    if (!isTypingEvent(e)) {
+      // A change (usually their message landing) ends "typing".
+      stopTyping();
+      void refresh();
+      return;
+    }
+    if (!typingName) return;
+    const name = typeof typingName === "string" ? typingName : e.t === "ctyping" ? typingName(e.by) : null;
+    if (!name) return;
+    setTyping(name);
+    if (typingTimer.current) window.clearTimeout(typingTimer.current);
+    typingTimer.current = window.setTimeout(() => setTyping(null), TYPING_SHOW_MS);
   });
+  // Saying "I'm typing": at most every few seconds, only while there's something in the box.
+  const lastTypingSent = React.useRef(0);
+  function sayTyping(text: string) {
+    if (!typingName || !text.trim() || Date.now() - lastTypingSent.current < TYPING_SEND_EVERY_MS) return;
+    lastTypingSent.current = Date.now();
+    void fetch(endpoint, { method: "PUT", keepalive: true }).catch(() => undefined);
+  }
   React.useEffect(() => {
     if (!inView || readOnly) return;
     void refresh(true);
@@ -391,6 +426,13 @@ export function ChatView({ endpoint, uploadEndpoint, filesBase, initial, placeho
         </div>
       ) : null}
 
+      {/* Connect 1.8: one quiet line, the way WhatsApp says it; announced politely to screen readers. */}
+      {typingName ? (
+        <p aria-live="polite" className="h-5 shrink-0 truncate px-4 text-xs italic text-primary">
+          {typing ? `${typing} is typing…` : ""}
+        </p>
+      ) : null}
+
       {readOnly ? null : cannotPostNote ? (
         <p className="shrink-0 px-4 pb-4 pt-2 text-center text-sm text-muted-foreground">{cannotPostNote}</p>
       ) : (
@@ -439,7 +481,10 @@ export function ChatView({ endpoint, uploadEndpoint, filesBase, initial, placeho
                     ref={box}
                     rows={1}
                     value={draft}
-                    onChange={(e) => setDraft(e.target.value.slice(0, MAX_BODY))}
+                    onChange={(e) => {
+                      setDraft(e.target.value.slice(0, MAX_BODY));
+                      if (!editing) sayTyping(e.target.value);
+                    }}
                     onKeyDown={(e) => {
                       // Enter sends on a computer; on a phone Enter is a new line, as in WhatsApp.
                       if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(pointer: fine)").matches) {
