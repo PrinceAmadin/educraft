@@ -38,6 +38,28 @@ import { mayNotify } from "@/lib/qa-scope";
 import { isStaffRole } from "@/lib/roles";
 import { notifyClient } from "@/lib/services/client-notify";
 import { OPERATIONS_ROLES, notifyUsers } from "@/lib/services/notifications";
+import { waitUntil } from "@/lib/background";
+import { chatEvent } from "@/lib/connect/events";
+import { publishToUsers } from "@/lib/connect/realtime";
+
+/**
+ * EduCraft Connect: tell everyone who sees this chat that it changed, so their screen looks again at once.
+ * The event holds no content (src/lib/connect/events.ts); who sees the chat is read from the project, as the
+ * routes decide it: the office, plus the assigned specialist (Team chat) or the client's login (client chat).
+ */
+function announceChange(kind: ChatKind, projectDbId: string): void {
+  waitUntil(
+    (async () => {
+      const [p, office] = await Promise.all([
+        db.project.findUnique({ where: { id: projectDbId }, select: { projectId: true, worker: { select: { userId: true } }, client: { select: { userId: true } } } }),
+        db.user.findMany({ where: { role: { in: OPERATIONS_ROLES }, isActive: true }, select: { id: true } }),
+      ]);
+      if (!p) return;
+      const other = kind === "PROJECT_TEAM" ? p.worker?.userId : p.client.userId;
+      await publishToUsers([...office.map((u) => u.id), other], chatEvent(projectDbId, p.projectId, kind === "PROJECT_TEAM" ? "team" : "client"));
+    })(),
+  );
+}
 
 export class ChatError extends Error {
   constructor(
@@ -224,7 +246,10 @@ export async function getChat(projectDbId: string, kind: ChatKind, viewer: ChatV
         create: { conversationId: conv.id, userId: viewer.userId, lastReadAt: now },
       });
     }
-    if (delivered.count || read.count) conv = await bump(conv.id);
+    if (delivered.count || read.count) {
+      conv = await bump(conv.id);
+      announceChange(kind, projectDbId);
+    }
   }
   const version = `${conv?.updatedAt.getTime() ?? 0}.${p.updatedAt.getTime()}`;
   if (opts.since && opts.since === version) return null;
@@ -330,6 +355,7 @@ export async function sendMessage(input: SendInput): Promise<ChatItem> {
     return tx.chatMessage.findUniqueOrThrow({ where: { id: m.id }, select: MESSAGE });
   });
 
+  announceChange(kind, p.id);
   if (shouldAlert(previous?.createdAt ?? null)) {
     await alertOtherSide(kind, viewer, p, previewOf({ kind: msgKind, body, voiceDurationSec: input.voiceDurationSec ?? null, fileNames: checked.map((c) => c.fileName) })).catch((e) => console.error("[chat] alert failed", e));
   }
@@ -417,6 +443,7 @@ export async function actOnMessage(projectDbId: string, kind: ChatKind, viewer: 
     }
   }
   await bump(m.conversationId);
+  announceChange(kind, projectDbId);
 }
 
 export interface TeamWaiting {

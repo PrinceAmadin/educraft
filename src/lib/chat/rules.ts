@@ -21,6 +21,8 @@ export type Reaction = (typeof REACTIONS)[number];
 export const ALERT_QUIET_MS = 2 * 60_000;
 /** How often an open chat asks for news. */
 export const POLL_MS = 3_500;
+/** While the live connection is up, a slow safety poll in case an event is missed. */
+export const LIVE_POLL_MS = 30_000;
 
 /** Who sits on each side of a chat. The Team chat: the specialist and the office; the client chat: the client and EduCraft. */
 export function sidesOf(kind: ChatKind): readonly [ChatSide, ChatSide] {

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useDebounced, useLive } from "@/components/connect/live";
 import Link from "next/link";
 import { Bell } from "lucide-react";
 import {
@@ -35,6 +36,11 @@ export function NotificationBell() {
     const t = setInterval(load, 60_000);
     return () => clearInterval(t);
   }, [load]);
+  // A new notification shows at once (EduCraft Connect).
+  const soon = useDebounced(() => void load(), 300);
+  useLive((e) => {
+    if (e.t === "bell") soon();
+  });
 
   async function markRead(id: string) {
     setItems((prev) => prev.map((i) => (i.id === id ? { ...i, read: true } : i)));

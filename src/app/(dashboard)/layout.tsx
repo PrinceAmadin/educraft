@@ -5,6 +5,7 @@ import { isPersonRole, isStaffRole } from "@/lib/roles";
 import { linkClientOrders } from "@/lib/services/account-links";
 import { execForLoginEmail, linkedAccountsFor, type LinkedPortal } from "@/lib/services/executives";
 import { DashboardShell } from "@/components/layout/DashboardShell";
+import { LiveUpdates } from "@/components/connect/LiveUpdates";
 import { mayFlagTestProjects } from "@/lib/project-cleanup";
 import type { SwitchAccount } from "@/components/layout/Topbar";
 import type { NavRole } from "@/lib/constants";
@@ -107,6 +108,7 @@ export default async function DashboardLayout({
       email={session.user.email ?? ""}
       roleLabel={ROLE_LABELS[session.user.role] ?? "Member"}
     >
+      <LiveUpdates />
       {children}
     </DashboardShell>
   );

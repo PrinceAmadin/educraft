@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LiveRefresh } from "@/components/connect/LiveRefresh";
 import { LuCalendarClock, LuCircleCheck, LuHourglass, LuPause, LuTriangleAlert } from "react-icons/lu";
 import { ClientFormattingReportCard } from "@/components/client/ClientFormattingReportCard";
 import { clientFormattingReport } from "@/lib/formatting/run";
@@ -63,6 +64,8 @@ export async function ClientProjectScreen({
   const tab: ClientTabKey = (registration ? REGISTRATION_TABS.some((t) => t.key === asked) : asked !== "topic") ? asked : "progress";
   return (
     <div className="space-y-6">
+      {/* A new message shows its count on the Messages tab at once (EduCraft Connect). */}
+      <LiveRefresh on={["chat"]} />
       <header>
         <p className="font-mono text-sm text-muted-foreground">{view.code}</p>
         <h1 className="mt-1 font-display text-2xl font-bold leading-tight tracking-tight text-foreground sm:text-[1.75rem]">

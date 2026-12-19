@@ -25,7 +25,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { useConfirm } from "@/components/ui/confirm";
 import { ChatFile, ChatPhoto, VoiceNotePlayer } from "@/components/chat/media";
 import { VoiceNoteRecorder, type RecordedVoice } from "@/components/chat/VoiceNoteRecorder";
-import { MAX_BODY, MAX_FILES_PER_MESSAGE, POLL_MS, REACTIONS, canDelete, canEdit, dayKey, dayLabel, isAudio, isPhoto, nextReaction, previewOf, type Reaction } from "@/lib/chat/rules";
+import { eventMatchesEndpoint } from "@/lib/connect/events";
+import { useLive, useLiveConnected } from "@/components/connect/live";
+import { MAX_BODY, MAX_FILES_PER_MESSAGE, POLL_MS, LIVE_POLL_MS, REACTIONS, canDelete, canEdit, dayKey, dayLabel, isAudio, isPhoto, nextReaction, previewOf, type Reaction } from "@/lib/chat/rules";
 import type { ChatItem, ChatState } from "@/lib/chat/types";
 import { acceptAttribute } from "@/lib/files/policy";
 import { MESSAGE_TARGET } from "@/lib/files/paths";
@@ -124,17 +126,24 @@ export function ChatView({ endpoint, uploadEndpoint, filesBase, initial, placeho
     io.observe(el);
     return () => io.disconnect();
   }, []);
+  // Live (EduCraft Connect): a change to this chat refreshes it at once; polling slows to a safety net.
+  const live = useLiveConnected();
+  const shown = React.useRef(false);
+  shown.current = inView && !readOnly;
+  useLive((e) => {
+    if (shown.current && eventMatchesEndpoint(e, endpoint)) void refresh();
+  });
   React.useEffect(() => {
     if (!inView || readOnly) return;
     void refresh(true);
-    const t = window.setInterval(() => void refresh(), POLL_MS);
+    const t = window.setInterval(() => void refresh(), live ? LIVE_POLL_MS : POLL_MS);
     const onVisible = () => void refresh();
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       window.clearInterval(t);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [inView, readOnly, refresh]);
+  }, [inView, readOnly, refresh, live]);
 
   // Start at the newest message; follow new ones only when already at the bottom.
   React.useEffect(() => scrollToEnd(), [inView, scrollToEnd]);

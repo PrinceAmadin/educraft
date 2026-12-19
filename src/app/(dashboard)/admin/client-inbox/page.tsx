@@ -3,6 +3,7 @@ import Link from "next/link";
 import { LuChevronRight, LuFileText, LuInbox } from "react-icons/lu";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { LiveRefresh } from "@/components/connect/LiveRefresh";
 import { listUnansweredThreads } from "@/lib/services/client-messages";
 import { listVersionsToReview } from "@/lib/services/deliverables";
 import { cn, formatDateTime } from "@/lib/utils";
@@ -24,6 +25,7 @@ export default async function ClientInboxPage() {
 
   return (
     <div className="space-y-10">
+      <LiveRefresh on={["chat"]} />
       <PageHeader
         title="Client inbox"
         description="Client messages waiting for a reply, and chapters waiting to be released. The longest-waiting first."

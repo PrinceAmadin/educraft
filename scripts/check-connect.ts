@@ -51,6 +51,23 @@ function check(name: string, ok: boolean, detail?: unknown) {
   }
   check("a pass signed with another key is refused", forged);
 
+  // 0.5: live events carry no content and match only their own chat.
+  const ev = await import("../src/lib/connect/events");
+  const chat = ev.chatEvent("cmproj1", "EC-00067", "team");
+  check("a chat event holds only its allowed keys", Object.keys(chat).sort().join() === [...ev.ALLOWED_KEYS.chat].sort().join());
+  check("a bell event holds nothing but its kind", Object.keys(ev.BELL_EVENT).join() === "t");
+  check("an event survives the network", JSON.stringify(ev.parseLiveEvent(JSON.parse(JSON.stringify(chat)))) === JSON.stringify(chat));
+  check("extra fields from the network are dropped", JSON.stringify(ev.parseLiveEvent({ ...chat, body: "secret", name: "Ada" })) === JSON.stringify(chat));
+  check("unknown or broken events are dropped", ev.parseLiveEvent({ t: "chat", project: "x" }) === null && ev.parseLiveEvent({ t: "nope" }) === null && ev.parseLiveEvent("x") === null && ev.parseLiveEvent(null) === null);
+  check("a chat event reaches the Team chat by code", ev.eventMatchesEndpoint(chat, "/api/worker/projects/EC-00067/chat/team"));
+  check("a chat event reaches the Team chat by id", ev.eventMatchesEndpoint(chat, "/api/admin/projects/cmproj1/chat/team?x=1"));
+  check("a Team chat event never refreshes the client chat", !ev.eventMatchesEndpoint(chat, "/api/admin/projects/EC-00067/chat/client"));
+  check("a chat event never refreshes another project", !ev.eventMatchesEndpoint(chat, "/api/admin/projects/EC-00068/chat/team") && !ev.eventMatchesEndpoint(chat, "/api/admin/projects/EC-000671/chat/team"));
+  check("an encoded code still matches", ev.eventMatchesEndpoint(ev.chatEvent("id", "EC 1", "client"), "/api/client/projects/EC%201/chat/client"));
+  check("the bell never refreshes a chat", !ev.eventMatchesEndpoint(ev.BELL_EVENT, "/api/admin/projects/EC-00067/chat/team"));
+  check("each person has their own topic", ev.userTopic("abc") === "user:abc");
+  check("the server's sender name can never be an HQ user id (cuids have no hyphens)", ev.SERVER_SENDER.includes("-"));
+
   if (failed.length) {
     console.error(`check:connect — ${failed.length} failed, ${passed} passed`);
     for (const f of failed) console.error(`  FAIL ${f}`);

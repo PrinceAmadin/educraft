@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useDebounced, useLive } from "@/components/connect/live";
 import { usePathname } from "next/navigation";
 
 type Counts = Record<string, number>;
@@ -39,6 +40,12 @@ export function SidebarAttentionProvider({ enabled, children }: { enabled: boole
     const t = setInterval(load, 60_000);
     return () => clearInterval(t);
   }, [enabled, load]);
+
+  // A chat or a notification changed: the counts look again at once (EduCraft Connect).
+  const soon = useDebounced(() => {
+    if (enabled) void load();
+  }, 800);
+  useLive(() => soon());
 
   // Refetch when the route changes (an approval on one page clears its badge).
   React.useEffect(() => {

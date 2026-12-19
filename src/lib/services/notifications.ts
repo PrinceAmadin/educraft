@@ -2,6 +2,8 @@ import { Prisma, type UserRole } from "@prisma/client";
 import { waitUntil } from "@/lib/background";
 import { db } from "@/lib/db";
 import { sendPushToUsers } from "@/lib/services/push";
+import { BELL_EVENT } from "@/lib/connect/events";
+import { publishToUsers } from "@/lib/connect/realtime";
 import { mayNotify } from "@/lib/qa-scope";
 
 export type NotificationType = "info" | "warning" | "urgent" | "success";
@@ -33,6 +35,8 @@ export async function notifyUsers(
   // Same message to their phones. Handed to waitUntil so the request that raised the
   // notification isn't held up by the push services.
   waitUntil(sendPushToUsers(ids, { title: input.title, body: input.message, url: input.link }));
+  // And to any screen they have open: the bell looks again at once (EduCraft Connect; the event holds no content).
+  waitUntil(publishToUsers(ids, BELL_EVENT));
 }
 
 /**
