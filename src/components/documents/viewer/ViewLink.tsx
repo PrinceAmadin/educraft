@@ -87,10 +87,31 @@ export function DocumentViewer({
   // Closing with the button or Escape goes back through the same entry, so none is left behind.
   const dismiss = () => (window.history.state?.hqViewer ? window.history.back() : close.current());
 
+  // The page underneath must not scroll while the viewer covers it. Radix's own modal scroll lock is NOT used:
+  // it swallowed the wheel and touch scrolling of the Word and PowerPoint readers, so a document could not be
+  // scrolled at all (founder, 19 Dec). The editor screen has no such lock, which is why editing scrolled.
+  React.useEffect(() => {
+    const body = document.body.style;
+    const before = body.overflow;
+    body.overflow = "hidden";
+    return () => {
+      body.overflow = before;
+    };
+  }, []);
+
+  const keepOpen = (event: Event) => event.preventDefault();
+
   return (
-    <DialogPrimitive.Root open onOpenChange={(open) => (open ? null : dismiss())}>
+    <DialogPrimitive.Root open modal={false} onOpenChange={(open) => (open ? null : dismiss())}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Content aria-describedby={undefined} className="fixed inset-0 z-modal flex flex-col bg-background pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] focus:outline-none">
+        <DialogPrimitive.Content
+          aria-describedby={undefined}
+          aria-modal="true"
+          onPointerDownOutside={keepOpen}
+          onInteractOutside={keepOpen}
+          onFocusOutside={keepOpen}
+          className="fixed inset-0 z-modal flex flex-col overscroll-contain bg-background pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] focus:outline-none"
+        >
           <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title>
           {older ? (
             <p className="flex shrink-0 items-start gap-2 bg-zone px-3 py-2 text-[13px] text-muted-foreground">
