@@ -1,10 +1,11 @@
 /**
- * The PDF converter: Gotenberg (free, open-source, LibreOffice inside) on the Google Cloud Run free
- * tier, chosen by the founder on 18 Dec 2026 so PDF downloads cost nothing to run. Hostinger's shared
+ * The PDF converter: Gotenberg (free, open-source, LibreOffice inside) on Render's free plan
+ * (educraft-pdf, 512 MB, sleeps when idle), chosen by the founder on 18-19 Dec 2026 so PDF downloads cost
+ * nothing to run (Google Cloud Run was refused: its card check holds $50). Hostinger's shared
  * hosting cannot run LibreOffice itself. HQ calls it once per approved document; the PDF is kept in
  * the private store (DocumentPdf) and every later download is served from there.
  *
- * Settings (never in code): PDF_CONVERTER_URL (the Cloud Run address), PDF_CONVERTER_USER and
+ * Settings (never in code): PDF_CONVERTER_URL (the Render address), PDF_CONVERTER_USER and
  * PDF_CONVERTER_PASSWORD (Gotenberg's basic auth). Without them PDF downloads answer "not available"
  * and nothing else changes.
  */
@@ -12,7 +13,7 @@
 export class PdfConverterError extends Error {
   constructor(
     message: string,
-    readonly kind: "not_configured" | "timeout" | "refused" | "unavailable" | "bad_output",
+    readonly kind: "not_configured" | "timeout" | "refused" | "unavailable" | "bad_output" | "out_of_memory",
   ) {
     super(message);
     this.name = "PdfConverterError";
@@ -23,7 +24,7 @@ export function pdfConverterConfigured(): boolean {
   return Boolean(process.env.PDF_CONVERTER_URL?.trim());
 }
 
-/** Cloud Run takes at most 32 MB in an HTTP/1 request body. */
+/** A ceiling on what HQ sends (the converter has 512 MB in all). */
 export const MAX_CONVERT_BYTES = 30 * 1024 * 1024;
 
 const TYPES: Record<string, string> = {
@@ -72,7 +73,12 @@ export async function convertToPdf(bytes: Uint8Array, fileName: string, opts: { 
 
   if (res.status === 401 || res.status === 403) throw new PdfConverterError("The PDF converter refused HQ's credentials", "refused");
   if (res.status === 400 || res.status === 413) throw new PdfConverterError(`The PDF converter could not read this document (HTTP ${res.status})`, "refused");
-  if (!res.ok) throw new PdfConverterError(`The PDF converter failed (HTTP ${res.status})`, "unavailable");
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    // Gotenberg answers 422 "LibreOffice ran out of memory" when a document's pictures are too heavy.
+    if (/out of memory/i.test(body)) throw new PdfConverterError("The PDF converter ran out of memory", "out_of_memory");
+    throw new PdfConverterError(`The PDF converter failed (HTTP ${res.status})`, "unavailable");
+  }
 
   const out = new Uint8Array(await res.arrayBuffer());
   // %PDF-

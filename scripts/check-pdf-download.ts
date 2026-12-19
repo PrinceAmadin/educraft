@@ -6,6 +6,8 @@
 import JSZip from "jszip";
 import { canMakePdf, formatOptions, isApprovedFile, pdfName, requestedFormat, topicPageApproved, withFormat } from "../src/lib/documents/download-formats";
 import { documentContentHash } from "../src/lib/documents/content-hash";
+import sharp from "sharp";
+import { picturePrintSizes, shrinkPicturesForPdf } from "../src/lib/files/pdf-pictures";
 
 let failed = 0;
 let passed = 0;
@@ -80,6 +82,36 @@ async function main() {
   const raw2 = new TextEncoder().encode("not a zip!");
   check("non-zip hashed by bytes", (await documentContentHash(raw1)) !== (await documentContentHash(raw2)));
   check("key is hex sha256", /^[a-f0-9]{64}$/.test(ha));
+
+  // Pictures shrunk to their printed size for the PDF copy (19 Dec 2026: the complete projects ran the free converter out of memory).
+  const rels = '<Relationships><Relationship Id="rId5" Type="image" Target="media/big.png"/><Relationship Id="rId6" Type="image" Target="media/small.png"/><Relationship Id="rId7" Type="hyperlink" Target="https://x.org" TargetMode="External"/></Relationships>';
+  const drawing = (cx: number, cy: number, id: string) => `<w:drawing><wp:inline><wp:extent cx="${cx}" cy="${cy}"/><a:graphic><pic:blipFill><a:blip r:embed="${id}"/></pic:blipFill></a:graphic></wp:inline></w:drawing>`;
+  const xml = `<w:document><w:body>${drawing(914400 * 6, 914400 * 4, "rId5")}<w:p/>${drawing(914400 * 3, 914400 * 2, "rId6")}${drawing(914400 * 2, 914400, "rId5")}</w:body></w:document>`;
+  const sizes = picturePrintSizes([{ path: "word/document.xml", xml, rels }], 200);
+  check("print size: 6 in at 200 dpi = 1200 px", Math.round(sizes.get("word/media/big.png")?.w ?? 0) === 1200, Object.fromEntries(sizes));
+  check("print size: a picture used twice keeps its largest size", Math.round(sizes.get("word/media/big.png")?.h ?? 0) === 800);
+  check("print size: each drawing paired with its own picture", Math.round(sizes.get("word/media/small.png")?.w ?? 0) === 600);
+  check("print size: external links ignored", sizes.size === 2);
+  const deck = picturePrintSizes([{ path: "ppt/slides/slide1.xml", xml: '<p:sld><p:pic><p:blipFill><a:blip r:embed="rId2"/></p:blipFill><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="4572000" cy="2286000"/></a:xfrm></p:spPr></p:pic></p:sld>', rels: '<Relationships><Relationship Id="rId2" Target="../media/image1.png"/></Relationships>' }], 200);
+  check("print size: a slide picture, path resolved from ../media", Math.round(deck.get("ppt/media/image1.png")?.w ?? 0) === 1000, Object.fromEntries(deck));
+
+  const png = (w: number, h: number) => sharp({ create: { width: w, height: h, channels: 3, background: { r: 13, g: 148, b: 136 } } }).png().toBuffer();
+  const pkg = new JSZip();
+  pkg.file("word/document.xml", xml);
+  pkg.file("word/_rels/document.xml.rels", rels);
+  pkg.file("word/media/big.png", await png(3480, 2340));
+  pkg.file("word/media/small.png", await png(640, 420));
+  const original = await pkg.generateAsync({ type: "uint8array" });
+  const shrunk = await JSZip.loadAsync(await shrinkPicturesForPdf(original, 200));
+  const bigMeta = await sharp(await shrunk.file("word/media/big.png")!.async("nodebuffer")).metadata();
+  const smallMeta = await sharp(await shrunk.file("word/media/small.png")!.async("nodebuffer")).metadata();
+  check("shrink: an oversized screenshot drops to its printed size", bigMeta.width === 1190 && bigMeta.height === 800, bigMeta);
+  check("shrink: a picture near its printed size is left alone", smallMeta.width === 640, smallMeta);
+  check("shrink: the document text is untouched", (await shrunk.file("word/document.xml")!.async("string")) === xml);
+  const plain = new TextEncoder().encode("not a zip");
+  check("shrink: a file it cannot read comes back as it was", (await shrinkPicturesForPdf(plain, 200)) === plain);
+  const noPictures = await new JSZip().file("word/document.xml", "<w:document/>").generateAsync({ type: "uint8array" });
+  check("shrink: nothing to shrink returns the same bytes", (await shrinkPicturesForPdf(noPictures, 200)) === noPictures);
 
   console.log(`check:pdf-download — ${passed} passed, ${failed} failed`);
   if (failed) process.exit(1);

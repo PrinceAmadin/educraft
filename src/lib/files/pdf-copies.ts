@@ -9,6 +9,7 @@ import { buildPrivatePath } from "@/lib/files/paths";
 import { contentDisposition } from "@/lib/files/policy";
 import { putPrivateFile, readFile, readFileBytes } from "@/lib/files/storage";
 import { convertToPdf, MAX_CONVERT_BYTES, PdfConverterError, pdfConverterConfigured } from "@/lib/files/pdf-converter";
+import { PDF_PICTURE_DPI, PDF_PICTURE_DPI_LOW, shrinkPicturesForPdf } from "@/lib/files/pdf-pictures";
 
 /**
  * The PDF copies of approved documents (download format picker, 18 Dec 2026): made once, kept in the
@@ -31,12 +32,27 @@ const CONVERSIONS_PER_HOUR = 30;
 /** Conversions running in this process, by content hash, so two clicks never convert twice. */
 const running = new Map<string, Promise<string>>();
 
+/**
+ * Pictures at 200 dpi of their printed size first; if the converter still runs out of memory, once more at
+ * 120 dpi. The cache key stays the hash of the original file.
+ */
+async function convertShrunk(bytes: Uint8Array, fileName: string, timeoutMs: number): Promise<Uint8Array> {
+  const started = Date.now();
+  try {
+    return await convertToPdf(await shrinkPicturesForPdf(bytes, PDF_PICTURE_DPI), fileName, { timeoutMs });
+  } catch (error) {
+    const left = timeoutMs - (Date.now() - started);
+    if (!(error instanceof PdfConverterError) || error.kind !== "out_of_memory" || left < 20_000) throw error;
+    return convertToPdf(await shrinkPicturesForPdf(bytes, PDF_PICTURE_DPI_LOW), fileName, { timeoutMs: left });
+  }
+}
+
 /** The stored path of the PDF for this content, making it if needed. Throws PdfConverterError. */
 async function makePdf(input: { projectId: string; hash: string; bytes: Uint8Array; fileName: string; sourceFileId?: string | null; timeoutMs: number }): Promise<string> {
   const existing = await db.documentPdf.findUnique({ where: { sourceHash: input.hash }, select: { blobPathname: true } });
   if (existing) return existing.blobPathname;
 
-  const pdf = await convertToPdf(input.bytes, input.fileName, { timeoutMs: input.timeoutMs });
+  const pdf = await convertShrunk(input.bytes, input.fileName, input.timeoutMs);
   const pathname = buildPrivatePath({
     projectDbId: input.projectId,
     purpose: "pdf",
